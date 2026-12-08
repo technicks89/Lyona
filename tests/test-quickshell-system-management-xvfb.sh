@@ -158,6 +158,7 @@ snapshot | snapshot-core | snapshot-without-storage)
 	printf 'state\tntp-enabled\tavailable\tyes\tNetwork time enablement\n'
 	printf 'state\tntp-synchronized\tavailable\tyes\tNetwork time synchronization at this read\n'
 	printf 'state\tlocale\tavailable\tC\t\n'
+	printf 'state\thostname\tavailable\tfixture-pc\tStatic host name\n'
 	printf 'state\taccounts-count\tavailable\t1\tAccount count\n'
 	printf 'state\tcups-service\tavailable\tstopped\tCUPS state\n'
 	if [ "$1" != snapshot-core ]; then
@@ -195,6 +196,7 @@ snapshot | snapshot-core | snapshot-without-storage)
 	printf 'action\ttimezone-set\tavailable\tdelegated\tregional\tChange timezone\tChange the system timezone\n'
 	printf 'action\tntp-set\tavailable\tdelegated\tregional\tConfigure network time\tToggle network time synchronization\n'
 	printf 'action\tlocale-set\tavailable\tdelegated\tregional\tChange locale\tChange the system locale\n'
+	printf 'action\thostname-set\tavailable\tdelegated\tregional\tChange host name\tRequires a fresh host name preview and explicit confirmation\n'
 	# D-3 (docs/sprints/UPSTREAM-SYNC.md#open-decisions): accounts-open/sources-open
 	# are permanently unavailable on Arch; the stub reports exactly that
 	# real shape so the pane's disabled buttons are exercised for real.
@@ -311,10 +313,11 @@ regional-preview)
 	timezone-set) printf 'preview\ttimezone-set\t%s\t%s\tEtc/UTC\t%s\tSystem timezone\n' "$3" "$generation" "$3" ;;
 	ntp-set) printf 'preview\tntp-set\t%s\t%s\tyes\t%s\tNetwork time synchronization setting\n' "$3" "$generation" "$3" ;;
 	locale-set) printf 'preview\tlocale-set\t%s\t%s\tC\t%s\tLANGUAGE=C\n' "$3" "$generation" "${3#LANG=}" ;;
+	hostname-set) printf 'preview\thostname-set\t%s\t%s\tfixture-pc\t%s\tStatic host name\n' "$3" "$generation" "$3" ;;
 	esac
 	printf 'complete\tregional-preview\n'
 	;;
-timezone-set | ntp-set | locale-set)
+timezone-set | ntp-set | locale-set | hostname-set)
 	# $2=value $3=generation -- a fixed succeeded operation stream, matching
 	# SystemOperationProtocol.js's transition/audit/complete grammar exactly
 	# (the same shape RegionalMutation's real journal-backed dispatch emits).
@@ -322,6 +325,7 @@ timezone-set | ntp-set | locale-set)
 	kind=timezone
 	[ "$action" = ntp-set ] && kind=ntp
 	[ "$action" = locale-set ] && kind=locale
+	[ "$action" = hostname-set ] && kind=hostname
 	printf 'system-management-protocol\t1\t0\n'
 	printf 'operation\t%s\t%s\t%s\tpending\tunknown\tno\tStarting %s\n' "$opid" "$action" "$kind" "$action"
 	printf 'operation\t%s\t%s\t%s\trunning\tunknown\tno\tDispatching %s\n' "$opid" "$action" "$kind" "$action"
@@ -457,7 +461,7 @@ test_stage='validating the six native discovery domains reach ready (#261, exten
 # (added alongside these assertions) must actually be reached, not just
 # tolerated as "failed" by discoveryReady()'s deliberately permissive batch
 # gate.
-for domain in time locale accounts printers storage security; do
+for domain in time locale hostname accounts printers storage security; do
 	native_discovery_status=
 	i=0
 	while [ "$i" -lt 100 ]; do
@@ -484,6 +488,7 @@ test_stage='validating protocol minor 1 native content (#259)'
 [ "$(ipc settingsTest systemManagementNativeStateValue timezone)" = 'available:Etc/UTC' ]
 [ "$(ipc settingsTest systemManagementNativeStateValue ntp-enabled)" = 'available:yes' ]
 [ "$(ipc settingsTest systemManagementNativeStateValue locale)" = 'available:C' ]
+[ "$(ipc settingsTest systemManagementNativeStateValue hostname)" = 'available:fixture-pc' ]
 [ "$(ipc settingsTest systemManagementNativeStateValue accounts-count)" = 'available:1' ]
 [ "$(ipc settingsTest systemManagementNativeStateValue cups-service)" = 'available:stopped' ]
 [ "$(ipc settingsTest systemManagementAccountsCount)" -eq 1 ]
@@ -822,6 +827,40 @@ while [ "$i" -lt 100 ]; do
 done
 if [ "$operation_result" != 'timezone-set:succeeded' ]; then
 	printf 'Regional dispatch did not reach a verified succeeded result: %s\n' "$operation_result" >&2
+	exit 1
+fi
+
+test_stage='previewing, confirming and dispatching a host name change (#544)'
+# A typed name, not a catalog choice: no choices to load first.
+prepare_regional hostname-set new-host || exit 1
+preview_result=
+i=0
+while [ "$i" -lt 100 ]; do
+	preview_result=$(ipc settingsTest systemManagementRegionalPreviewResult 2>/dev/null || true)
+	[ -n "$preview_result" ] && break
+	i=$((i + 1))
+	sleep 0.05
+done
+if [ "$preview_result" != 'hostname-set:fixture-pc:new-host' ]; then
+	printf 'Host name preview did not report the expected current/target: %s\n' "$preview_result" >&2
+	exit 1
+fi
+[ "$(ipc settingsTest systemManagementRegionalConfirm)" = true ]
+operation_result=
+i=0
+while [ "$i" -lt 100 ]; do
+	operation_result=$(ipc settingsTest systemManagementOperationResult 2>/dev/null || true)
+	[ "$operation_result" = 'hostname-set:succeeded' ] && break
+	i=$((i + 1))
+	sleep 0.05
+done
+if [ "$operation_result" != 'hostname-set:succeeded' ]; then
+	printf 'Host name dispatch did not reach a verified succeeded result: %s\n' "$operation_result" >&2
+	exit 1
+fi
+# An invalid name is refused before any read starts.
+if [ "$(ipc settingsTest systemManagementRegionalPreview hostname-set -bad- 2>/dev/null)" = true ]; then
+	printf 'An invalid host name was accepted for preview\n' >&2
 	exit 1
 fi
 

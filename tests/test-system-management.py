@@ -1276,7 +1276,7 @@ class RegionalValidationTests(unittest.TestCase):
         self.assertEqual(provider.reported_hostname("odd_name", empty=False), "odd_name")
         for value, empty in (("", False), ("a b", True), ("a\tb", True), ("é", True), ("a" * 65, True), (None, True)):
             with self.subTest(value=value):
-                self.malformed(provider.reported_hostname, value, empty=empty)
+                self.malformed(lambda: provider.reported_hostname(value, empty=empty))
         self.assertEqual(provider.HostnameState("pc", "pc").display(), ("pc", "Static host name"))
         self.assertEqual(provider.HostnameState("", "localhost").display()[0], "localhost")
 
@@ -14193,7 +14193,7 @@ class RecoverySnapshotTests(unittest.TestCase):
         # admission() succeeds (no active operation exists in these fixtures).
         failure = provider.SnapshotFailure("missing-provider", "fixture: no native services", "unavailable")
         sources = mock.Mock()
-        for method in ("time_state", "locale_state", "accounts", "printers", "repositories", "delegate"):
+        for method in ("time_state", "locale_state", "hostname_state", "accounts", "printers", "repositories", "delegate"):
             getattr(sources, method).side_effect = failure
         sources.admission.return_value = None
         return mock.patch.object(provider.snapshots, "NativeSnapshotSources", return_value=sources)
@@ -14213,7 +14213,7 @@ class RecoverySnapshotTests(unittest.TestCase):
             # real (unmocked) information snapshot, which always offers
             # health-open regardless of native/update state.
             self.assertEqual([row[2] for row in rows(output, "action")],
-                ["available", "unavailable", "unavailable"] + ["unavailable"] * 7 + ["available"])
+                ["available", "unavailable", "unavailable"] + ["unavailable"] * 8 + ["available"])
             path = pathlib.Path(directory) / "lyona" / "system-management"
             self.assertEqual({item.name for item in path.iterdir()}, set(provider.JOURNAL_NAMES))
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700)
