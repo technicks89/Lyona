@@ -279,6 +279,17 @@ XWATCH_LIBS = $(shell ${PKG_CONFIG} --libs x11)
 CLIPBOARD = dwm-clipboard-observer
 CLIPBOARD_MODULES = xcb xcb-xfixes xcb-res
 CLIPBOARD_LIBS = $(shell ${PKG_CONFIG} --libs ${CLIPBOARD_MODULES})
+# lyona-upgrade-all, Topgrade's clean-room replacement in C++20 (#551, #563,
+# D-37). Not in `all`, `install` or INSTALL_COMMANDS until #569: it is built,
+# installed and removed only by its own targets (make lyona-upgrade-all,
+# install-upgrade-all, uninstall-upgrade-all). Its headers (tomlplusplus,
+# cli11) are needed only to build it.
+UPGRADE_ALL = lyona-upgrade-all/build/lyona-upgrade-all
+UPGRADE_ALL_SRC = $(sort $(wildcard lyona-upgrade-all/src/*.cpp lyona-upgrade-all/src/steps/*.cpp))
+UPGRADE_ALL_HDR = $(sort $(wildcard lyona-upgrade-all/src/*.hpp))
+UPGRADE_ALL_MAN = lyona-upgrade-all/lyona-upgrade-all.1
+UPGRADE_ALL_CXXFLAGS ?= ${OPTIMISATIONS} -std=c++20 -Wall -Wextra -pedantic \
+	-Wformat -Wformat-security -fstack-protector-strong -fPIE
 
 all: dwm ${THUMB} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD}
 
@@ -332,6 +343,7 @@ check-build-deps:
 
 clean:
 	rm -f dwm ${THUMB} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD} ${OBJ} *.orig *.rej
+	rm -rf lyona-upgrade-all/build
 
 native:
 	$(MAKE) clean
@@ -1067,6 +1079,36 @@ check-lyona-toml: ${TOML_TOOL}
 	status=0; tests/test-lyona-toml.sh || status=$$?; \
 		if [ "$$status" -eq 77 ]; then exit 0; fi; \
 		exit "$$status"
+
+# lyona-upgrade-all (#563, D-37): built, installed and removed on its own.
+.PHONY: lyona-upgrade-all install-upgrade-all uninstall-upgrade-all check-lyona-upgrade-all
+lyona-upgrade-all: ${UPGRADE_ALL}
+
+${UPGRADE_ALL}: ${UPGRADE_ALL_SRC} ${UPGRADE_ALL_HDR} config.mk Makefile
+	@printf '#include <toml++/toml.hpp>\n#include <CLI/CLI.hpp>\n' | \
+		${CXX} -std=c++20 -E -x c++ - >/dev/null 2>&1 || { \
+		echo "lyona-upgrade-all needs the tomlplusplus and cli11 headers to build:" >&2; \
+		echo "  sudo pacman -S --needed tomlplusplus cli11" >&2; \
+		exit 1; \
+	}
+	@mkdir -p ${@D}
+	${CXX} -D_FORTIFY_SOURCE=2 -DLYONA_UPGRADE_ALL_VERSION=\"${VERSION}\" \
+		${UPGRADE_ALL_CXXFLAGS} -o $@ ${UPGRADE_ALL_SRC} ${LDFLAGS}
+
+install-upgrade-all:
+	@test -x ${UPGRADE_ALL} || { echo "lyona-upgrade-all is not built. Run make lyona-upgrade-all first." >&2; exit 1; }
+	@for input in ${UPGRADE_ALL_SRC} ${UPGRADE_ALL_HDR} config.mk Makefile; do \
+		test ! "$$input" -nt ${UPGRADE_ALL} || { echo "lyona-upgrade-all is stale. Run make lyona-upgrade-all first." >&2; exit 1; }; \
+	done
+	install -Dm755 ${UPGRADE_ALL} ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all
+	sed "s/VERSION/${VERSION}/g" ${UPGRADE_ALL_MAN} | \
+		install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1
+
+uninstall-upgrade-all:
+	rm -f ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1
+
+check-lyona-upgrade-all: ${UPGRADE_ALL}
+	@$(call run_managed_test,tests/test-lyona-upgrade-all.sh)
 
 .PHONY: check-tomlparser
 check-tomlparser:
@@ -1952,6 +1994,7 @@ check:
 	$(MAKE) check-tomlparser
 	$(MAKE) check-fullscreen-state
 	$(MAKE) check-lyona-toml
+	$(MAKE) check-lyona-upgrade-all
 	$(MAKE) check-theme-readers
 	$(MAKE) check-quickshell-watched-process-xvfb
 	$(MAKE) check-quickshell-plain-text

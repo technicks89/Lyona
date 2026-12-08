@@ -57,6 +57,9 @@ dwm_packages() {
 		dwm_x86_64_only shellcheck archiso
 		printf '%s\n' shfmt python-dbus python-pillow \
 			xorg-server-xvfb xorg-xauth xdotool dbus inotify-tools jq
+		# lyona-upgrade-all's build headers (#563): CI only until #569 moves
+		# the tool into the default install, and them into `build`.
+		printf '%s\n' tomlplusplus cli11
 		;;
 	arch:ci-full)
 		# Everything the full-suite workflow installs, and what
