@@ -63,13 +63,19 @@ Flickable {
     // this Flickable does not know about on its own -- reveal() keeps that
     // focus target on screen the same way this pane already scrolls itself
     // via Keys.onPressed below.
+    // RevealFollow decides whether a reveal may move the view: not after the
+    // user has scrolled away, unless focus moves on or they open a card
+    // (#546).
     function reveal(target) {
-        const position = target.mapToItem(content, 0, 0);
-        if (position.y < root.contentY)
-            root.contentY = Math.max(0, position.y);
-        else if (position.y + target.height > root.contentY + root.height)
-            root.contentY = Math.min(Math.max(0, root.contentHeight - root.height),
-                position.y + target.height - root.height);
+        revealFollow.reveal(target);
+    }
+    function revealOpened(target) {
+        revealFollow.revealOpened(target);
+    }
+
+    RevealFollow {
+        id: revealFollow
+        flickable: root
     }
 
     ColumnLayout {
@@ -614,6 +620,7 @@ Flickable {
             id: updateControls
             model: root.systemManagementModel
             onRevealRequested: target => root.reveal(target)
+            onOpenedRevealRequested: target => root.revealOpened(target)
         }
 
         SectionLabel { label: "Regional" }

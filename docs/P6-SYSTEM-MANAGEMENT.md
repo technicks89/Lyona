@@ -212,6 +212,14 @@ transporting a password through QML or the provider.
 `system-config-printer` (Arch `extra`, package name unchanged from upstream)
 is the delegated mutation tool.
 
+The printer and firewall reads never make systemd load a unit (#548):
+`GetUnit` first, then `ListUnitsByNames` only for a loaded unit. A unit that
+is not loaded is not running, so `GetUnitFileState` gives the rest: installed
+(inactive), masked, or not found. `ListUnitsByNames` on an unloaded unit
+loads it, and systemd announces the load and the later unload. The
+`watch-units` monitor on the same units took those for changes, so each read
+asked for another and the printer status never settled.
+
 PackageKit's `GetRepoList(NONE)` is the software-sources read owner;
 mutation stays with a delegated tool — Arch's target is **open, see D-3**.
 

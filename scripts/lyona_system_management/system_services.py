@@ -300,7 +300,107 @@ def classify_cups(units: Mapping[str, UnitState], errors=()) -> CupsState:
                      tuple(errors))
 
 
-class CupsRead(shared.ServiceRead):
+# What a unit file's state means for the LoadState systemd would give the unit
+# if it loaded it. Every other state is an installed unit: "loaded".
+UNIT_FILE_LOAD_STATES = {"masked": "masked", "masked-runtime": "masked", "bad": "bad-setting"}
+
+
+class UnitStateQuery:
+    """Read one fixed unit's state without making systemd load it (#548).
+
+    ListUnitsByNames loads a unit that is not loaded, and systemd announces
+    that (UnitNew, then UnitRemoved when it unloads it again). The Settings
+    watch on the same units (watch-units) took those for changes, so each read
+    asked for another: CUPS, idle and unloaded on most systems, never settled.
+
+    So GetUnit first, which loads nothing. A loaded unit is read with
+    ListUnitsByNames as before. A unit that is not loaded is not running, so
+    its unit file state gives the rest: installed (loaded/inactive/dead, what
+    systemd reports once it loads it), masked, or not-found. GetUnitFileState
+    reads the file and loads nothing either.
+
+    The reader supplies replied() for the ListUnitsByNames reply, as before,
+    and unit_state_known(), unit_query_failed() and unit_query_invalid().
+    """
+
+    def unit_call_milliseconds(self) -> int:
+        return max(1, int((self.deadline - time.monotonic()) * 1000))
+
+    def unit_call(self, unit, data, method, argument, reply_type, callback) -> None:
+        self.connection.call(shared.SYSTEMD_NAME, shared.SYSTEMD_PATH, shared.SYSTEMD_MANAGER, method,
+            self.GLib.Variant(argument, ((unit,),) if argument == "(as)" else (unit,)),
+            self.GLib.VariantType.new(reply_type), self.Gio.DBusCallFlags.NO_AUTO_START,
+            self.unit_call_milliseconds(), self.cancellable, callback,
+            data if method == "ListUnitsByNames" else (unit, data))
+
+    def next_unit_call(self, unit, data, method, argument, reply_type, callback) -> None:
+        if not self.pending():
+            return
+        try:
+            self.unit_call(unit, data, method, argument, reply_type, callback)
+        except self.GLib.Error as error:
+            self.unit_query_failed(data, error)
+
+    def query_unit(self, unit, data) -> None:
+        """Start the read; a synchronous dispatch failure raises GLib.Error."""
+        self.unit_call(unit, data, "GetUnit", "(s)", "(o)", self.unit_loaded)
+
+    def unit_loaded(self, connection, result, identity) -> None:
+        unit, data = identity
+        if not self.pending():
+            return
+        try:
+            reply = connection.call_finish(result)
+            if reply.get_type_string() != "(o)" or reply.get_size() > shared.MAX_TEXT_BYTES + 8:
+                raise shared.SnapshotFailure("malformed", "Invalid systemd unit lookup")
+            path = reply.unpack()[0]
+            if (not path.startswith(shared.SYSTEMD_PATH + "/unit/")
+                    or shared.DBUS_OBJECT_PATH.fullmatch(path) is None):
+                raise shared.SnapshotFailure("malformed", "Malformed systemd unit path")
+        except self.GLib.Error as error:
+            if not self.pending():
+                return
+            if self.Gio.dbus_error_get_remote_error(error) == "org.freedesktop.systemd1.NoSuchUnit":
+                self.next_unit_call(unit, data, "GetUnitFileState", "(s)", "(s)", self.unit_file_state)
+            else:
+                self.unit_query_failed(data, error)
+            return
+        except shared.SnapshotFailure as failure:
+            if self.pending():
+                self.unit_query_invalid(data, failure)
+            return
+        self.next_unit_call(unit, data, "ListUnitsByNames", "(as)", UNIT_REPLY_TYPE, self.replied)
+
+    def unit_file_state(self, connection, result, identity) -> None:
+        _unit, data = identity
+        if not self.pending():
+            return
+        try:
+            reply = connection.call_finish(result)
+            if reply.get_type_string() != "(s)" or reply.get_size() > 72:
+                raise shared.SnapshotFailure("malformed", "Invalid systemd unit file state")
+            file_state = reply.unpack()[0]
+            if shared.UNIT_STATE_TOKEN.fullmatch(file_state) is None:
+                raise shared.SnapshotFailure("malformed", "Malformed systemd unit file state")
+        except self.GLib.Error as error:
+            if not self.pending():
+                return
+            if self.Gio.dbus_error_get_remote_error(error) in ("org.freedesktop.DBus.Error.FileNotFound",
+                                                              "org.freedesktop.systemd1.NoSuchUnit"):
+                self.unit_state_known(data, UnitState("", "not-found", "inactive", "dead"))
+            else:
+                self.unit_query_failed(data, error)
+            return
+        except shared.SnapshotFailure as failure:
+            if self.pending():
+                self.unit_query_invalid(data, failure)
+            return
+        if self.pending():
+            self.unit_state_known(data, UnitState("", UNIT_FILE_LOAD_STATES.get(file_state, "loaded"),
+                                                  "inactive", "dead"))
+
+
+class CupsRead(UnitStateQuery, shared.ServiceRead):
     """Read two fixed CUPS units under one connection-to-decoding deadline."""
 
     label = "Printer"
@@ -330,13 +430,18 @@ class CupsRead(shared.ServiceRead):
             if not self.pending():
                 return
             try:
-                self.connection.call(shared.SYSTEMD_NAME, shared.SYSTEMD_PATH, shared.SYSTEMD_MANAGER,
-                    "ListUnitsByNames", self.GLib.Variant("(as)", ([unit],)),
-                    self.GLib.VariantType.new(UNIT_REPLY_TYPE), self.Gio.DBusCallFlags.NO_AUTO_START,
-                    max(1, int((self.deadline - time.monotonic()) * 1000)),
-                    self.cancellable, self.replied, unit)
+                self.query_unit(unit, unit)
             except self.GLib.Error as error:
                 self.unit_failed(unit, error)
+
+    def unit_state_known(self, unit: str, state: UnitState) -> None:
+        self.completed_unit(unit, state=state)
+
+    def unit_query_failed(self, unit: str, error: Exception) -> None:
+        self.unit_failed(unit, error)
+
+    def unit_query_invalid(self, unit: str, failure: shared.SnapshotFailure) -> None:
+        self.completed_unit(unit, failure=failure)
 
     def unit_failed(self, unit: str, error: Exception) -> None:
         if not self.pending():
@@ -368,7 +473,7 @@ class CupsRead(shared.ServiceRead):
             self.completed_unit(unit, failure=error)
 
 
-class FirewallUnitRead(shared.ServiceRead):
+class FirewallUnitRead(UnitStateQuery, shared.ServiceRead):
     """Read the ActiveState field of one fixed firewall unit without activating it."""
 
     def __init__(self, kind, Gio=None, GLib=None):
@@ -386,10 +491,7 @@ class FirewallUnitRead(shared.ServiceRead):
             self.connection = self.Gio.bus_get_finish(result)
             self.connection.set_exit_on_close(False)
             if self.pending():
-                self.connection.call(shared.SYSTEMD_NAME, shared.SYSTEMD_PATH, shared.SYSTEMD_MANAGER, "ListUnitsByNames",
-                    self.GLib.Variant("(as)", ([self.unit],)), self.GLib.VariantType.new(UNIT_REPLY_TYPE),
-                    self.Gio.DBusCallFlags.NO_AUTO_START, max(1, int((self.deadline - time.monotonic()) * 1000)),
-                    self.cancellable, self.replied, None)
+                self.query_unit(self.unit, None)
         except self.GLib.Error as error:
             self.fail(self.bus_failure(error))
 
@@ -398,6 +500,27 @@ class FirewallUnitRead(shared.ServiceRead):
             return
         try:
             unit = decode_unit_state(connection.call_finish(result))
+        except self.GLib.Error as error:
+            if self.pending():
+                self.unit_query_failed(None, error)
+            return
+        except shared.SnapshotFailure as error:
+            if self.pending():
+                self.fail(error)
+            return
+        self.unit_state_known(None, unit)
+
+    def unit_query_failed(self, _data, error):
+        if self.Gio.dbus_error_get_remote_error(error) == "org.freedesktop.systemd1.NoSuchUnit":
+            self.fail(shared.SnapshotFailure("missing-provider", f"{self.name} is not installed", "unsupported"))
+        else:
+            self.fail(self.bus_failure(error))
+
+    def unit_query_invalid(self, _data, failure):
+        self.fail(failure)
+
+    def unit_state_known(self, _data, unit):
+        try:
             if unit.load == "not-found":
                 if (unit.active, unit.sub) != ("inactive", "dead"):
                     raise shared.SnapshotFailure("malformed", f"{self.name} absence state is inconsistent")
@@ -407,17 +530,12 @@ class FirewallUnitRead(shared.ServiceRead):
                     f"{self.name} service only; rules content and other firewall managers are not assessed")
             else:
                 state = system_information.InformationState("partial", "unknown", f"{self.name} service is failed or transitioning", "internal")
-            if self.pending():
-                self.finish(value=state)
-        except self.GLib.Error as error:
-            if self.pending():
-                if self.Gio.dbus_error_get_remote_error(error) == "org.freedesktop.systemd1.NoSuchUnit":
-                    self.fail(shared.SnapshotFailure("missing-provider", f"{self.name} is not installed", "unsupported"))
-                else:
-                    self.fail(self.bus_failure(error))
         except shared.SnapshotFailure as error:
             if self.pending():
                 self.fail(error)
+            return
+        if self.pending():
+            self.finish(value=state)
 
 
 def read_firewall_status(kind: str) -> system_information.InformationState:

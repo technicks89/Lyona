@@ -17,9 +17,13 @@ mode = "normal"
 calls, held = [], []
 manager = Gio.DBusNodeInfo.new_for_xml("""
 <node><interface name="org.freedesktop.systemd1.Manager">
+<method name="GetUnit"><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<method name="GetUnitFileState"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
 <method name="ListUnitsByNames"><arg type="as" direction="in"/>
 <arg type="a(ssssssouso)" direction="out"/></method>
 </interface></node>""").interfaces[0]
+# (method, unit) for every call, to show an unloaded unit is never loaded (#548).
+methods = []
 
 
 def name_call(method):
@@ -29,28 +33,45 @@ def name_call(method):
         Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
 
 
+def unloaded(unit):
+    """Whether this mode's systemd has the unit loaded: GetUnit fails if not."""
+    return mode in ("absent", "unloaded") or (mode == "stopped" and unit.endswith("socket"))
+
+
 def called(_bus, _sender, path, interface, method, args, invocation):
-    assert (path, interface, method) == (provider["SYSTEMD_PATH"], provider["SYSTEMD_MANAGER"], "ListUnitsByNames")
+    assert (path, interface) == (provider["SYSTEMD_PATH"], provider["SYSTEMD_MANAGER"])
+    assert method in ("GetUnit", "GetUnitFileState", "ListUnitsByNames")
     names = args.unpack()[0]
-    assert len(names) == 1 and names[0] in provider["CUPS_UNITS"]
-    unit = names[0]
+    unit = names[0] if method == "ListUnitsByNames" else names
+    assert unit in provider["CUPS_UNITS"] and (method != "ListUnitsByNames" or len(names) == 1)
     calls.append(unit)
-    if mode == "denied":
-        invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "fixture denial")
-    elif mode == "absent":
-        invocation.return_dbus_error("org.freedesktop.systemd1.NoSuchUnit", "fixture absence")
-    elif mode == "stall-" + unit.split(".")[1]:
-        held.append(invocation)
-    else:
-        load, active, sub = "loaded", "active", "running" if unit.endswith("service") else "listening"
-        if unit.endswith("service") and mode in ("socket-ready", "stopped"):
-            active, sub = "inactive", "dead"
-        if unit.endswith("socket") and mode == "stopped":
-            load, active, sub = "not-found", "inactive", "dead"
-        if mode == "malformed":
-            active = "bad\nstate"
-        row = (unit, "Fixture", load, active, sub, "", provider["SYSTEMD_PATH"] + "/unit/fixture", 0, "", "/")
-        invocation.return_value(GLib.Variant(provider["UNIT_REPLY_TYPE"], ([row],)))
+    methods.append((method, unit))
+    if method == "GetUnit":
+        if mode == "denied":
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "fixture denial")
+        elif mode == "stall-" + unit.split(".")[1]:
+            held.append(invocation)
+        elif unloaded(unit):
+            invocation.return_dbus_error("org.freedesktop.systemd1.NoSuchUnit", "fixture: not loaded")
+        else:
+            invocation.return_value(GLib.Variant("(o)", (provider["SYSTEMD_PATH"] + "/unit/fixture",)))
+        return
+    if method == "GetUnitFileState":
+        assert unloaded(unit), (mode, unit)
+        if mode == "unloaded":
+            invocation.return_value(GLib.Variant("(s)", ("disabled",)))
+        else:
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.FileNotFound", "fixture absence")
+        return
+    # ListUnitsByNames would load an unloaded unit; the reader must not ask.
+    assert not unloaded(unit), (mode, unit)
+    load, active, sub = "loaded", "active", "running" if unit.endswith("service") else "listening"
+    if unit.endswith("service") and mode in ("socket-ready", "stopped"):
+        active, sub = "inactive", "dead"
+    if mode == "malformed":
+        active = "bad\nstate"
+    row = (unit, "Fixture", load, active, sub, "", provider["SYSTEMD_PATH"] + "/unit/fixture", 0, "", "/")
+    invocation.return_value(GLib.Variant(provider["UNIT_REPLY_TYPE"], ([row],)))
 
 
 registration = None
@@ -60,11 +81,15 @@ try:
     for mode, expected in (("normal", ("available", "running")),
                            ("socket-ready", ("available", "socket-ready")),
                            ("stopped", ("available", "stopped")),
+                           ("unloaded", ("available", "stopped")),
                            ("absent", ("unsupported", "unknown")),
                            ("denied", ("unavailable", "unknown")),
                            ("malformed", ("partial", "unknown"))):
+        start = len(methods)
         result = provider["CupsRead"]().run()
         assert (result.status, result.value) == expected, result
+        if mode in ("unloaded", "absent"):
+            assert all(method != "ListUnitsByNames" for method, _unit in methods[start:]), methods[start:]
     for mode in ("stall-service", "stall-socket"):
         held.clear()
         started = time.monotonic()
@@ -85,7 +110,7 @@ try:
     assert (result.status, result.value) == ("unavailable", "unknown")
     assert all(error.code == "missing-provider" for error in result.errors)
     assert set(calls) == set(provider["CUPS_UNITS"])
-    print("Private-bus printer reads: PASS (typed states, denial, absence, aggregate deadlines, late replies)")
+    print("Private-bus printer reads: PASS (typed states, unloaded units read without loading, denial, absence, aggregate deadlines, late replies)")
 finally:
     if registration is not None:
         bus.unregister_object(registration)

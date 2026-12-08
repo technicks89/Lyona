@@ -161,8 +161,14 @@ ColumnLayout {
     component StateText: PlainText {
         required property string identifier
         required property string label
+        // Names the detail line when it is data rather than a message: the
+        // locale's is its LANGUAGE/LC_* overrides, "none" when there are none
+        // (#545). A failure's detail is its own message, so it stays bare.
+        property string detailLabel: ""
         readonly property var reported: root.model.nativeStateView(identifier)
-        text: label + ": " + reported.value + " / " + reported.status + "\n" + reported.detail
+        text: label + ": " + reported.value + " / " + reported.status + "\n"
+            + (detailLabel.length > 0 && reported.status === "available" ? detailLabel + ": " : "")
+            + reported.detail
         color: reported.status === "available" ? Theme.menuMutedText : Theme.warning
     }
 
@@ -206,7 +212,11 @@ ColumnLayout {
                 anchors.margins: Theme.spacingMd
                 spacing: Theme.spacingSm
                 PlainText { text: catalogCard.modelData.label; font.bold: true }
-                StateText { identifier: catalogCard.modelData.kind; label: "Current" }
+                StateText {
+                    identifier: catalogCard.modelData.kind
+                    label: "Current"
+                    detailLabel: catalogCard.modelData.kind === "locale" ? "Overrides" : ""
+                }
                 ActionButton {
                     id: loadButton
                     objectName: "load-" + catalogCard.modelData.kind
@@ -361,7 +371,8 @@ ColumnLayout {
                 objectName: "regionalConfirmationPreview"
                 text: confirmationCard.preview === null ? "" : confirmationCard.preview.actionId
                     + "\nCurrent: " + confirmationCard.preview.current + "\nTarget: " + confirmationCard.preview.target
-                    + "\n" + confirmationCard.preview.detail
+                    + "\n" + (confirmationCard.preview.actionId === "locale-set" ? "Overrides: " : "")
+                    + confirmationCard.preview.detail
             }
             PlainText {
                 objectName: "regionalCancellationWarning"

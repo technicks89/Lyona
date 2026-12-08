@@ -17,6 +17,8 @@ ColumnLayout {
 
     required property var model
     signal revealRequested(var target)
+    // A card the user just opened: shown even if they had scrolled away (#546).
+    signal openedRevealRequested(var target)
 
     readonly property var confirmation: root.model.updateConfirmation
     // Sync Sprint 1 S1-04 (#267): operationModel is shared across update,
@@ -124,7 +126,7 @@ ColumnLayout {
         // by keyboard without a focus change) fires no onActiveFocusChanged
         // on them -- this card becoming visible is what must reveal it then,
         // alongside (not instead of) the focus-based path below.
-        onVisibleChanged: if (confirmationCard.visible) root.revealRequested(confirmationCard);
+        onVisibleChanged: if (confirmationCard.visible) root.openedRevealRequested(confirmationCard);
         color: Theme.controlNormalFill
         border.color: Theme.warning
         border.width: Theme.controlBorderWidth

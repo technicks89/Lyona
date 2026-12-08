@@ -3409,9 +3409,55 @@ class CupsReadTests(unittest.TestCase):
         _unused, connection, gio, glib, variant = RegionalReadTests.reader(self)
         return provider.CupsRead(gio, glib), connection, gio, glib, variant
 
-    def collect(self, replies=None, *, mode="normal", remote_error=None, transform=None):
+    @staticmethod
+    def call_unit(call):
+        """The fixed unit name a recorded systemd call asks about."""
+        value = call[4].unpack()[0]
+        return value[0] if isinstance(value, list) else value
+
+    @staticmethod
+    def remote(name):
+        """A GLib.Error whose remote D-Bus error name remote_names() reports."""
+        from gi.repository import GLib
+        return GLib.Error("remote:" + name)
+
+    @staticmethod
+    def remote_names(gio, fallback):
+        gio.dbus_error_get_remote_error.side_effect = lambda error: (
+            error.message[len("remote:"):] if error.message.startswith("remote:") else fallback)
+
+    def dispatch(self, read, connection, calls, variant, replies=None, lookups=None, file_states=None,
+                 mode="normal", transform=None, start=0):
+        """Answer each recorded call through its own callback, in order,
+        including the ones those callbacks send (#548: GetUnit, then
+        ListUnitsByNames for a loaded unit or GetUnitFileState otherwise)."""
+        index = start
+        while index < len(calls):
+            call = calls[index]
+            index += 1
+            method, callback, data = call[3], call[9], call[10]
+            unit = self.call_unit(call)
+            if method == "GetUnit":
+                reply = (lookups or {}).get(unit, variant.Variant("(o)", (provider.SYSTEMD_PATH + "/unit/fixture",)))
+            elif method == "GetUnitFileState":
+                reply = (file_states or {}).get(unit, variant.Variant("(s)", ("disabled",)))
+            else:
+                if mode == "socket-timeout" and unit == "cups.socket":
+                    read.expire()
+                reply = (replies or {}).get(unit, self.reply(variant))
+            if isinstance(reply, Exception):
+                connection.call_finish.side_effect = reply
+            else:
+                connection.call_finish.side_effect = None
+                connection.call_finish.return_value = reply
+            if transform and method == "ListUnitsByNames":
+                transform(read, connection, unit)
+            callback(connection, object(), data)
+
+    def collect(self, replies=None, *, mode="normal", remote_error=None, transform=None,
+                lookups=None, file_states=None):
         read, connection, gio, glib, variant = self.reader()
-        gio.dbus_error_get_remote_error.return_value = remote_error
+        self.remote_names(gio, remote_error)
         calls = []
         connection.call.side_effect = lambda *args: calls.append(args)
         def during_loop():
@@ -3423,19 +3469,7 @@ class CupsReadTests(unittest.TestCase):
             read.connected(None, object(), None)
             if mode == "method-timeout":
                 read.expire()
-            for call in calls:
-                unit = call[-1]
-                if mode == "socket-timeout" and unit == "cups.socket":
-                    read.expire()
-                reply = (replies or {}).get(unit, self.reply(variant))
-                if isinstance(reply, Exception):
-                    connection.call_finish.side_effect = reply
-                else:
-                    connection.call_finish.side_effect = None
-                    connection.call_finish.return_value = reply
-                if transform:
-                    transform(read, connection, unit)
-                read.replied(connection, object(), unit)
+            self.dispatch(read, connection, calls, variant, replies, lookups, file_states, mode, transform)
         read.loop.run.side_effect = during_loop
         result = read.run()
         return result, read, connection, gio, glib, calls
@@ -3468,16 +3502,22 @@ class CupsReadTests(unittest.TestCase):
     def test_only_fixed_read_queries_are_sent_with_one_aggregate_lifetime(self):
         result, read, connection, gio, glib, calls = self.collect()
         self.assertEqual((result.status, result.value), ("available", "stopped"))
-        self.assertEqual(len(calls), 2)
-        for call, unit in zip(calls, provider.CUPS_UNITS):
-            self.assertEqual(call[:4], (provider.SYSTEMD_NAME, provider.SYSTEMD_PATH,
-                             provider.SYSTEMD_MANAGER, "ListUnitsByNames"))
-            self.assertEqual(call[4].unpack(), ([unit],))
-            self.assertEqual(call[5].dup_string(), provider.UNIT_REPLY_TYPE)
+        # Loaded units: GetUnit for both, then ListUnitsByNames for each.
+        self.assertEqual([(call[3], self.call_unit(call)) for call in calls],
+                         [("GetUnit", "cups.service"), ("GetUnit", "cups.socket"),
+                          ("ListUnitsByNames", "cups.service"), ("ListUnitsByNames", "cups.socket")])
+        for call in calls:
+            self.assertEqual(call[:3], (provider.SYSTEMD_NAME, provider.SYSTEMD_PATH, provider.SYSTEMD_MANAGER))
             self.assertEqual(call[6], gio.DBusCallFlags.NO_AUTO_START)
             self.assertGreater(call[7], 0)
             self.assertLessEqual(call[7], 10000)
             self.assertIs(call[8], read.cancellable)
+        for call, unit in zip(calls[:2], provider.CUPS_UNITS):
+            self.assertEqual(call[4].unpack(), (unit,))
+            self.assertEqual(call[5].dup_string(), "(o)")
+        for call, unit in zip(calls[2:], provider.CUPS_UNITS):
+            self.assertEqual(call[4].unpack(), ([unit],))
+            self.assertEqual(call[5].dup_string(), provider.UNIT_REPLY_TYPE)
         glib.timeout_add.assert_called_once_with(10000, read.expire)
         glib.source_remove.assert_called_once_with(17)
         connection.close_sync.assert_not_called()
@@ -3603,17 +3643,75 @@ class CupsReadTests(unittest.TestCase):
             def during_loop():
                 read.connected(None, object(), None)
                 if not synchronous_error:
-                    for call in reversed(calls) if reverse else calls:
+                    lookups = list(calls)
+                    for call in reversed(lookups) if reverse else lookups:
+                        connection.call_finish.return_value = variant.Variant(
+                            "(o)", (provider.SYSTEMD_PATH + "/unit/fixture",))
+                        call[9](connection, object(), call[10])
+                    reads = calls[len(lookups):]
+                    for call in reversed(reads) if reverse else reads:
                         connection.call_finish.return_value = self.reply(variant)
                         read.replied(connection, object(), call[-1])
                         read.replied(connection, object(), call[-1])
             read.loop.run.side_effect = during_loop
             result = read.run()
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 2 if synchronous_error else 4)
             self.assertEqual(result.status, "unsupported" if synchronous_error else "available")
             self.assertEqual(result.errors, ())
             self.assertEqual(len(result.units), 2)
-            self.assertEqual(connection.call_finish.call_count, 0 if synchronous_error else 2)
+            self.assertEqual(connection.call_finish.call_count, 0 if synchronous_error else 4)
+
+    def test_unloaded_units_are_read_from_their_unit_files_without_loading_them(self):
+        # #548: ListUnitsByNames would load an unloaded unit, which the
+        # printers watch reports as a change. Unloaded: GetUnitFileState only.
+        _read, _connection, _gio, _glib, variant = self.reader()
+        no_unit = {unit: self.remote("org.freedesktop.systemd1.NoSuchUnit") for unit in provider.CUPS_UNITS}
+        missing = self.remote("org.freedesktop.DBus.Error.FileNotFound")
+        cases = [({}, ("available", "stopped"), ("loaded", "loaded")),
+                 ({"cups.socket": missing}, ("available", "stopped"), ("loaded", "not-found")),
+                 ({unit: missing for unit in provider.CUPS_UNITS}, ("unsupported", "unknown"), ("not-found", "not-found")),
+                 ({"cups.service": variant.Variant("(s)", ("masked",))}, ("partial", "unknown"), ("masked", "loaded")),
+                 ({"cups.service": variant.Variant("(s)", ("masked-runtime",))}, ("partial", "unknown"), ("masked", "loaded")),
+                 ({"cups.service": variant.Variant("(s)", ("bad",))}, ("partial", "unknown"), ("bad-setting", "loaded")),
+                 ({"cups.service": variant.Variant("(s)", ("static",))}, ("available", "stopped"), ("loaded", "loaded"))]
+        for file_states, expected, loads in cases:
+            with self.subTest(file_states=file_states):
+                result, _read, _connection, _gio, _glib, calls = self.collect(lookups=no_unit, file_states=file_states)
+                self.assertEqual((result.status, result.value), expected)
+                self.assertEqual(tuple(state.load for _name, state in result.units), loads)
+                self.assertTrue(all((state.active, state.sub) == ("inactive", "dead") for _name, state in result.units))
+                self.assertEqual(result.errors, ())
+                self.assertNotIn("ListUnitsByNames", [call[3] for call in calls])
+                self.assertEqual([call[3] for call in calls].count("GetUnitFileState"), 2)
+                for call in calls:
+                    self.assertEqual(call[6], _gio.DBusCallFlags.NO_AUTO_START)
+        # A loaded scheduler and an unloaded socket, read each their own way.
+        result, *_rest, calls = self.collect({"cups.service": self.reply(variant, self.state(active="active", sub="running"))},
+                                             lookups={"cups.socket": no_unit["cups.socket"]})
+        self.assertEqual((result.status, result.value), ("available", "running"))
+        self.assertEqual(sorted((call[3], self.call_unit(call)) for call in calls[2:]),
+                         [("GetUnitFileState", "cups.socket"), ("ListUnitsByNames", "cups.service")])
+
+    def test_unit_lookup_and_file_state_failures_are_typed(self):
+        _read, _connection, _gio, _glib, variant = self.reader()
+        no_unit = {unit: self.remote("org.freedesktop.systemd1.NoSuchUnit") for unit in provider.CUPS_UNITS}
+        for lookups, file_states in (
+                ({"cups.service": variant.Variant("(s)", ("wrong",))}, None),
+                ({"cups.service": variant.Variant("(o)", ("/org/freedesktop/systemd1/other",))}, None),
+                (no_unit, {"cups.service": variant.Variant("(o)", ("/org/freedesktop/systemd1/unit/x",))}),
+                (no_unit, {"cups.service": variant.Variant("(s)", ("bad\nstate",))}),
+                (no_unit, {"cups.service": variant.Variant("(s)", ("x" * 80,))})):
+            with self.subTest(lookups=lookups, file_states=file_states):
+                result, *_rest = self.collect(lookups=lookups, file_states=file_states)
+                self.assertEqual(result.status, "partial")
+                self.assertEqual([error.code for error in result.errors], ["malformed"])
+        for lookups, file_states in (
+                ({"cups.service": self.remote("org.freedesktop.DBus.Error.AccessDenied")}, None),
+                (no_unit, {"cups.service": self.remote("org.freedesktop.DBus.Error.AccessDenied")})):
+            with self.subTest(lookups=lookups, file_states=file_states):
+                result, *_rest = self.collect(lookups=lookups, file_states=file_states)
+                self.assertEqual(result.status, "unavailable")
+                self.assertEqual([error.code for error in result.errors], ["permission-denied"])
 
     def test_elapsed_deadline_prevents_dispatch_and_normalizes_late_bus_failure(self):
         for during_finish in (False, True):
@@ -3665,6 +3763,14 @@ class FirewallUnitReadTests(unittest.TestCase):
             read.connected(None, object(), None)
             if mode == "timeout":
                 read.expire()
+            # The unit is loaded: GetUnit finds it, then ListUnitsByNames
+            # reads it (#548).
+            if connection.call.called:
+                lookup = connection.call.call_args.args
+                connection.call_finish.side_effect = None
+                connection.call_finish.return_value = variant.Variant(
+                    "(o)", (provider.SYSTEMD_PATH + "/unit/fixture",))
+                lookup[9](connection, object(), lookup[10])
             if remote:
                 connection.call_finish.side_effect = variant.Error("private detail")
             else:
@@ -3695,13 +3801,43 @@ class FirewallUnitReadTests(unittest.TestCase):
                 result, _read, connection, gio, glib = self.collect(kind, CupsReadTests().state(active=active))
                 self.assertEqual((result.status, result.value), ("available", value))
                 self.assertIn("other firewall", result.detail)
-                connection.call.assert_called_once()
-                args = connection.call.call_args.args
+                self.assertEqual(connection.call.call_count, 2)
+                lookup, args = (call.args for call in connection.call.call_args_list)
+                self.assertEqual(lookup[:4], (provider.SYSTEMD_NAME, provider.SYSTEMD_PATH, provider.SYSTEMD_MANAGER, "GetUnit"))
+                self.assertEqual(lookup[4].unpack(), (provider.FIREWALL_UNITS[kind][0],))
                 self.assertEqual(args[:4], (provider.SYSTEMD_NAME, provider.SYSTEMD_PATH, provider.SYSTEMD_MANAGER, "ListUnitsByNames"))
                 self.assertEqual(args[4].unpack(), ([provider.FIREWALL_UNITS[kind][0]],))
-                self.assertEqual(args[6], gio.DBusCallFlags.NO_AUTO_START)
-                self.assertTrue(0 < args[7] <= 10000)
+                for call in (lookup, args):
+                    self.assertEqual(call[6], gio.DBusCallFlags.NO_AUTO_START)
+                    self.assertTrue(0 < call[7] <= 10000)
                 glib.source_remove.assert_called_once_with(17)
+
+    def test_unloaded_unit_is_read_from_its_unit_file_without_loading_it(self):
+        # #548: an unloaded unit is classified from GetUnitFileState, never
+        # loaded by ListUnitsByNames.
+        for kind in provider.FIREWALL_UNITS:
+            for file_state, expected in ((("(s)", ("disabled",)), ("available", "disabled")),
+                                         # As a loaded masked unit reads: inactive.
+                                         (("(s)", ("masked",)), ("available", "disabled")),
+                                         ("org.freedesktop.DBus.Error.FileNotFound", ("unsupported", "unknown")),
+                                         ("org.freedesktop.DBus.Error.AccessDenied", ("unavailable", "unknown"))):
+                with self.subTest(kind=kind, file_state=file_state):
+                    _unused, connection, gio, glib, variant = RegionalReadTests().reader()
+                    read = provider.FirewallUnitRead(kind, gio, glib)
+                    CupsReadTests.remote_names(gio, None)
+                    calls = []
+                    connection.call.side_effect = lambda *args: calls.append(args)
+                    def run():
+                        read.connected(None, object(), None)
+                        CupsReadTests().dispatch(read, connection, calls, variant,
+                            lookups={read.unit: CupsReadTests.remote("org.freedesktop.systemd1.NoSuchUnit")},
+                            file_states={read.unit: CupsReadTests.remote(file_state) if isinstance(file_state, str)
+                                         else variant.Variant(*file_state)})
+                    read.loop.run.side_effect = run
+                    with mock.patch.object(provider.system_services, "FirewallUnitRead", return_value=read):
+                        result = provider.read_firewall_status(kind)
+                    self.assertEqual((result.status, result.value), expected)
+                    self.assertEqual([call[3] for call in calls], ["GetUnit", "GetUnitFileState"])
 
     def test_absent_failed_transitional_and_malformed_states(self):
         for kind in provider.FIREWALL_UNITS:
@@ -3761,7 +3897,7 @@ class FirewallUnitReadTests(unittest.TestCase):
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout,
-                    f"Private-bus {kind} reads: PASS (fixed query, states, failures, deadline, late reply, shared bus)\n")
+                    f"Private-bus {kind} reads: PASS (fixed query, unloaded unit read without loading, states, failures, deadline, late reply, shared bus)\n")
 
 
 class RepositoryReadTests(unittest.TestCase):

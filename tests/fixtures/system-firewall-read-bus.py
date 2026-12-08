@@ -29,8 +29,13 @@ held = []
 calls = []
 manager = Gio.DBusNodeInfo.new_for_xml("""
 <node><interface name="org.freedesktop.systemd1.Manager">
+<method name="GetUnit"><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<method name="GetUnitFileState"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
 <method name="ListUnitsByNames"><arg type="as" direction="in"/><arg type="a(ssssssouso)" direction="out"/></method>
 </interface></node>""").interfaces[0]
+# Modes in which the unit is not loaded: GetUnit fails, and only its unit file
+# is read, never ListUnitsByNames, which would load it (#548).
+UNLOADED = {"absent": None, "unloaded": "disabled", "unloaded-masked": "masked"}
 
 
 def reply(invocation, active="active"):
@@ -43,14 +48,30 @@ def reply(invocation, active="active"):
 
 
 def called(_bus, _sender, object_path, interface, method, args, invocation):
-    assert (object_path, interface, method) == (path, name + ".Manager", "ListUnitsByNames")
-    assert args.unpack() == ([unit],)
-    calls.append(args.unpack())
-    if mode == "stall":
-        held.append(invocation)
-    elif mode in ("denied", "missing"):
-        error = "org.freedesktop.DBus.Error.AccessDenied" if mode == "denied" else name + ".NoSuchUnit"
-        invocation.return_dbus_error(error, "Private fixture detail")
+    assert (object_path, interface) == (path, name + ".Manager")
+    calls.append((method, args.unpack()))
+    if method == "GetUnit":
+        assert args.unpack() == (unit,)
+        if mode == "stall":
+            held.append(invocation)
+        elif mode == "denied":
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Private fixture detail")
+        elif mode in UNLOADED:
+            invocation.return_dbus_error(name + ".NoSuchUnit", "Private fixture detail")
+        else:
+            invocation.return_value(GLib.Variant("(o)", (path + "/unit/" + unit.replace(".", "_2e"),)))
+        return
+    if method == "GetUnitFileState":
+        assert args.unpack() == (unit,) and mode in UNLOADED, (mode, method)
+        if UNLOADED[mode] is None:
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.FileNotFound", "Private fixture detail")
+        else:
+            invocation.return_value(GLib.Variant("(s)", (UNLOADED[mode],)))
+        return
+    assert method == "ListUnitsByNames" and args.unpack() == ([unit],) and mode not in UNLOADED, (mode, method)
+    if mode == "missing":
+        # Unloaded between GetUnit and this read.
+        invocation.return_dbus_error(name + ".NoSuchUnit", "Private fixture detail")
     else:
         reply(invocation, "bad\nstate" if mode == "malformed" else mode)
 
@@ -61,7 +82,10 @@ def read_status():
     with mock.patch.dict(provider["read_firewall_status"].__globals__,
             FirewallUnitRead=lambda _kind: reader):
         result = provider["read_firewall_status"](kind)
-    assert len(calls) == start + 1
+    sent = [method for method, _args in calls[start:]]
+    assert sent == (["GetUnit"] if mode in ("stall", "denied") else
+                    ["GetUnit", "GetUnitFileState"] if mode in UNLOADED else
+                    ["GetUnit", "ListUnitsByNames"]), (mode, sent)
     assert reader.done and reader.cancellable.is_cancelled()
     assert not bus.is_closed()
     assert "Private fixture detail" not in repr(result)
@@ -78,6 +102,7 @@ try:
     for mode, status, value in (("active", "available", "enabled"), ("inactive", "available", "disabled"),
             ("failed", "partial", "unknown"), ("activating", "partial", "unknown"),
             ("absent", "unsupported", "unknown"), ("missing", "unsupported", "unknown"),
+            ("unloaded", "available", "disabled"), ("unloaded-masked", "available", "disabled"),
             ("denied", "unavailable", "unknown"), ("malformed", "partial", "unknown"),
             ("oversized", "partial", "unknown")):
         _reader, result = read_status()
@@ -90,11 +115,11 @@ try:
     assert len(held) == 1
     saved = reader.failure
     mode = "active"
-    reply(held.pop())
+    held.pop().return_value(GLib.Variant("(o)", (path + "/unit/" + unit.replace(".", "_2e"),)))
     _fresh, result = read_status()
     assert result.value == "enabled"
     assert reader.failure is saved and reader.value is None
-    print(f"Private-bus {kind} reads: PASS (fixed query, states, failures, deadline, late reply, shared bus)")
+    print(f"Private-bus {kind} reads: PASS (fixed query, unloaded unit read without loading, states, failures, deadline, late reply, shared bus)")
 finally:
     for invocation in held:
         invocation.return_dbus_error("org.freedesktop.DBus.Error.NoReply", "Fixture cleanup")
