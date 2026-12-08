@@ -162,7 +162,7 @@ echo "Terminal Emulators (at least one required):"
 TERM_FOUND=0
 # Detect every terminal dwm-terminal can launch (st and warp-terminal are not in
 # the official repositories, so they are recognised but never recommended).
-for term in ghostty kitty xfce4-terminal st warp-terminal xterm; do
+for term in ghostty kitty xfce4-terminal st warp-terminal xterm alacritty; do
 	if command -v "$term" &>/dev/null; then
 		printf "  ${GREEN}✓${NC} %s\n" "$term"
 		TERM_FOUND=1

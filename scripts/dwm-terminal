@@ -12,10 +12,12 @@ lyona_lib=${BASH_SOURCE[0]%/*}
 # the GPU and need desktop OpenGL (Ghostty about 4.3, kitty 3.3); xfce4-terminal
 # draws on the CPU and runs anywhere. Which one this machine gets is decided
 # here, at launch, not at install: the ISO installer has no display to ask, and
-# GPUs change. The others are what a user may have installed instead.
+# GPUs change. The others are what a user may have installed instead; Alacritty,
+# the terminal before 2026.12, comes last, so a system updated without the new
+# terminals (lyona-update installs no packages) still opens one.
 GPU_TERMINALS=(ghostty kitty)
 CPU_TERMINAL=xfce4-terminal
-OTHER_TERMINALS=(st xterm warp-terminal)
+OTHER_TERMINALS=(st xterm warp-terminal alacritty)
 GHOSTTY_GL=403
 KITTY_GL=303
 
@@ -31,8 +33,9 @@ lyona_xdg_dirs lenient
 gl_cache=$cache_home/lyona/terminal-gl
 
 # What changes when the GPU or its driver does: the DRM devices and their
-# drivers, the kernel, and the GL libraries' dates. The cached version is
-# used only while this stays the same.
+# drivers, the kernel, and the GL libraries' dates; and what picks the GPU or
+# renderer for this display (a remote X server, PRIME offload, forced software
+# GL). The cached version is used only while all this stays the same.
 gpu_fingerprint() {
 	local device lib
 	{
@@ -42,6 +45,8 @@ gpu_fingerprint() {
 				"$(basename "$(readlink "$device/driver" 2>/dev/null)" 2>/dev/null)"
 		done | sort -u
 		uname -r
+		printf '%s\n' "display=${DISPLAY:-}" "prime=${DRI_PRIME:-}" "glx=${__GLX_VENDOR_LIBRARY_NAME:-}" \
+			"nv=${__NV_PRIME_RENDER_OFFLOAD:-}" "soft=${LIBGL_ALWAYS_SOFTWARE:-}"
 		for lib in ${DWM_TERMINAL_GL_LIBS:-/usr/lib/libGLX_mesa.so.0 /usr/lib/libGLX_nvidia.so.0 /usr/lib/libGL.so.1}; do
 			[[ ! -e $lib ]] || stat -Lc '%n %Y' "$lib" 2>/dev/null
 		done
@@ -241,7 +246,7 @@ done
 printf '%s\n' \
 	'dwm-terminal: no supported terminal emulator found.' \
 	'' \
-	'Install one of: ghostty, kitty, xfce4-terminal, st, xterm.' \
+	'Install one of: ghostty, kitty, xfce4-terminal (sudo pacman -S ghostty kitty xfce4-terminal).' \
 	'Or set DWM_TERMINAL to an installed terminal command.' >&2
 
 exit 127

@@ -17,10 +17,10 @@ set -euo pipefail
 # - Every profile: ~/.config/lyona/hotkeys.toml lines that are still an earlier
 #   release's default are moved to this release's (hotkeys-migrations, beside
 #   this script), after a backup. A line the user changed is never touched.
-# - Every profile: rules for the shell's own windows that
-#   ~/.config/lyona/window-rules.toml lacks (window-rules-additions, beside
-#   this script) are added, after a backup; a rule it has for that title is
-#   never touched.
+# - Every profile: rules for the shell's own windows, and the terminals'
+#   swallowing rules, that ~/.config/lyona/window-rules.toml lacks
+#   (window-rules-additions, beside this script) are added, after a backup; a
+#   rule it has for that title (or class) is never touched.
 #
 # Exit status: 0 done, 1 failed, 2 bad usage.
 
@@ -235,18 +235,25 @@ migrate_hotkeys() {
 	clipboard_key_notice "$file"
 }
 
-# add_window_rules FILE TABLE: FILE with each rule of TABLE whose title no rule
-# in FILE names added before the "]" that closes "rules = [". Prints how many it
-# added; fails when that list is not there.
+# add_window_rules FILE TABLE: FILE with each rule of TABLE whose title (or,
+# for a rule without one, class) no rule in FILE names added before the "]"
+# that closes "rules = [". Prints how many it added; fails when that list is not
+# there.
 add_window_rules_lines() {
 	awk -v table="$2" '
-		# The title a rule names, with or without spaces around "=".
-		function title(s,   v) {
-			if (!match(s, /(^|[^a-z_])title[ \t]*=[ \t]*"[^"]*"/)) return ""
+		# A field a rule names, with or without spaces around "=".
+		function field(s, name,   v) {
+			if (!match(s, "(^|[^a-z_])" name "[ \t]*=[ \t]*\"[^\"]*\"")) return ""
 			v = substr(s, RSTART, RLENGTH)
 			sub(/^[^"]*"/, "", v)
 			sub(/"$/, "", v)
 			return v
+		}
+		# What makes two rules the same one: the title, else the class (#552).
+		function title(s,   v) {
+			if ((v = field(s, "title")) != "") return "title:" v
+			if ((v = field(s, "class")) != "") return "class:" v
+			return ""
 		}
 		BEGIN {
 			while ((getline line < table) > 0)
@@ -292,7 +299,7 @@ migrate_window_rules() {
 	command cp -p -- "$file" "$backup"
 	chmod --reference="$file" -- "$tmp"
 	mv -fT -- "$tmp" "$file"
-	ok "Added $count rule(s) for the shell's own windows to window-rules.toml; your rules are kept (previous file: $backup)."
+	ok "Added $count rule(s) for the shell's windows and the terminals to window-rules.toml; your rules are kept (previous file: $backup)."
 }
 
 # Thunar's Open Terminal Here (#552): the action install-user seeded before
@@ -306,10 +313,24 @@ migrate_thunar_terminal() {
 	[[ -f $file && ! -L $file ]] || return 0
 	grep -Fqx -- "$old_command" "$file" || return 0
 	tmp=$(mktemp "$file.XXXXXX")
+	# Only inside the seeded action (its unique-id): another action with the
+	# same lines is the user's.
 	if ! awk -v old_command="$old_command" -v old_description="$old_description" '
-		$0 == old_command { print "    <command>sh -c '"'"'cd -- \"$1\" &amp;&amp; exec dwm-terminal'"'"' sh %f</command>"; next }
-		$0 == old_description { print "    <description>Open a terminal in this directory</description>"; next }
-		{ print }' "$file" >"$tmp"; then
+		/<action>/ { inside = 1; n = 0; seeded = 0 }
+		inside {
+			block[++n] = $0
+			if ($0 == "    <unique-id>lyona-open-terminal-here</unique-id>") seeded = 1
+			if ($0 !~ /<\/action>/) next
+			for (i = 1; i <= n; i++) {
+				if (seeded && block[i] == old_command) print "    <command>sh -c '"'"'cd -- \"$1\" &amp;&amp; exec dwm-terminal'"'"' sh %f</command>"
+				else if (seeded && block[i] == old_description) print "    <description>Open a terminal in this directory</description>"
+				else print block[i]
+			}
+			inside = 0
+			next
+		}
+		{ print }
+		END { for (i = 1; inside && i <= n; i++) print block[i] }' "$file" >"$tmp"; then
 		rm -f -- "$tmp"
 		warn "Could not read ~/.config/Thunar/uca.xml; Open Terminal Here still runs Alacritty."
 		return 0

@@ -151,6 +151,35 @@ DWM_TERMINAL_GL=2.1 run
 expect ghostty
 mv "$work/kitty" "$work/xfce4-terminal" "$work/xterm" "$bin/"
 
+# The display and the renderer choice are part of the key: another display,
+# or PRIME offload, probes again.
+write_glxinfo 'AMD Radeon RX 6800 (radeonsi, navi21, LLVM 21.1.0)' 4.6
+fresh
+run
+[[ $(probes) == 1 ]]
+run
+[[ $(probes) == 1 ]]
+DISPLAY=:98 run
+[[ $(probes) == 2 ]]
+DRI_PRIME=1 run
+[[ $(probes) == 3 ]]
+
+# Alacritty, the terminal before 2026.12, is the last resort: an updated
+# system without the new terminals still opens one; any of them comes first.
+cat >"$bin/alacritty" <<'SCRIPT'
+#!/bin/sh
+printf '%s\n' "${0##*/}" "$@" >"$DWM_TERMINAL_TEST_OUT"
+SCRIPT
+chmod +x "$bin/alacritty"
+run
+expect ghostty
+mkdir -p "$work/aside"
+mv "$bin/ghostty" "$bin/kitty" "$bin/xfce4-terminal" "$bin/xterm" "$work/aside/"
+run -e top
+expect alacritty -e top
+mv "$work/aside/"* "$bin/"
+rm "$bin/alacritty"
+
 # No display, or no glxinfo: Ghostty first, and nothing cached.
 fresh
 DISPLAY='' run
@@ -251,7 +280,7 @@ status=0
 run 2>"$work/err" || status=$?
 [[ $status == 127 ]]
 grep -Fq "no supported terminal emulator found" "$work/err"
-grep -Fq "ghostty, kitty, xfce4-terminal" "$work/err"
+grep -Fq "sudo pacman -S ghostty kitty xfce4-terminal" "$work/err"
 
 # The shipped configuration leaves the choice to dwm-terminal.
 grep -Eq '^[[:space:]]*terminal[[:space:]]*=[[:space:]]*"dwm-terminal"' \

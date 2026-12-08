@@ -24,7 +24,10 @@ from . import regional_settings, shared
 DELEGATED_TOOLS = {
     "printers-open": ("/usr/bin/system-config-printer", "Printers"),
 }
-PASSWORD_TERMINALS = {"ghostty": ("-e",), "kitty": (), "xfce4-terminal": ("-x",), "st": ("-e",), "xterm": ("-e",)}
+# Alacritty is no longer installed (#552), but one a user kept and chose still
+# opens passwd.
+PASSWORD_TERMINALS = {"ghostty": ("-e",), "kitty": (), "xfce4-terminal": ("-x",), "st": ("-e",),
+                      "xterm": ("-e",), "alacritty": ("-e",)}
 
 
 # Sync Phase 9 (92ec6e2:docs/SYNC-P9-REGIONAL-MUTATION.md §3): delegated

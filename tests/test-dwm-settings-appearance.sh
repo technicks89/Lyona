@@ -103,7 +103,9 @@ ghostty_include() { # EXPECTED-ROW CONFIG-LINE (%s is the copy's ghostty folder)
 ghostty_include "$GHOSTTY_OK" 'config-file = active-theme.ghostty'
 ghostty_include "$GHOSTTY_OK" 'config-file=?active-theme.ghostty'
 ghostty_include "$GHOSTTY_OK" 'config-file = %s/active-theme.ghostty'
-ghostty_include "$GHOSTTY_OK" 'config-file = "?%s/active-theme.ghostty"'
+ghostty_include "$GHOSTTY_OK" 'config-file = ?"%s/active-theme.ghostty"'
+# Ghostty reads ? before the quotes: "?x" is a file named ?x.
+ghostty_include "$GHOSTTY_UNIMPORTED" 'config-file = "?%s/active-theme.ghostty"'
 ghostty_include "$GHOSTTY_OK" 'font-size = 11\n  config-file = ?active-theme.ghostty  '
 ghostty_include "$GHOSTTY_UNIMPORTED" '# config-file = ?active-theme.ghostty'
 ghostty_include "$GHOSTTY_UNIMPORTED" 'config-file = ?other-theme.ghostty'

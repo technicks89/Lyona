@@ -367,7 +367,10 @@ terminal_command_for_id() {
 automatic_terminal_command() {
 	local launcher=${BASH_SOURCE[0]%/*}/dwm-terminal
 	[[ -x $launcher ]] || launcher=$(command -v dwm-terminal 2>/dev/null) || return 0
-	"$launcher" --print-command 2>/dev/null || true
+	local command_name
+	command_name=$("$launcher" --print-command 2>/dev/null) || return 0
+	# DWM_TERMINAL may name it by path; desktop entries go by name.
+	printf '%s\n' "${command_name##*/}"
 }
 
 terminal_id_for_command() {

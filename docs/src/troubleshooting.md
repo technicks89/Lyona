@@ -109,9 +109,9 @@ it again; `dwm-flatpak-setup --user` checks the remote on its own.
   terminal = "dwm-terminal"
   ```
 - A terminal that opens and closes at once, or draws garbage, may need more
-  OpenGL than the driver gives: `DWM_TERMINAL_GL=2.1 dwm-terminal` opens
-  xfce4-terminal, which draws on the CPU. Name a terminal in `[vars]` to keep
-  it. After a driver fix, `rm ~/.cache/lyona/terminal-gl` makes
+  OpenGL than the driver gives: `DWM_TERMINAL=xfce4-terminal dwm-terminal`
+  opens xfce4-terminal, which draws on the CPU, whatever else is set. Name it in
+  `[vars]` to keep it. After a driver fix, `rm ~/.cache/lyona/terminal-gl` makes
   `dwm-terminal` read the OpenGL version again (it also does after a GPU,
   driver, kernel or Mesa change).
 - Install the terminals with `sudo pacman -S ghostty kitty xfce4-terminal mesa-utils`

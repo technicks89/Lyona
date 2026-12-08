@@ -400,7 +400,7 @@ OpenGL 4.3, kitty with OpenGL 3.3, and xfce4-terminal, which draws on the CPU,
 otherwise. Arch Linux ARM does not package Ghostty, so there the choice starts
 at kitty. The choice is made when a terminal opens, not at install, so it
 follows a GPU or driver change; see
-[Configuration](configuration.md#keybindings) to choose a terminal yourself.
+[Configuration](configuration.md#hotkeystoml--live-keybinds) to choose a terminal yourself.
 tmux is installed too, as the optional terminal workspace: set `DWM_TMUX=1` to
 open it in every terminal. It replaces Herdr: `--install-herdr`,
 `--skip-herdr` and `DWM_INSTALL_HERDR` are accepted and do nothing in the
@@ -446,8 +446,9 @@ Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
   configuration: git's own `git-prompt.sh` prompt, Fastfetch, `fzf`, `z` and
   `highlight`, cloned into `~/.local/share/mybash` and linked from `~/.bashrc`
   and `~/.config/fastfetch/config.jsonc`. (Before 2026.12 it also linked
-  `~/.config/starship.toml` and `~/.local/bin/starship-theme`; an update removes
-  those two links, and only when they point into the checkout.) Any of those files that was there before is
+  `~/.config/starship.toml` and `~/.local/bin/starship-theme`; `install.sh` or
+  `install-mybash` removes those two links once the checkout is updated, and
+  only when they point into it. `lyona-update` does not update mybash.) Any of those files that was there before is
   kept beside it, as for example `~/.bashrc.bak.20261003-142501`; re-running
   the installer leaves links that are already in place alone. Those links
   point into the checkout, so editing `~/.bashrc` edits the checkout: running
@@ -751,6 +752,10 @@ nothing.
   file is kept as `hotkeys.toml.bak.DATE`, and a symlinked file is left alone.
   The old defaults are listed in `scripts/hotkeys-migrations`. The 2026.12
   record moves `terminal = "alacritty"` to `terminal = "dwm-terminal"`.
+- Every profile: the rules for the shell's own windows, and since 2026.12 the
+  Ghostty and xfce4-terminal swallowing rules, that `window-rules.toml` lacks
+  are added (`scripts/window-rules-additions`); a rule you have for that title
+  or class is never touched.
 - Every profile: Thunar's **Open Terminal Here**, while it is still exactly the
   action seeded before 2026.12 (which ran Alacritty), is moved to
   `dwm-terminal`, with the previous file kept as `uca.xml.bak.DATE`.

@@ -117,6 +117,18 @@ ln -s "$work/elsewhere.toml" "$shome/.config/starship.toml"
 	removeStarshipLinks
 ) >/dev/null
 [ -L "$shome/.config/starship.toml" ] || fail 'a starship.toml link of the user'"'"'s own was removed'
+# A checkout kept at the old version still has its starship.toml: its link stays.
+rm "$shome/.config/starship.toml"
+printf 'add_newline = false\n' >"$shome/.local/share/mybash/starship.toml"
+ln -s "$shome/.local/share/mybash/starship.toml" "$shome/.config/starship.toml"
+# shellcheck disable=SC1091,SC2034 # as above
+(
+	HOME=$shome
+	gitpath=$shome/.local/share/mybash
+	. "$work/remove_starship"
+	removeStarshipLinks
+) >/dev/null
+[ -L "$shome/.config/starship.toml" ] || fail 'the starship.toml link of a checkout that still has it was removed'
 
 # ── The previous shell configuration is kept ─────────────────────────────
 #

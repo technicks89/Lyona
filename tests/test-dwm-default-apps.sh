@@ -835,6 +835,9 @@ snapshot=$(env -u DISPLAY "${env_common[@]}" "$BASH_BIN" "$HELPER" snapshot)
 grep -Fqx $'role\tterminal\tavailable\tcom.mitchellh.ghostty.desktop\tGhostty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"
 snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL_GL=3.3 "$BASH_BIN" "$HELPER" snapshot)
 grep -Fqx $'role\tterminal\tavailable\tkitty.desktop\tkitty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"
+# DWM_TERMINAL may name the terminal by path: its entry is found by name.
+snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL="$work/bin/kitty" "$BASH_BIN" "$HELPER" snapshot)
+grep -Fqx $'role\tterminal\tavailable\tkitty.desktop\tkitty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"
 sed -i 's/terminal = "dwm-terminal"/terminal = "ghostty"/' \
 	"$work/home/.config/lyona/hotkeys.toml"
 

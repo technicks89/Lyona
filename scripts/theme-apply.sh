@@ -274,7 +274,12 @@ EOF
 
 	if [[ -f "$GHOSTTY_DIR/config.ghostty" ]] &&
 		! grep -Eq '^[[:space:]]*config-file[[:space:]]*=[[:space:]]*\??active-theme\.ghostty[[:space:]]*$' "$GHOSTTY_DIR/config.ghostty"; then
-		sed -i '1s|^|config-file = ?active-theme.ghostty\n|' "$GHOSTTY_DIR/config.ghostty"
+		if [[ -s "$GHOSTTY_DIR/config.ghostty" ]]; then
+			sed -i '1s|^|config-file = ?active-theme.ghostty\n|' "$GHOSTTY_DIR/config.ghostty"
+		else
+			# sed has no first line to insert before in an empty file.
+			printf 'config-file = ?active-theme.ghostty\n' >"$GHOSTTY_DIR/config.ghostty"
+		fi
 	fi
 fi
 
@@ -331,6 +336,8 @@ if [[ $STAGED_OUTPUT == 0 && $RUNTIME_ONLY == 0 ]] && command -v xfce4-terminal 
 	xfconf-query -c xfce4-terminal -p /color-use-theme -n -t bool -s false >/dev/null 2>&1 || true
 	xfce4_terminal_set /color-foreground "$TERM_FG"
 	xfce4_terminal_set /color-background "$TERM_BG"
+	# The cursor colour is used only with the default turned off.
+	xfconf-query -c xfce4-terminal -p /color-cursor-use-default -n -t bool -s false >/dev/null 2>&1 || true
 	xfce4_terminal_set /color-cursor "$TERM_CURSOR"
 	xfce4_terminal_set /color-palette "$TERM_C0;$TERM_C1;$TERM_C2;$TERM_C3;$TERM_C4;$TERM_C5;$TERM_C6;$TERM_C7;$TERM_C8;$TERM_C9;$TERM_C10;$TERM_C11;$TERM_C12;$TERM_C13;$TERM_C14;$TERM_C15"
 	# The font the other terminals use, once: one the user picked stays.

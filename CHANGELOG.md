@@ -70,16 +70,25 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   is still the shipped default, keeping the previous file as `.bak.DATE`. A
   terminal you chose yourself stays: to keep Alacritty, set
   `terminal = "alacritty"` again after the update (Settings > Defaults no
-  longer lists it).
+  longer lists it). The update also adds the swallowing rules for Ghostty and
+  xfce4-terminal to `~/.config/lyona/window-rules.toml`, unless it has a rule
+  for their class already.
+- `lyona-update` installs no packages: it says which of the new terminals
+  (`ghostty kitty xfce4-terminal mesa-utils tmux`) are missing, with the
+  `sudo pacman -S --needed` line. Until they are installed, `Super`+`X` opens
+  another terminal that is, Alacritty included.
 - Packages are never removed for you. Alacritty, Starship, zoxide, bat and
   arch-audit stay installed until you remove them; if nothing else of yours
   uses them: `sudo pacman -Rns alacritty starship zoxide bat arch-audit`.
   `~/.config/alacritty` is left as it was.
-- The mybash update removes the `~/.config/starship.toml` and
-  `~/.local/bin/starship-theme` links, and only when they point into the
-  mybash checkout. Open a new shell to get the new prompt. A `.bashrc` of your
-  own that runs `starship init` or `zoxide init` needs those lines removed
-  once the packages are.
+- The new prompt comes with the new mybash, which `lyona-update` does not
+  install: run `install-mybash` (or `install.sh`), then open a new shell. It
+  installs `z` and `highlight`, and removes the `~/.config/starship.toml` and
+  `~/.local/bin/starship-theme` links, only when they point into the mybash
+  checkout and their files are gone (a checkout it leaves as it is, because
+  you edited it, keeps them). Remove Starship, zoxide and bat after that, not
+  before: the old `.bashrc` uses them. A `.bashrc` of your own that runs
+  `starship init` or `zoxide init` needs those lines removed too.
 - Herdr, if you installed it, is left in `~/.local/bin/herdr`; the installer
   says so. Replace `DWM_HERDR=1` with `DWM_TMUX=1` where you set it.
 - A terminal that does not start, or draws badly, after the update: see

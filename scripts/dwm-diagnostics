@@ -164,7 +164,7 @@ check_terminal() {
 		return
 	fi
 
-	for cmd in ghostty kitty xfce4-terminal st warp-terminal xterm; do
+	for cmd in ghostty kitty xfce4-terminal st warp-terminal xterm alacritty; do
 		if have_cmd "$cmd"; then
 			ok terminal "terminal ($cmd)" "$cmd is available"
 			return

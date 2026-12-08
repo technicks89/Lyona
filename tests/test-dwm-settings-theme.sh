@@ -1291,6 +1291,30 @@ wait "$concurrent_b"
 [[ $(grep -Fc 'active-theme.ghostty' "$concurrent_config/ghostty/config.ghostty") == 1 ]]
 [[ $(grep -Fxc 'include active-theme.conf' "$concurrent_config/kitty/kitty.conf") == 1 ]]
 
+# #552: an empty config.ghostty still gets the theme include, and
+# xfce4-terminal gets the palette with its cursor colour in use (xfconf, here a
+# stub that logs its arguments).
+empty_config=$work/empty-ghostty-config
+empty_home=$work/empty-ghostty-home
+mkdir -p "$empty_config/ghostty" "$empty_home"
+: >"$empty_config/ghostty/config.ghostty"
+printf '#!/bin/sh\nexit 0\n' >"$theme_path/xfce4-terminal"
+cat >"$theme_path/xfconf-query" <<STUB
+#!/bin/sh
+case " \$* " in *" -s "*) printf '%s\\n' "\$*" >>"$work/xfconf.log" ;; *) exit 1 ;; esac
+STUB
+chmod +x "$theme_path/xfce4-terminal" "$theme_path/xfconf-query"
+PATH=$theme_path HOME=$empty_home XDG_CONFIG_HOME=$empty_config \
+	XDG_RUNTIME_DIR=$concurrent_runtime DWM_APPEARANCE_THEMES_FILE=$managed_file \
+	"$repo/scripts/theme-apply.sh" >/dev/null 2>"$work/empty-ghostty.err"
+[[ $(cat "$empty_config/ghostty/config.ghostty") == 'config-file = ?active-theme.ghostty' ]]
+[[ -s $empty_config/ghostty/active-theme.ghostty ]]
+grep -Fqx -- '-c xfce4-terminal -p /color-cursor-use-default -n -t bool -s false' "$work/xfconf.log"
+grep -Fq -- '-c xfce4-terminal -p /color-cursor -n -t string -s #' "$work/xfconf.log"
+grep -Fq -- '-c xfce4-terminal -p /color-palette -n -t string -s #' "$work/xfconf.log"
+grep -Fqx -- "-c xfce4-terminal -p /font-name -n -t string -s MesloLGS Nerd Font Mono 11" "$work/xfconf.log"
+rm -f "$theme_path/xfce4-terminal" "$theme_path/xfconf-query"
+
 # S3-06 #304: cursor theme/size join Xft/DPI in the shared xsettingsd.conf
 # writer, and a live X11 cursor refresh runs after apply. Lyona has no
 # dwm-xsettings/STRICT_PERSONALIZATION machinery, so unlike upstream this

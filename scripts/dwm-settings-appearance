@@ -1594,7 +1594,8 @@ terminal_theme_matches() {
 }
 
 # Ghostty includes the theme with config-file = active-theme.ghostty (a
-# leading ? makes it optional), relative to its config folder or absolute.
+# leading ? makes it optional, before any quotes), relative to its config
+# folder or absolute.
 ghostty_imports_active_theme() {
 	local primary=$config_home/ghostty/config.ghostty
 	[[ -f $primary ]] || return 1
@@ -1608,8 +1609,9 @@ ghostty_imports_active_theme() {
 			gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
 			gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
 			if (name != "config-file") next
-			gsub(/^"|"$/, "", value)
+			# As Ghostty reads it: ? first, then quotes ("?x" is a file named ?x).
 			sub(/^\?/, "", value)
+			if (value ~ /^".*"$/) value = substr(value, 2, length(value) - 2)
 			if (value == "active-theme.ghostty" || value == ENVIRON["DWM_GHOSTTY_ACTIVE"]) { found = 1; exit }
 		}
 		END { exit(found ? 0 : 1) }

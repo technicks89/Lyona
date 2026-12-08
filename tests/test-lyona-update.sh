@@ -621,6 +621,15 @@ assert_string_contains "$status" "$(printf 'complete\tapply-dry-run')"
 assert_contains "$work/err" 'desktop packages not installed (features that use them stay unavailable): picom'
 # #399: and how to install them, as for a required one: nothing installs them later.
 assert_contains "$work/err" 'install them with: sudo pacman -S --needed picom'
+# #552: so do the terminals dwm-terminal chooses between, which an update does
+# not install either.
+printf 'ghostty\ntmux\n' >"$work/pacman-missing"
+status=$(apply_source --dry-run 2>"$work/err") || {
+	lyona_show_file "$work/err"
+	fail 'a missing terminal package blocked the update'
+}
+assert_contains "$work/err" 'terminal packages not installed (Super+X opens another terminal): ghostty tmux'
+assert_contains "$work/err" 'install them with: sudo pacman -S --needed ghostty tmux'
 : >"$work/pacman-missing"
 # A failed query is an error, never read as "nothing is missing".
 : >"$work/pacman-fails"

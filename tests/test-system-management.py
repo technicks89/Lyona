@@ -3060,7 +3060,7 @@ class DelegatedToolTests(unittest.TestCase):
                 with self.assertRaises(provider.SnapshotFailure):
                     provider.delegated_command(action)
                 target.assert_not_called()
-        for selected in ("warp-terminal", "kitty -e sh", "bash", "/usr/bin/foot"):
+        for selected in ("warp-terminal", "kitty -e sh", "bash", "/usr/bin/foot", "alacritty -e"):
             with self.subTest(selected=selected), \
                     mock.patch.object(provider.delegated_tools, "trusted_delegated_executable", side_effect=lambda path, _name: path), \
                     mock.patch.object(provider.delegated_tools, "terminal_selection_environment", return_value=self.environment), \

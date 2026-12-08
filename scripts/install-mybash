@@ -145,10 +145,12 @@ installZ() {
 
 # Older mybash versions came with a Starship prompt, linked here from the
 # checkout; the pinned one builds its prompt on git-prompt.sh (#552). Only a
-# link into the checkout goes; a file of the user's own stays.
+# link into the checkout whose file is gone goes: a checkout kept at an older
+# version (local edits, offline) still uses its starship.toml, and a file of
+# the user's own stays.
 removeStarshipLinks() {
 	for leftover in "$HOME/.config/starship.toml" "$HOME/.local/bin/starship-theme"; do
-		[ -L "$leftover" ] || continue
+		[ -L "$leftover" ] && [ ! -e "$leftover" ] || continue
 		case $(readlink -- "$leftover") in
 		"$gitpath"/*)
 			rm -f -- "$leftover"

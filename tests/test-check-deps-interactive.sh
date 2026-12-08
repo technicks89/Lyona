@@ -162,7 +162,7 @@ if command -v ghostty >/dev/null || command -v kitty >/dev/null || command -v xf
 fi
 mkdir -p "$work/no-term"
 for tool in /usr/bin/*; do
-	case ${tool##*/} in ghostty | kitty | xfce4-terminal | st | warp-terminal | xterm) continue ;; esac
+	case ${tool##*/} in ghostty | kitty | xfce4-terminal | st | warp-terminal | xterm | alacritty) continue ;; esac
 	ln -s "$tool" "$work/no-term/${tool##*/}" 2>/dev/null || :
 done
 : >"$work/stub.log.T"
