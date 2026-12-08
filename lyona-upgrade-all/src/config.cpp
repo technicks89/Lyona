@@ -12,9 +12,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -73,11 +75,43 @@ toml::table parse_one(const std::string &path)
 	}
 }
 
+enum class Kind { Missing, File, Directory, Other };
+
+// What is at PATH. Absent is not an error; anything else that stops it being
+// read is, so a run never goes ahead without the user's settings.
+Kind probe(const std::string &path)
+{
+	std::error_code error;
+	fs::file_status status = fs::status(path, error);
+	if (error && error != std::errc::no_such_file_or_directory && error != std::errc::not_a_directory)
+		throw std::runtime_error("cannot read " + path + ": " + error.message());
+	switch (status.type()) {
+	case fs::file_type::not_found:
+	case fs::file_type::none:
+		return Kind::Missing;
+	case fs::file_type::regular:
+		return Kind::File;
+	case fs::file_type::directory:
+		return Kind::Directory;
+	default:
+		return Kind::Other;
+	}
+}
+
+void apply_document(const toml::table &document, Config &config);
+
+// At most this many files are read in one load, includes and repeats
+// included, so an include loop or fan-out cannot run away.
+constexpr int kFileBudget = 64;
+
 // Reads FILE with its [include] paths before it, into RESULT.
-void read_with_includes(const std::string &file, toml::table &result, std::vector<std::string> &sources, int depth)
+void read_with_includes(const std::string &file, toml::table &result, std::vector<std::string> &sources, int depth,
+	int &budget)
 {
 	if (depth > 8)
 		throw std::runtime_error(file + ": [include] goes more than 8 files deep");
+	if (--budget < 0)
+		throw std::runtime_error(file + ": [include] reads more than " + std::to_string(kFileBudget) + " files in all");
 	toml::table table = parse_one(file);
 	if (auto *include = table.get("include")) {
 		const toml::table *include_table = include->as_table();
@@ -94,14 +128,22 @@ void read_with_includes(const std::string &file, toml::table &result, std::vecto
 				std::string path = expand_home(*value);
 				if (!path.empty() && path[0] != '/')
 					path = (fs::path(file).parent_path() / path).string();
-				if (!fs::exists(path)) {
+				if (probe(path) == Kind::Missing) {
 					std::cerr << "lyona-upgrade-all: " << file << ": included file not found: " << path << '\n';
 					continue;
 				}
-				read_with_includes(path, result, sources, depth + 1);
+				read_with_includes(path, result, sources, depth + 1, budget);
 			}
 		}
 		table.erase("include");
+	}
+	// Each file is checked on its own first, so a wrong value is reported
+	// against the file it is in.
+	try {
+		Config scratch;
+		apply_document(table, scratch);
+	} catch (const std::runtime_error &problem) {
+		throw std::runtime_error(file + ": " + problem.what());
 	}
 	merge_into(result, table);
 	sources.push_back(file);
@@ -223,85 +265,104 @@ Config load_config(const std::string &path)
 {
 	Config config;
 	toml::table document;
+	int budget = kFileBudget;
 
 	std::string dir = config_dir_path(path);
-	std::error_code error;
-	if (fs::is_directory(dir, error)) {
+	Kind dir_kind = probe(dir);
+	if (dir_kind == Kind::Directory) {
 		std::vector<std::string> files;
-		for (const auto &entry : fs::directory_iterator(dir, error)) {
-			if (entry.path().extension() == ".toml" && entry.is_regular_file(error))
+		std::error_code error;
+		fs::directory_iterator entries(dir, error);
+		if (error)
+			throw std::runtime_error("cannot read " + dir + ": " + error.message());
+		for (; entries != fs::directory_iterator(); entries.increment(error)) {
+			if (error)
+				throw std::runtime_error("cannot read " + dir + ": " + error.message());
+			const auto &entry = *entries;
+			if (entry.path().extension() == ".toml" && probe(entry.path().string()) == Kind::File)
 				files.push_back(entry.path().string());
 		}
+		if (error)
+			throw std::runtime_error("cannot read " + dir + ": " + error.message());
 		std::sort(files.begin(), files.end());
 		for (const auto &file : files)
-			read_with_includes(file, document, config.sources, 0);
+			read_with_includes(file, document, config.sources, 0, budget);
+	} else if (dir_kind != Kind::Missing) {
+		throw std::runtime_error(dir + " is not a directory");
 	}
-	if (fs::exists(path, error))
-		read_with_includes(path, document, config.sources, 0);
+	Kind file_kind = probe(path);
+	if (file_kind == Kind::File)
+		read_with_includes(path, document, config.sources, 0, budget);
+	else if (file_kind != Kind::Missing)
+		throw std::runtime_error(path + " is not a file");
 
-	try {
-		const toml::table *misc = table_at(document, "misc");
-		read_bool(misc, "misc", "allow_root", config.allow_root);
-		read_bool(misc, "misc", "pre_sudo", config.pre_sudo);
-		read_bool(misc, "misc", "sudo_loop", config.sudo_loop);
-		read_int(misc, "misc", "sudo_loop_interval", config.sudo_loop_interval, 1);
-		read_string(misc, "misc", "sudo_command", config.sudo_command);
-		read_strings(misc, "misc", "disable", config.disable);
-		read_strings(misc, "misc", "only", config.only);
-		read_strings(misc, "misc", "first", config.first);
-		read_strings(misc, "misc", "last", config.last);
-		read_strings(misc, "misc", "ignore_failures", config.ignore_failures);
-		read_bool(misc, "misc", "set_title", config.set_title);
-		read_bool(misc, "misc", "display_time", config.display_time);
-		if (misc && misc->get("assume_yes")) {
-			bool yes = false;
-			read_bool(misc, "misc", "assume_yes", yes);
-			config.assume_yes = yes;
-		}
-		read_bool(misc, "misc", "ask_retry", config.ask_retry);
-		read_int(misc, "misc", "auto_retry", config.auto_retry, 0);
-		read_bool(misc, "misc", "show_skipped", config.show_skipped);
-		read_bool(misc, "misc", "run_in_tmux", config.run_in_tmux);
-		read_string(misc, "misc", "tmux_session_mode", config.tmux_session_mode);
-		if (config.tmux_session_mode != "attach_if_not_in_session" && config.tmux_session_mode != "attach_always")
-			wrong_type("misc.tmux_session_mode", "\"attach_if_not_in_session\" or \"attach_always\"");
-		read_arguments(misc, "misc", "tmux_arguments", config.tmux_arguments);
-		read_bool(misc, "misc", "cleanup", config.cleanup);
-		read_bool(misc, "misc", "notify_each_step", config.notify_each_step);
-		std::string notify_end = "always";
-		read_string(misc, "misc", "notify_end", notify_end);
-		if (notify_end == "always")
-			config.notify_end = NotifyEnd::Always;
-		else if (notify_end == "never")
-			config.notify_end = NotifyEnd::Never;
-		else if (notify_end == "on_failure")
-			config.notify_end = NotifyEnd::OnFailure;
-		else
-			wrong_type("misc.notify_end", "\"always\", \"never\" or \"on_failure\"");
-		read_bool(misc, "misc", "show_distribution_summary", config.show_distribution_summary);
-
-		const toml::table *linux_table = table_at(document, "linux");
-		read_string(linux_table, "linux", "arch_package_manager", config.arch_package_manager);
-		for (const char *key : {"yay_arguments", "trizen_arguments", "pikaur_arguments", "pamac_arguments",
-			     "aura_aur_arguments", "aura_pacman_arguments", "garuda_update_arguments", "shelly_arguments"}) {
-			std::vector<std::string> arguments;
-			read_arguments(linux_table, "linux", key, arguments);
-			if (!arguments.empty())
-				config.helper_arguments[key] = arguments;
-		}
-		read_bool(linux_table, "linux", "show_arch_news", config.show_arch_news);
-
-		read_commands(table_at(document, "pre_commands"), "pre_commands", config.pre_commands);
-		read_commands(table_at(document, "post_commands"), "post_commands", config.post_commands);
-		read_commands(table_at(document, "commands"), "commands", config.commands);
-	} catch (const std::runtime_error &problem) {
-		std::string where = config.sources.empty() ? path : config.sources.back();
-		throw std::runtime_error(where + ": " + problem.what());
-	}
-
+	// Every file was checked on its own; this reads the merged result.
+	apply_document(document, config);
 	config.document = std::move(document);
 	return config;
 }
+
+namespace {
+
+void apply_document(const toml::table &document, Config &config)
+{
+	const toml::table *misc = table_at(document, "misc");
+	read_bool(misc, "misc", "allow_root", config.allow_root);
+	read_bool(misc, "misc", "pre_sudo", config.pre_sudo);
+	read_bool(misc, "misc", "sudo_loop", config.sudo_loop);
+	read_int(misc, "misc", "sudo_loop_interval", config.sudo_loop_interval, 1);
+	read_string(misc, "misc", "sudo_command", config.sudo_command);
+	read_strings(misc, "misc", "disable", config.disable);
+	read_strings(misc, "misc", "only", config.only);
+	read_strings(misc, "misc", "first", config.first);
+	read_strings(misc, "misc", "last", config.last);
+	read_strings(misc, "misc", "ignore_failures", config.ignore_failures);
+	read_bool(misc, "misc", "set_title", config.set_title);
+	read_bool(misc, "misc", "display_time", config.display_time);
+	if (misc && misc->get("assume_yes")) {
+		bool yes = false;
+		read_bool(misc, "misc", "assume_yes", yes);
+		config.assume_yes = yes;
+	}
+	read_bool(misc, "misc", "ask_retry", config.ask_retry);
+	read_int(misc, "misc", "auto_retry", config.auto_retry, 0);
+	read_bool(misc, "misc", "show_skipped", config.show_skipped);
+	read_bool(misc, "misc", "run_in_tmux", config.run_in_tmux);
+	read_string(misc, "misc", "tmux_session_mode", config.tmux_session_mode);
+	if (config.tmux_session_mode != "attach_if_not_in_session" && config.tmux_session_mode != "attach_always")
+		wrong_type("misc.tmux_session_mode", "\"attach_if_not_in_session\" or \"attach_always\"");
+	read_arguments(misc, "misc", "tmux_arguments", config.tmux_arguments);
+	read_bool(misc, "misc", "cleanup", config.cleanup);
+	read_bool(misc, "misc", "notify_each_step", config.notify_each_step);
+	std::string notify_end = "always";
+	read_string(misc, "misc", "notify_end", notify_end);
+	if (notify_end == "always")
+		config.notify_end = NotifyEnd::Always;
+	else if (notify_end == "never")
+		config.notify_end = NotifyEnd::Never;
+	else if (notify_end == "on_failure")
+		config.notify_end = NotifyEnd::OnFailure;
+	else
+		wrong_type("misc.notify_end", "\"always\", \"never\" or \"on_failure\"");
+	read_bool(misc, "misc", "show_distribution_summary", config.show_distribution_summary);
+
+	const toml::table *linux_table = table_at(document, "linux");
+	read_string(linux_table, "linux", "arch_package_manager", config.arch_package_manager);
+	for (const char *key : {"yay_arguments", "trizen_arguments", "pikaur_arguments", "pamac_arguments",
+		     "aura_aur_arguments", "aura_pacman_arguments", "garuda_update_arguments", "shelly_arguments"}) {
+		std::vector<std::string> arguments;
+		read_arguments(linux_table, "linux", key, arguments);
+		if (!arguments.empty())
+			config.helper_arguments[key] = arguments;
+	}
+	read_bool(linux_table, "linux", "show_arch_news", config.show_arch_news);
+
+	read_commands(table_at(document, "pre_commands"), "pre_commands", config.pre_commands);
+	read_commands(table_at(document, "post_commands"), "post_commands", config.post_commands);
+	read_commands(table_at(document, "commands"), "commands", config.commands);
+}
+
+} // namespace
 
 std::string default_config_text()
 {
@@ -315,9 +376,9 @@ std::string default_config_text()
 # sudo_loop = false
 
 [linux]
-# Which AUR helper the system step uses: autodetect (the first found of
-# garuda-update, paru, yay, pikaur, pamac, trizen, aura), one of those names,
-# or pacman.
+# Which AUR helper the system step uses: autodetect (the first installed of
+# the programs garuda-update, paru, yay, pikaur, pamac, trizen and aura), or
+# one of garuda_update, paru, yay, pikaur, pamac, trizen, aura and pacman.
 # arch_package_manager = "autodetect"
 
 [commands]
@@ -325,13 +386,67 @@ std::string default_config_text()
 )";
 }
 
+namespace {
+
+void write_all(int fd, const std::string &text, const std::string &name)
+{
+	size_t done = 0;
+	while (done < text.size()) {
+		ssize_t n = write(fd, text.data() + done, text.size() - done);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			throw std::runtime_error("cannot write " + name + ": " + std::strerror(errno));
+		done += static_cast<size_t>(n);
+	}
+}
+
+// Topgrade's file as it will read from its new place: relative [include]
+// paths are made absolute against Topgrade's folder (the TOML is then written
+// out again, without its comments, which the header says). Anything that does
+// not parse is copied as it is, and loading it reports the problem.
+std::string imported_text(const std::string &topgrade, const std::string &text, std::string &header)
+{
+	header = "# Imported from " + topgrade + " by lyona-upgrade-all. Topgrade's file was not changed.\n";
+	toml::table table;
+	try {
+		table = toml::parse(text, topgrade);
+	} catch (const toml::parse_error &) {
+		return text;
+	}
+	auto *paths = table["include"]["paths"].as_array();
+	if (!paths)
+		return text;
+	bool changed = false;
+	fs::path base = fs::path(topgrade).parent_path();
+	for (auto &entry : *paths) {
+		auto *value = entry.as_string();
+		// Absolute, or home-relative the way expand_home reads it ("~" and
+		// "~/..."); everything else, "~name" included, is relative.
+		if (!value)
+			continue;
+		const std::string &text = value->get();
+		if (text.empty() || text[0] == '/' || text == "~" || text.rfind("~/", 0) == 0)
+			continue;
+		value->get() = (base / value->get()).string();
+		changed = true;
+	}
+	if (!changed)
+		return text;
+	header += "# Its relative [include] paths were made absolute, so its comments were not kept.\n";
+	std::ostringstream out;
+	out << table << '\n';
+	return out.str();
+}
+
+} // namespace
+
 std::optional<std::string> offer_topgrade_import(const std::string &path, bool interactive, bool dry)
 {
-	std::error_code error;
-	if (fs::exists(path, error))
+	if (probe(path) != Kind::Missing)
 		return std::nullopt;
 	std::string topgrade = topgrade_config_path();
-	if (!fs::is_regular_file(topgrade, error))
+	if (probe(topgrade) != Kind::File)
 		return std::nullopt;
 	if (!interactive || dry)
 		return "Topgrade's settings (" + topgrade + ") are not used; run lyona-upgrade-all in a terminal once to import them.";
@@ -343,27 +458,51 @@ std::optional<std::string> offer_topgrade_import(const std::string &path, bool i
 		answer = "n";
 	bool yes = answer.empty() || answer[0] == 'y' || answer[0] == 'Y';
 
+	std::string content;
+	if (yes) {
+		std::ifstream in(topgrade, std::ios::binary);
+		if (!in)
+			throw std::runtime_error("cannot read " + topgrade + ": " + std::strerror(errno));
+		std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		if (in.bad())
+			throw std::runtime_error("cannot read " + topgrade);
+		std::string header;
+		std::string body = imported_text(topgrade, text, header);
+		content = header + body;
+	} else {
+		content = "# Topgrade's settings were not imported (asked once).\n" + default_config_text();
+	}
+
+	std::error_code error;
 	fs::create_directories(fs::path(path).parent_path(), error);
 	if (error)
 		throw std::runtime_error("cannot create " + fs::path(path).parent_path().string() + ": " + error.message());
-	std::string temporary = path + ".new";
-	{
-		std::ofstream out(temporary, std::ios::trunc);
-		if (!out)
-			throw std::runtime_error("cannot write " + temporary + ": " + std::strerror(errno));
-		if (yes) {
-			std::ifstream in(topgrade);
-			out << "# Imported from " << topgrade << " by lyona-upgrade-all. Topgrade's file was not changed.\n";
-			out << in.rdbuf();
-		} else {
-			out << "# Topgrade's settings were not imported (asked once).\n" << default_config_text();
-		}
-		if (!out.flush())
-			throw std::runtime_error("cannot write " + temporary);
+
+	// A private file of its own (mkstemp: 0600, created exclusively), linked
+	// into place only if no file is there: one written while the question
+	// waited is kept, not replaced.
+	std::string staging = path + ".XXXXXX";
+	int fd = mkstemp(staging.data());
+	if (fd < 0)
+		throw std::runtime_error("cannot write in " + fs::path(path).parent_path().string() + ": " + std::strerror(errno));
+	try {
+		write_all(fd, content, staging);
+		if (fsync(fd) != 0)
+			throw std::runtime_error("cannot write " + staging + ": " + std::strerror(errno));
+	} catch (...) {
+		close(fd);
+		unlink(staging.c_str());
+		throw;
 	}
-	fs::rename(temporary, path, error);
-	if (error)
-		throw std::runtime_error("cannot write " + path + ": " + error.message());
+	close(fd);
+	if (link(staging.c_str(), path.c_str()) != 0) {
+		int problem = errno;
+		unlink(staging.c_str());
+		if (problem == EEXIST)
+			return path + " was created meanwhile; it is used as it is.";
+		throw std::runtime_error("cannot write " + path + ": " + std::strerror(problem));
+	}
+	unlink(staging.c_str());
 	if (yes)
 		return "Imported Topgrade's settings into " + path + '.';
 	return "Not imported; the settings are in " + path + '.';
@@ -404,10 +543,10 @@ std::string config_reference_text()
 # notify_end = "always"         # "always", "never" or "on_failure"
 # show_distribution_summary = true  # list .pacnew/.pacsave files at the end
 
-[pre_commands]                  # run before every step, in name order
+[pre_commands]                  # run once, before the first step, in name order
 # "Name" = "command"
 
-[post_commands]                 # run after every step, in name order
+[post_commands]                 # run once, after the last step, in name order
 # "Name" = "command"
 
 [commands]                      # the custom_commands step, in name order

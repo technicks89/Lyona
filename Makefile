@@ -1086,13 +1086,13 @@ lyona-upgrade-all: ${UPGRADE_ALL}
 
 ${UPGRADE_ALL}: ${UPGRADE_ALL_SRC} ${UPGRADE_ALL_HDR} config.mk Makefile
 	@printf '#include <toml++/toml.hpp>\n#include <CLI/CLI.hpp>\n' | \
-		${CXX} -std=c++20 -E -x c++ - >/dev/null 2>&1 || { \
+		${CXX} ${CPPFLAGS} ${UPGRADE_ALL_CXXFLAGS} -E -x c++ - >/dev/null 2>&1 || { \
 		echo "lyona-upgrade-all needs the tomlplusplus and cli11 headers to build:" >&2; \
 		echo "  sudo pacman -S --needed tomlplusplus cli11" >&2; \
 		exit 1; \
 	}
 	@mkdir -p ${@D}
-	${CXX} -D_FORTIFY_SOURCE=2 -DLYONA_UPGRADE_ALL_VERSION=\"${VERSION}\" \
+	${CXX} ${CPPFLAGS} -DLYONA_UPGRADE_ALL_VERSION=\"${VERSION}\" \
 		${UPGRADE_ALL_CXXFLAGS} -o $@ ${UPGRADE_ALL_SRC} ${LDFLAGS}
 
 install-upgrade-all:

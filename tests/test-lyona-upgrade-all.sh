@@ -19,6 +19,12 @@ bin=$repo/lyona-upgrade-all/build/lyona-upgrade-all
 	printf 'SKIP: lyona-upgrade-all is not built (run make lyona-upgrade-all)\n'
 	exit 77
 }
+# The program refuses to run as root without asking, and the cases need a
+# user whose sudo is the fake one: CI runs the suite as nobody.
+if [[ $(id -u) -eq 0 ]]; then
+	printf 'SKIP: run this test as an unprivileged user (lyona-upgrade-all refuses root)\n'
+	exit 77
+fi
 
 log=$work/log
 out=$work/out
@@ -172,6 +178,14 @@ tool paru
 run --only system -y
 expect_log "paru -Pw" "paru -Syu --noconfirm"
 
+# The news check never stops the upgrade, whatever it exits with.
+reset
+tool pacman
+tool paru 'case $1 in -Pw) exit 1 ;; esac'
+run --only system
+expect_status 0
+expect_log "paru -Pw" "paru -Syu"
+
 # The order goes on: pikaur, then pamac, trizen, aura.
 reset
 tool pacman
@@ -212,6 +226,21 @@ tool pacman
 tool aura
 run --only system -y
 expect_log "sudo $fake/aura -Syu --noconfirm" "aura -Syu --noconfirm" "aura -Au --noconfirm"
+
+# -c with aura cleans pacman's cache, as root, after both upgrades.
+reset
+tool pacman
+tool aura
+run --only system -c
+expect_log "sudo $fake/aura -Syu" "aura -Syu" "aura -Au" "sudo $fake/pacman -Sc" "pacman -Sc"
+
+# garuda-update first, and -y reaches it.
+reset
+tool pacman
+tool yay
+tool garuda-update
+run --only system -y
+expect_log "garuda-update --noconfirm"
 
 # pamac: its own command and confirmation flag.
 reset
@@ -272,12 +301,14 @@ check_json '{"state":"behind","message":"","channel":"stable"}'
 run --only lyona -y
 expect_log "lyona-update check --json" "lyona-update apply --yes"
 
-# -n still runs the check, and apply --dry-run (it only shows the plan).
+# -n still runs the check; apply is only printed (its own --dry-run downloads
+# and builds, and touches the update status).
 reset
 check_json '{"state":"behind","message":"","channel":"stable"}'
 run --only lyona -n
 expect_status 0
-expect_log "lyona-update check --json" "lyona-update apply --dry-run"
+expect_log "lyona-update check --json"
+assert_contains "$out" "would run: $fake/lyona-update apply"
 
 # Every other state skips apply and shows why.
 for case in 'current:0:OK (Lyona is up to date' \
@@ -322,7 +353,7 @@ assert_not_contains "$out" 'Lyona'
 # self_update: covered by lyona.
 reset
 run --only self_update --show-skipped
-assert_contains "$out" 'the lyona step updates it'
+assert_contains "$out" 'Lyona does not install lyona-upgrade-all yet (#569)'
 
 # ── custom commands ──────────────────────────────────────────────────────
 
@@ -353,6 +384,20 @@ expect_log "two"
 run --custom-commands nope
 expect_status 2
 assert_contains "$out" 'no [commands] entry called nope'
+
+# --custom-commands wins over the file's `only`; with a --only that leaves
+# custom_commands out, it is an error before anything runs.
+reset
+tool pacman
+tool one
+printf '[misc]\nonly = ["system"]\n[commands]\n"One" = "one"\n' | config
+run --custom-commands One
+expect_status 0
+expect_log "one"
+run --only system --custom-commands One
+expect_status 2
+assert_contains "$out" 'but --only leaves out custom_commands'
+expect_log "one"
 
 # ── the core: failures, retry, ignore, Ctrl-C ────────────────────────────
 
@@ -395,6 +440,24 @@ expect_status 130
 expect_log "interrupted"
 assert_contains "$out" 'stopped by Ctrl-C'
 assert_contains "$out" 'Stopped before the remaining steps.'
+
+# ...and when the command catches Ctrl-C and exits 0, the run still stops.
+reset
+tool caught 'kill -INT $PPID 2>/dev/null; exit 0'
+tool later
+printf '[commands]\n"A caught" = "caught"\n"B later" = "later"\n' | config
+run
+expect_status 130
+expect_log "caught"
+
+# An exit status of 130 without Ctrl-C is an ordinary failure.
+reset
+tool exits130 'exit 130'
+tool later
+printf '[commands]\n"A exits130" = "exits130"\n"B later" = "later"\n' | config
+run
+expect_status 1
+expect_log "exits130" "later"
 
 # pre_sudo asks for the password first.
 reset
@@ -446,6 +509,39 @@ printf '[include]\npaths = ["%s"]\n[linux]\narch_package_manager = "yay"\n' "$wo
 run --only system
 expect_log "yay -Syu --included"
 
+# A wrong value in an included file names that file.
+reset
+printf '[misc]\nauto_retry = "two"\n' >"$work/bad.toml"
+printf '[include]\npaths = ["%s"]\n' "$work/bad.toml" | config
+run --only system
+expect_status 2
+assert_contains "$out" "$work/bad.toml: misc.auto_retry must be a whole number"
+
+# Includes are capped in total (64 files), repeats included.
+reset
+printf '[misc]\n' >"$work/small.toml"
+{
+	printf '[include]\npaths = ['
+	for _ in $(seq 70); do printf '"%s", ' "$work/small.toml"; done
+	printf ']\n'
+} | config
+run --only system
+expect_status 2
+assert_contains "$out" 'reads more than 64 files in all'
+
+# A settings folder that cannot be read stops the run, rather than running
+# without the user's settings.
+reset
+tool pacman
+mkdir -p "$work/xdg/lyona/upgrade-all.d"
+printf '[misc]\ndisable = ["system"]\n' >"$work/xdg/lyona/upgrade-all.d/10.toml"
+chmod 000 "$work/xdg/lyona/upgrade-all.d"
+run --only system
+chmod 700 "$work/xdg/lyona/upgrade-all.d"
+expect_status 2
+assert_contains "$out" "cannot read $work/xdg/lyona/upgrade-all.d"
+expect_log
+
 # Topgrade's keys a later phase reads are accepted now.
 reset
 tool pacman
@@ -466,6 +562,10 @@ assert_no_file "$work/xdg/lyona/upgrade-all.toml"
 
 # On a terminal: yes copies it, Topgrade's file is unchanged, and it is asked
 # once; no writes a file that records the answer.
+import_run() {
+	printf '%s\n' "$1" | /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
+		TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1
+}
 if [[ -x /usr/bin/script ]]; then
 	for answer in y n; do
 		reset
@@ -477,6 +577,7 @@ if [[ -x /usr/bin/script ]]; then
 			fail "the import run failed: $(cat "$out")"
 		cmp -s "$work/topgrade.before" "$work/xdg/topgrade.toml" || fail "Topgrade's file was changed"
 		assert_file "$work/xdg/lyona/upgrade-all.toml"
+		assert_equals 600 "$(stat -c %a "$work/xdg/lyona/upgrade-all.toml")" 'the imported file is private'
 		if [[ $answer == y ]]; then
 			assert_contains "$work/xdg/lyona/upgrade-all.toml" 'assume_yes = true'
 			# Imported assume_yes applies.
@@ -490,9 +591,39 @@ if [[ -x /usr/bin/script ]]; then
 			TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1 || true
 		assert_not_contains "$out" 'Import Topgrade'
 	done
+
+	# An empty Topgrade file imports, and the defaults apply.
+	reset
+	tool pacman
+	: >"$work/xdg/topgrade.toml"
+	import_run y || fail "importing an empty file failed: $(cat "$out")"
+	assert_contains "$work/xdg/lyona/upgrade-all.toml" 'Imported from'
+	assert_contains "$log" "pacman -Syu"
+
+	# A relative [include] still points at Topgrade's folder after the import.
+	reset
+	tool pacman
+	printf '[misc]\nassume_yes = true\n' >"$work/xdg/extra.toml"
+	printf '[misc]\nshow_skipped = true\n' >"$work/xdg/~shared.toml"
+	printf '# a comment\n[include]\npaths = ["extra.toml", "~shared.toml"]\n' >"$work/xdg/topgrade.toml"
+	cp "$work/xdg/topgrade.toml" "$work/topgrade.before"
+	import_run y || fail "importing a relative include failed: $(cat "$out")"
+	cmp -s "$work/topgrade.before" "$work/xdg/topgrade.toml" || fail "Topgrade's file was changed"
+	assert_contains "$work/xdg/lyona/upgrade-all.toml" "$work/xdg/extra.toml"
+	assert_contains "$work/xdg/lyona/upgrade-all.toml" "$work/xdg/~shared.toml"
+	assert_contains "$work/xdg/lyona/upgrade-all.toml" 'made absolute'
+	assert_contains "$log" "pacman -Syu --noconfirm"
 else
 	printf 'note: script(1) is missing; the terminal import cases were not run\n'
 fi
+
+# --edit-config with a bare file name creates it in the current folder.
+reset
+mkdir -p "$work/cwd"
+(cd "$work/cwd" && /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" EDITOR=/usr/bin/true \
+	"$bin" --config local.toml --edit-config </dev/null >"$out" 2>&1) ||
+	fail "--edit-config with a bare file name failed: $(cat "$out")"
+assert_file "$work/cwd/local.toml"
 
 # --config-reference lists the keys this version reads.
 reset
@@ -504,7 +635,9 @@ done
 
 # ── packaging: its own targets, not the default install ─────────────────
 
-grep -A40 '^INSTALL_COMMANDS = ' "$repo/Makefile" | sed '/^$/q' >"$work/install-commands"
+# The whole INSTALL_COMMANDS assignment, every continued line of it.
+awk '/^INSTALL_COMMANDS = /{f = 1} f {print; if ($0 !~ /\\$/) exit}' "$repo/Makefile" >"$work/install-commands"
+[[ $(wc -l <"$work/install-commands") -gt 40 ]] || fail "INSTALL_COMMANDS was not read whole: $(wc -l <"$work/install-commands") lines"
 assert_not_contains "$work/install-commands" 'lyona-upgrade-all'
 make -s -C "$repo" install-upgrade-all DESTDIR="$work/dest" PREFIX=/usr >"$work/make.log" 2>&1 ||
 	fail "make install-upgrade-all failed: $(cat "$work/make.log")"

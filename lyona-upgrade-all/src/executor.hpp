@@ -20,13 +20,22 @@ struct Command {
 	bool sudo = false;
 	// A command that only reads (a check): runs in a dry run too.
 	bool read_only = false;
+	// Its failure does not fail the step (Arch news); Ctrl-C still does.
+	bool may_fail = false;
 };
 
 // The outcome of one command.
 struct Exit {
 	int status = 0;          // exit status, or 128+signal
 	bool interrupted = false; // ended by SIGINT (Ctrl-C)
-	bool ok() const { return status == 0; }
+	bool ok() const { return status == 0 && !interrupted; }
+};
+
+// What a command printed, and how it ended.
+struct Captured {
+	std::string output;
+	Exit exit;
+	bool ok() const { return exit.ok(); }
 };
 
 class Executor {
@@ -40,13 +49,13 @@ public:
 	// Runs COMMAND with the terminal as its own, and waits.
 	Exit run(const Command &command) const;
 	// Runs COMMAND and returns its standard output (always runs: read-only).
-	std::optional<std::string> capture(const std::vector<std::string> &argv) const;
+	Captured capture(const std::vector<std::string> &argv) const;
 
 	// The sudo command as argv, or empty when running as root.
 	std::vector<std::string> sudo_prefix() const;
 
 	// Refreshes the sudo timestamp now (pre_sudo); quietly when NONINTERACTIVE.
-	bool refresh_sudo(bool noninteractive) const;
+	Exit refresh_sudo(bool noninteractive) const;
 	// Starts or stops the background loop that keeps sudo's timestamp fresh.
 	void start_sudo_loop(int interval_seconds);
 	void stop_sudo_loop();

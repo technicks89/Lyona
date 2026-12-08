@@ -87,9 +87,10 @@ Exit wait_child(pid_t pid)
 		result.status = WEXITSTATUS(status);
 	else if (WIFSIGNALED(status))
 		result.status = 128 + WTERMSIG(status);
-	result.interrupted = interrupted_flag != 0 ||
-		(WIFSIGNALED(status) && WTERMSIG(status) == SIGINT) ||
-		(WIFEXITED(status) && WEXITSTATUS(status) == 128 + SIGINT);
+	// Ctrl-C reaches this process too (the terminal signals the whole
+	// foreground group), so the flag says it came; a child that ended by
+	// SIGINT is the other sign. An exit status of 130 alone is not.
+	result.interrupted = interrupted_flag != 0 || (WIFSIGNALED(status) && WTERMSIG(status) == SIGINT);
 	return result;
 }
 
@@ -140,21 +141,23 @@ Exit Executor::run(const Command &command) const
 	return wait_child(pid);
 }
 
-std::optional<std::string> Executor::capture(const std::vector<std::string> &argv) const
+Captured Executor::capture(const std::vector<std::string> &argv) const
 {
+	Captured result;
+	result.exit.status = 127;
 	if (argv.empty())
-		return std::nullopt;
+		return result;
 	if (verbose_ >= 2)
 		std::cout << "reading: " << display(argv) << '\n';
 	int pipe_fds[2];
 	if (pipe2(pipe_fds, O_CLOEXEC) < 0)
-		return std::nullopt;
+		return result;
 	InterruptGuard guard;
 	pid_t pid = fork();
 	if (pid < 0) {
 		close(pipe_fds[0]);
 		close(pipe_fds[1]);
-		return std::nullopt;
+		return result;
 	}
 	if (pid == 0) {
 		dup2(pipe_fds[1], STDOUT_FILENO);
@@ -174,28 +177,27 @@ std::optional<std::string> Executor::capture(const std::vector<std::string> &arg
 			break;
 	}
 	close(pipe_fds[0]);
-	Exit exit = wait_child(pid);
-	if (!exit.ok())
-		return std::nullopt;
-	return output;
+	result.exit = wait_child(pid);
+	result.output = std::move(output);
+	return result;
 }
 
-bool Executor::refresh_sudo(bool noninteractive) const
+Exit Executor::refresh_sudo(bool noninteractive) const
 {
 	if (root_)
-		return true;
+		return {};
 	auto argv = sudo_prefix();
 	if (noninteractive)
 		argv.push_back("-n");
 	argv.push_back("-v");
 	if (run_type_ == RunType::Dry) {
 		std::cout << "would run: " << display(argv) << '\n';
-		return true;
+		return {};
 	}
 	InterruptGuard guard;
 	pid_t pid = fork();
 	if (pid < 0)
-		return false;
+		return {1, false};
 	if (pid == 0) {
 		if (noninteractive) {
 			int null_fd = open("/dev/null", O_RDWR);
@@ -207,7 +209,7 @@ bool Executor::refresh_sudo(bool noninteractive) const
 		}
 		exec_child(argv);
 	}
-	return wait_child(pid).ok();
+	return wait_child(pid);
 }
 
 void Executor::start_sudo_loop(int interval_seconds)
@@ -221,17 +223,20 @@ void Executor::start_sudo_loop(int interval_seconds)
 	if (pid < 0)
 		return;
 	if (pid == 0) {
-		// Ends with this program, however it ends.
+		// Its own process group, so stopping it stops a refresh it is waiting
+		// on too, and never a foreground command; and it ends with this
+		// program, however that ends.
+		setpgid(0, 0);
 		prctl(PR_SET_PDEATHSIG, SIGTERM);
 		if (getppid() != parent)
 			_exit(0);
 		signal(SIGINT, SIG_IGN);
 		for (;;) {
 			sleep(static_cast<unsigned>(interval_seconds));
-			if (!refresh_sudo(true))
-				continue;
+			refresh_sudo(true);
 		}
 	}
+	setpgid(pid, pid);
 	loop_pid_ = pid;
 }
 
@@ -239,7 +244,7 @@ void Executor::stop_sudo_loop()
 {
 	if (loop_pid_ <= 0)
 		return;
-	kill(loop_pid_, SIGTERM);
+	kill(-loop_pid_, SIGTERM);
 	int status;
 	while (waitpid(loop_pid_, &status, 0) < 0 && errno == EINTR) {
 	}
@@ -256,14 +261,20 @@ std::optional<std::string> which(const std::string &name)
 		return usable(name) ? std::optional<std::string>(name) : std::nullopt;
 	const char *path = std::getenv("PATH");
 	std::string paths = path ? path : "/usr/local/bin:/usr/bin:/bin";
-	std::stringstream stream(paths);
-	std::string dir;
-	while (std::getline(stream, dir, ':')) {
+	// Every entry, empty ones included (leading, doubled or trailing): an
+	// empty entry is the current directory, as for the shell.
+	size_t start = 0;
+	for (;;) {
+		size_t end = paths.find(':', start);
+		std::string dir = paths.substr(start, end == std::string::npos ? std::string::npos : end - start);
 		if (dir.empty())
 			dir = ".";
 		std::string candidate = dir + "/" + name;
 		if (usable(candidate))
 			return candidate;
+		if (end == std::string::npos)
+			break;
+		start = end + 1;
 	}
 	return std::nullopt;
 }

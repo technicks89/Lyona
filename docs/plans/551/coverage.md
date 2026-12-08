@@ -23,10 +23,10 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 
 | Step | Sources | File | Test |
 | --- | --- | --- | --- |
-| `lyona` | Lyona's `scripts/lyona-update` (`check --json` states; `apply --yes`, `--dry-run`) | `src/steps/lyona.cpp` | `tests/test-lyona-upgrade-all.sh`, "lyona" |
+| `lyona` | Lyona's `scripts/lyona-update` (`check --json` states; `apply --yes`) | `src/steps/lyona.cpp` | `tests/test-lyona-upgrade-all.sh`, "lyona" |
 | `system` | `topgrade --config-reference` ([linux] key names); pacman(8); paru(8); yay(8); pikaur(1); trizen(1); aura(8); pamac(8); garuda-update; pacdiff(8); Pi-hole's docs (`pihole -up`) | `src/steps/system.cpp` | `tests/test-lyona-upgrade-all.sh`, "system" |
 | `custom_commands` | `topgrade --config-reference` ([commands], [pre_commands], [post_commands], `-i`) | `src/steps/custom.cpp`, `src/main.cpp` | `tests/test-lyona-upgrade-all.sh`, "custom commands" |
-| `self_update` | none needed: always skipped, since the `lyona` step updates Lyona and this tool with it | `src/steps/lyona.cpp` | `tests/test-lyona-upgrade-all.sh`, "lyona" |
+| `self_update` | none needed: skipped until #569, since Lyona does not install this tool yet (it is rebuilt by hand after a Lyona update); after #569 the `lyona` step updates it with Lyona | `src/steps/lyona.cpp` | `tests/test-lyona-upgrade-all.sh`, "lyona" |
 
 The core (flags, configuration, retry, Ctrl-C, summary) was written from
 `topgrade --help` and `topgrade --config-reference` (18.0.0) only.

@@ -34,11 +34,10 @@ then
 only when Lyona is behind its release.
 .B \-y
 passes
-.BR \-\-yes ,
-and
-.B \-n
-passes
-.BR \-\-dry-run .
+.BR \-\-yes .
+With
+.BR \-n ,
+the check runs and apply is only printed.
 Every other state skips apply, and the summary says why.
 This step runs before
 .BR system .
@@ -67,11 +66,12 @@ runs in an interactive
 .BR $SHELL .
 .TP
 .B self_update
-Always skipped:
+Always skipped. Lyona does not install
 .B lyona-upgrade-all
-is part of Lyona, so the
-.B lyona
-step updates it.
+yet, so after a Lyona update, rebuild and reinstall it with
+.B make lyona-upgrade-all
+and
+.BR "sudo make install-upgrade-all" .
 .SH OPTIONS
 .TP
 .BI \-\-only " STEP" ...
@@ -85,7 +85,7 @@ Answer the tools' own prompts with yes, for every step or only the steps named.
 .TP
 .BR \-n ", " \-\-dry-run
 Print each command instead of running it. Commands that only read, such as
-Lyona's check, still run.
+Lyona's check and the Arch news, still run.
 .TP
 .BR \-r ", " \-\-run-type " \fIdry\fR|\fIwet\fR|\fIdamp\fR"
 dry is
@@ -114,6 +114,11 @@ Wait for Enter before exiting.
 .TP
 .BR \-t ", " \-\-tmux
 Run inside a new tmux session, or a new window when already inside tmux.
+Inside tmux it returns once the window is open, so its exit status says only
+whether the window started; the run's own result is in that window
+(add
+.B \-k
+to keep it open).
 .TP
 .B \-\-no-tmux
 Do not run inside tmux, even when the configuration says to.
@@ -158,10 +163,14 @@ beside it are read first, in name order; then the
 paths; then the file itself. A later value wins, and tables are merged.
 Keys this version does not read are ignored.
 .PP
-On the first run in a terminal, when the file does not exist but
-.I ~/.config/topgrade.toml
+On the first run in a terminal, when the file does not exist but Topgrade's
+.I ${XDG_CONFIG_HOME:-~/.config}/topgrade.toml
 does, it asks once whether to import Topgrade's settings. Topgrade's file is
-never changed. Either answer writes the file, so the question is asked only once.
+never changed. Either answer writes the file, readable only by you, so the
+question is asked only once. Relative
+.B [include]
+paths in it are made absolute, so they still point where they did.
+A file that cannot be read stops the run with exit status 2.
 .SH INTERRUPTING
 Ctrl-C stops the running command. When run in a terminal,
 .B lyona-upgrade-all

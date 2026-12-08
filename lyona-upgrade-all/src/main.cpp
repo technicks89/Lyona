@@ -124,7 +124,7 @@ int run_in_tmux(const Config &config, int argc, char **argv)
 	for (int n = 2; n < 100; ++n) {
 		auto probe = tmux;
 		probe.insert(probe.end(), {"has-session", "-t", "=" + name});
-		if (!executor.capture(probe))
+		if (!executor.capture(probe).ok())
 			break;
 		name = "lyona-upgrade-all-" + std::to_string(n);
 	}
@@ -154,8 +154,24 @@ int edit_config(const std::string &path)
 {
 	std::error_code error;
 	if (!fs::exists(path, error)) {
-		fs::create_directories(fs::path(path).parent_path(), error);
-		std::ofstream(path) << default_config_text();
+		if (error && error != std::errc::no_such_file_or_directory) {
+			std::cerr << "lyona-upgrade-all: cannot read " << path << ": " << error.message() << '\n';
+			return kFailed;
+		}
+		// A bare file name (--config local.toml) has no folder to create.
+		if (!fs::path(path).parent_path().empty())
+			fs::create_directories(fs::path(path).parent_path(), error);
+		if (error) {
+			std::cerr << "lyona-upgrade-all: cannot create " << fs::path(path).parent_path().string() << ": "
+				  << error.message() << '\n';
+			return kFailed;
+		}
+		std::ofstream out(path);
+		out << default_config_text();
+		if (!out.flush()) {
+			std::cerr << "lyona-upgrade-all: cannot write " << path << '\n';
+			return kFailed;
+		}
 	}
 	const char *editor = std::getenv("VISUAL");
 	if (!editor || !*editor)
@@ -291,7 +307,17 @@ int main(int argc, char **argv)
 		return kUsage;
 	}
 
-	// Flags win over the file.
+	// Flags win over the file. --custom-commands chooses what runs, so the
+	// file's `only` does not apply to it; --only with it must include
+	// custom_commands, or the two disagree.
+	if (!options.custom_commands.empty()) {
+		if (!options.only.empty() && !contains(options.only, "custom_commands")) {
+			std::cerr << "lyona-upgrade-all: --custom-commands runs custom commands, but --only leaves out custom_commands\n";
+			return kUsage;
+		}
+		if (options.only.empty())
+			config.only.clear();
+	}
 	if (!options.only.empty())
 		config.only = options.only;
 	config.disable.insert(config.disable.end(), options.disable.begin(), options.disable.end());
@@ -374,16 +400,19 @@ int main(int argc, char **argv)
 		return kOk;
 	}
 
-	if (config.pre_sudo && !executor.refresh_sudo(false)) {
-		std::cerr << "lyona-upgrade-all: " << config.sudo_command << " -v failed\n";
-		return kFailed;
-	}
-	if (config.sudo_loop) {
-		if (!config.pre_sudo && !executor.refresh_sudo(false)) {
+	// The password up front (pre_sudo, and before the loop keeps it fresh).
+	if (config.pre_sudo || config.sudo_loop) {
+		Exit refreshed = executor.refresh_sudo(false);
+		if (refreshed.interrupted) {
+			std::cerr << "lyona-upgrade-all: stopped by Ctrl-C before the first step\n";
+			return kQuit;
+		}
+		if (!refreshed.ok()) {
 			std::cerr << "lyona-upgrade-all: " << config.sudo_command << " -v failed\n";
 			return kFailed;
 		}
-		executor.start_sudo_loop(config.sudo_loop_interval);
+		if (config.sudo_loop)
+			executor.start_sudo_loop(config.sudo_loop_interval);
 	}
 
 	auto run_step = [&](const Step &step, bool is_yes) -> Ran {

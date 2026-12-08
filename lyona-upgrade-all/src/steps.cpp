@@ -9,10 +9,12 @@ StepResult StepContext::run_all(const std::vector<Command> &commands) const
 {
 	for (const auto &command : commands) {
 		Exit exit = executor.run(command);
-		if (!exit.ok()) {
-			std::string what = display(command.argv) + " exited with " + std::to_string(exit.status);
-			return StepResult::failed(what, exit.interrupted);
-		}
+		// Ctrl-C fails the step even when the command then exited 0, so the
+		// next command does not start without the user's say.
+		if (exit.interrupted)
+			return StepResult::failed(display(command.argv) + " was stopped by Ctrl-C", true);
+		if (!exit.ok() && !command.may_fail)
+			return StepResult::failed(display(command.argv) + " exited with " + std::to_string(exit.status));
 	}
 	return StepResult::ok();
 }

@@ -1,7 +1,7 @@
 // lyona-upgrade-all: the lyona step, Lyona itself (#563, D-37 decision 4).
 //
 // Sources: Lyona's own scripts/lyona-update (`check --json` and its states;
-// `apply --yes`, `--dry-run`) and SPEC. Nothing of Topgrade's: this step is
+// `apply --yes`) and SPEC. Nothing of Topgrade's: this step is
 // Lyona's own.
 #include "../steps.hpp"
 
@@ -39,11 +39,13 @@ StepResult step_lyona(const StepContext &context)
 	if (!helper)
 		return StepResult::skipped("lyona-update is not installed");
 
-	auto output = context.executor.capture({*helper, "check", "--json"});
-	if (!output)
+	Captured check = context.executor.capture({*helper, "check", "--json"});
+	if (check.exit.interrupted)
+		return StepResult::failed("lyona-update check was stopped by Ctrl-C", true);
+	if (!check.ok())
 		return StepResult::failed("lyona-update check failed");
-	std::string state = json_string(*output, "state");
-	std::string message = json_string(*output, "message");
+	std::string state = json_string(check.output, "state");
+	std::string message = json_string(check.output, "message");
 	if (state.empty())
 		return StepResult::failed("lyona-update check gave no state");
 
@@ -70,20 +72,19 @@ StepResult step_lyona(const StepContext &context)
 	}
 
 	context.heading("Lyona");
+	// In a dry run this is only printed: `lyona-update apply --dry-run`
+	// downloads and builds the release and touches the update status that
+	// Settings reads, which a dry run must not do.
 	Command apply{{*helper, "apply"}};
 	if (context.yes)
 		apply.argv.push_back("--yes");
-	if (context.executor.dry()) {
-		// apply --dry-run only shows the plan, so it runs in a dry run.
-		apply.argv.push_back("--dry-run");
-		apply.read_only = true;
-	}
 	return context.run_all({apply});
 }
 
 StepResult step_self_update(const StepContext &)
 {
-	return StepResult::skipped("lyona-upgrade-all is part of Lyona: the lyona step updates it");
+	return StepResult::skipped("Lyona does not install lyona-upgrade-all yet (#569): after a Lyona update, "
+				   "rebuild and reinstall it with make lyona-upgrade-all and sudo make install-upgrade-all");
 }
 
 } // namespace upgrade_all

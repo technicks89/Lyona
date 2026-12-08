@@ -921,8 +921,9 @@ package group yet.
   its phase issue, #564-#568) or left out (it runs only on Windows, macOS,
   BSD or Debian). An unknown name is an error.
 - **`lyona`:** `lyona-update check --json`; `lyona-update apply` only when the
-  state is `behind` (`-y` adds `--yes`; `-n` adds `--dry-run`, and both the
-  check and the dry-run apply still run). `current`, `ahead` and
+  state is `behind` (`-y` adds `--yes`). With `-n` the check runs and apply is
+  only printed: `apply --dry-run` downloads and builds the release and touches
+  the update status Settings reads, which a dry run must not do. `current`, `ahead` and
   `downgrade-offered` succeed without applying; `offline`, `unknown` and
   `unavailable` are skipped. The summary shows why.
 - **`system`:** one tool per run: `linux.arch_package_manager`, else the
@@ -930,15 +931,21 @@ package group yet.
   `trizen` and `aura`, else `sudo pacman -Syu`. A configured helper that is
   not installed fails the step. Settings > System uses `yay`, else `pacman`
   (D-26); this step deliberately differs, so that the user's own helper is
-  used. Pi-hole is updated with `sudo pihole -up` when installed, and
-  `pacdiff -o` lists files to merge.
+  used. paru's and yay's news check never stops the upgrade. Pi-hole is
+  updated with `sudo pihole -up` when installed, and `pacdiff -o` lists files
+  to merge.
+- **`self_update`:** skipped until #569, since Lyona does not install
+  `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,
   after `upgrade-all.d/*.toml` and `[include]` paths, with Topgrade's table
   and key names; keys it does not read are ignored, and a wrong type or a
   syntax error names the file and stops the run (exit 2). On the first run in
-  a terminal, without that file but with `~/.config/topgrade.toml`, it asks
-  once whether to import it, writes the file whatever the answer, and never
-  changes Topgrade's file.
+  a terminal, without that file but with Topgrade's
+  `${XDG_CONFIG_HOME:-~/.config}/topgrade.toml`, it asks once whether to
+  import it, writes the file (mode 0600, and only if none appeared meanwhile)
+  whatever the answer, and never changes Topgrade's file; relative
+  `[include]` paths are made absolute. A file or folder that cannot be read
+  stops the run (exit 2) rather than running without the user's settings.
 - **Running:** commands run with the terminal as theirs; `sudo` (or
   `misc.sudo_command`) only where a tool needs root, never when already root.
   Run as root it warns and asks first unless `misc.allow_root`. After a

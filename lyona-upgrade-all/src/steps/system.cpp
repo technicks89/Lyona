@@ -9,9 +9,10 @@
 //   sudo itself; -Pw / --news prints unread Arch news; --noconfirm.
 // - pikaur(1), trizen(1): -Syu, --noconfirm; both ask for sudo themselves.
 // - aura(8): -Syu (repository, as root) and -Au (AUR packages); --noconfirm.
+//   Its package cache is pacman's, so -c cleans it with pacman -Sc.
 // - pamac(8): `pamac upgrade`, --no-confirm; asks for authorization itself.
 // - garuda-update (Garuda Linux's own wrapper): runs as the user, elevates
-//   itself.
+//   itself; --noconfirm.
 // - pacdiff(8), pacman-contrib: -o lists .pacnew/.pacsave files.
 // - Pi-hole's documentation: `pihole -up` updates Pi-hole, as root.
 //
@@ -77,8 +78,14 @@ std::vector<Command> upgrade_commands(const std::string &key, const std::string 
 			commands.push_back(clean);
 		}
 	} else if (key == "paru" || key == "yay") {
-		if (config.show_arch_news)
-			commands.push_back({{program, "-Pw"}, false, true});
+		if (config.show_arch_news) {
+			// News only: whatever it exits with (no unread news may be a
+			// non-zero exit), the upgrade still runs.
+			Command news{{program, "-Pw"}};
+			news.read_only = true;
+			news.may_fail = true;
+			commands.push_back(news);
+		}
 		Command upgrade{{program, "-Syu"}};
 		append(upgrade.argv, arguments_for(config, "yay_arguments"));
 		yes(upgrade.argv, "--noconfirm");
@@ -117,8 +124,18 @@ std::vector<Command> upgrade_commands(const std::string &key, const std::string 
 		append(aur.argv, arguments_for(config, "aura_aur_arguments"));
 		yes(aur.argv, "--noconfirm");
 		commands.push_back(aur);
+		if (context.cleanup) {
+			// aura's repository side is pacman's: its package cache.
+			auto pacman = which("pacman");
+			Command clean{{pacman ? *pacman : "pacman", "-Sc"}, true};
+			yes(clean.argv, "--noconfirm");
+			commands.push_back(clean);
+		}
 	} else if (key == "garuda_update") {
 		Command upgrade{{program}};
+		// garuda-update's own option, before a "--" that hands the rest to
+		// pacman in the configured arguments.
+		yes(upgrade.argv, "--noconfirm");
 		append(upgrade.argv, arguments_for(config, "garuda_update_arguments"));
 		commands.push_back(upgrade);
 	}
@@ -175,10 +192,12 @@ StepResult step_system(const StepContext &context)
 
 	if (context.config.show_distribution_summary) {
 		if (which("pacdiff")) {
-			auto listed = context.executor.capture({"pacdiff", "-o"});
-			if (listed && !listed->empty()) {
-				std::cout << "Configuration files to merge (pacdiff):\n" << *listed;
-				if (listed->back() != '\n')
+			Captured listed = context.executor.capture({"pacdiff", "-o"});
+			if (listed.exit.interrupted)
+				return StepResult::failed("pacdiff -o was stopped by Ctrl-C", true);
+			if (listed.ok() && !listed.output.empty()) {
+				std::cout << "Configuration files to merge (pacdiff):\n" << listed.output;
+				if (listed.output.back() != '\n')
 					std::cout << '\n';
 			}
 		}
