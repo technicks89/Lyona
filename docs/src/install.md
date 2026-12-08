@@ -755,7 +755,10 @@ nothing.
 - Every profile: the rules for the shell's own windows, and since 2026.12 the
   Ghostty and xfce4-terminal swallowing rules, that `window-rules.toml` lacks
   are added (`scripts/window-rules-additions`); a rule you have for that title
-  or class is never touched.
+  or class is never touched, and a class you name covers any class it is part
+  of, as dwm matches it (`class="ghostty"` covers `com.mitchellh.ghostty`). A
+  symlinked `window-rules.toml` is left alone, with a warning: add the rules it
+  lacks from `scripts/window-rules-additions` by hand.
 - Every profile: Thunar's **Open Terminal Here**, while it is still exactly the
   action seeded before 2026.12 (which ran Alacritty), is moved to
   `dwm-terminal`, with the previous file kept as `uca.xml.bak.DATE`.

@@ -2986,90 +2986,62 @@ class DelegatedToolTests(unittest.TestCase):
     accounts-open and sources-open ship permanent `unsupported` instead of
     upstream's lxqt-admin-user/dnfdragora, so their tool-path subtests are
     replaced with assertions that they reject before any trust check or
-    terminal-selection I/O. Terminal selection, trust-chain validation, and
-    the posix_spawn launch mechanics are distro-neutral and port unchanged.
+    terminal lookup. Trust-chain validation and the posix_spawn launch
+    mechanics are distro-neutral and port unchanged. password-open no longer
+    selects a terminal itself: it launches dwm-terminal -e passwd (#552).
     """
-
-    environment = {"HOME": "/fixture-home", "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}
-
-    @contextlib.contextmanager
-    def selection(self, program="import os; os.write(1, b'kitty\\n')", *, mode=None, signal_number=None):
-        popen, processes = subprocess.Popen, []
-        def launch(command, **options):
-            self.assertEqual(command, ["/usr/bin/timeout", "--signal=TERM", "--kill-after=1", "3",
-                "/usr/bin/bash", "/usr/local/bin/dwm-terminal", "--print-command"])
-            self.assertEqual(options["env"], self.environment)
-            self.assertTrue(options["start_new_session"])
-            self.assertEqual(options["stdin"], subprocess.DEVNULL)
-            replacement = (["/usr/bin/python3", "-c", program] if mode is None else
-                           ["/usr/bin/python3", str(REPO / "tests/fixtures/system-locale-process.py"), mode])
-            process = popen(command[:4] + replacement, **options)
-            processes.append(process)
-            if signal_number is not None:
-                signal.raise_signal(signal_number)
-            return process
-        try:
-            with mock.patch.object(provider.subprocess, "Popen", side_effect=launch):
-                yield processes
-        finally:
-            for process in processes:
-                if process.returncode is None:
-                    with contextlib.suppress(ProcessLookupError):
-                        os.killpg(process.pid, signal.SIGKILL)
-                    process.wait(timeout=2)
-                process.stdout.close()
-                process.stderr.close()
-
-    def read_selection(self):
-        return provider.read_terminal_selection("/usr/local/bin/dwm-terminal", self.environment)
 
     def test_fixed_tool_paths_and_password_argv(self):
         for action, path in provider.DELEGATED_TOOLS.items():
             path = path[0]
             with self.subTest(action=action), mock.patch.object(provider.delegated_tools, "trusted_delegated_executable", side_effect=lambda path, _name: path) as trusted, \
-                    mock.patch.object(provider.delegated_tools, "read_terminal_selection") as selector:
+                    mock.patch.object(provider.shutil, "which") as which:
                 self.assertEqual(provider.delegated_command(action)[0], (path,))
                 trusted.assert_called_once_with(path, os.path.basename(path))
-                selector.assert_not_called()
-        for name, arguments in provider.PASSWORD_TERMINALS.items():
-            with self.subTest(name=name), \
-                    mock.patch.object(provider.delegated_tools, "trusted_delegated_executable", side_effect=lambda path, _name: path), \
-                    mock.patch.object(provider.delegated_tools, "terminal_selection_environment", return_value=self.environment), \
-                    mock.patch.object(provider.delegated_tools, "read_terminal_selection", return_value=name), \
-                    mock.patch.object(provider.shutil, "which", side_effect=["/usr/local/bin/dwm-terminal", "/usr/bin/" + name]):
+                which.assert_not_called()
+        # #552: passwd runs in the terminal Super+X opens: dwm-terminal chooses,
+        # through a fixed interpreter and only root-owned folders on its PATH,
+        # each part trust-checked.
+        expected = ("/usr/bin/env", "PATH=/usr/local/bin:/usr/bin:/bin", "/usr/bin/bash",
+                    "/usr/bin/dwm-terminal", "-e", "/usr/bin/passwd")
+        for terminal, unset in (("kitty", ()), (None, ()), ("/home/fixture/bin/term", ("-u", "DWM_TERMINAL"))):
+            source = {"PATH": "/home/fixture/bin:/usr/bin"} if terminal is None else \
+                {"PATH": "/home/fixture/bin:/usr/bin", "DWM_TERMINAL": terminal}
+            with self.subTest(terminal=terminal), mock.patch.dict(os.environ, source, clear=True), \
+                    mock.patch.object(provider.delegated_tools, "trusted_delegated_executable", side_effect=lambda path, _name: path) as trusted, \
+                    mock.patch.object(provider.shutil, "which", return_value="/usr/bin/dwm-terminal") as which:
                 self.assertEqual(provider.delegated_command("password-open"),
-                    (("/usr/bin/" + name, *arguments, "/usr/bin/passwd"), "Password change"))
+                    ((expected[0], *unset, *expected[1:]), "Password change"))
+                which.assert_called_once_with("dwm-terminal", path="/usr/local/bin:/usr/bin:/bin")
+                self.assertEqual({call.args for call in trusted.call_args_list},
+                    {("/usr/bin/passwd", "passwd"), ("/usr/bin/dwm-terminal", "dwm-terminal"),
+                     ("/usr/bin/env", "env"), ("/usr/bin/bash", "bash")})
+        with mock.patch.object(provider.delegated_tools, "trusted_delegated_executable", side_effect=lambda path, _name: path), \
+                mock.patch.object(provider.shutil, "which", return_value=None):
+            with self.assertRaises(provider.SnapshotFailure) as caught:
+                provider.delegated_command("password-open")
+            self.assertEqual(caught.exception.code, "missing-provider")
 
     def test_accounts_and_sources_open_are_permanently_unsupported_per_d3(self):
         # D-3: neither lxqt-admin-user (accounts-open) nor dnfdragora (sources-open)
         # is packaged for Arch. Both must reject before any trust check or
-        # terminal-selection I/O -- there is no fallback tool to resolve.
+        # terminal lookup -- there is no fallback tool to resolve.
         for action in ("accounts-open", "sources-open"):
             with self.subTest(action=action), \
                     mock.patch.object(provider.delegated_tools, "trusted_delegated_executable") as trusted, \
-                    mock.patch.object(provider.delegated_tools, "read_terminal_selection") as selector:
+                    mock.patch.object(provider.shutil, "which") as which:
                 with self.assertRaises(provider.SnapshotFailure) as caught:
                     provider.delegated_command(action)
                 self.assertEqual(caught.exception.code, "unsupported")
                 trusted.assert_not_called()
-                selector.assert_not_called()
+                which.assert_not_called()
 
-    def test_unknown_actions_and_unsupported_terminals_never_launch_or_fall_back(self):
+    def test_unknown_actions_never_launch(self):
         for action in ("health-open", "password-open user", "accounts-open --root", None, []):
             with self.subTest(action=action), mock.patch.object(provider.delegated_tools, "trusted_delegated_executable") as target:
                 with self.assertRaises(provider.SnapshotFailure):
                     provider.delegated_command(action)
                 target.assert_not_called()
-        for selected in ("warp-terminal", "kitty -e sh", "bash", "/usr/bin/foot", "alacritty -e"):
-            with self.subTest(selected=selected), \
-                    mock.patch.object(provider.delegated_tools, "trusted_delegated_executable", side_effect=lambda path, _name: path), \
-                    mock.patch.object(provider.delegated_tools, "terminal_selection_environment", return_value=self.environment), \
-                    mock.patch.object(provider.delegated_tools, "read_terminal_selection", return_value=selected), \
-                    mock.patch.object(provider.shutil, "which", return_value="/usr/local/bin/dwm-terminal") as which:
-                with self.assertRaises(provider.SnapshotFailure) as caught:
-                    provider.delegated_command("password-open")
-                self.assertEqual(caught.exception.code, "unsupported")
-                which.assert_called_once()
 
     def test_trust_checks_resolved_executable_and_every_parent(self):
         path = "/usr/bin/passwd"
@@ -3101,54 +3073,6 @@ class DelegatedToolTests(unittest.TestCase):
             with self.assertRaises(provider.SnapshotFailure):
                 provider.trusted_delegated_executable(path, "passwd")
 
-    def test_selection_environment_excludes_startup_and_loader_inputs(self):
-        source = {**self.environment, "DWM_TERMINAL": "kitty", "XDG_CONFIG_HOME": "/fixture/config",
-                  "BASH_ENV": "/private", "LD_PRELOAD": "/private", "LOCPATH": "/private", "BASH_FUNC_x%%": "() { false; }"}
-        with mock.patch.dict(os.environ, source, clear=True):
-            self.assertEqual(provider.terminal_selection_environment(),
-                {**self.environment, "DWM_TERMINAL": "kitty", "XDG_CONFIG_HOME": "/fixture/config"})
-        for value in ("x" * 4097, "\udcff"):
-            with mock.patch.dict(os.environ, {**self.environment, "DWM_TERMINAL": value}, clear=True):
-                with self.assertRaises(provider.SnapshotFailure):
-                    provider.terminal_selection_environment()
-
-    def test_selection_is_fresh_bounded_and_reaped(self):
-        handlers = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
-        with self.selection() as children:
-            self.assertEqual(self.read_selection(), "kitty")
-            self.assertEqual(self.read_selection(), "kitty")
-            self.assertEqual(len(children), 2)
-            self.assertTrue(all(child.returncode == 0 and child.stdout.closed and child.stderr.closed for child in children))
-        self.assertEqual(handlers, {number: signal.getsignal(number) for number in handlers})
-
-    def test_selector_rejects_partial_malformed_and_excess_output(self):
-        for output in (b"", b"kitty", b"kitty\nxterm\n", b"kitty\n\xff", b"kitty\t\n", b"x" * 4096 + b"\n"):
-            with self.subTest(output=output[:20]), self.selection("import os; os.write(1, " + repr(output) + ")"):
-                with self.assertRaises(provider.SnapshotFailure) as caught:
-                    self.read_selection()
-                self.assertEqual(caught.exception.code, "malformed")
-        with self.selection("import os; os.write(1, b'kitty\\n'); os.write(2, b'x' * 4091)"):
-            with self.assertRaises(provider.SnapshotFailure) as caught:
-                self.read_selection()
-            self.assertEqual(caught.exception.code, "malformed")
-        with self.selection("import os; os.write(1, b'kitty\\n'); os.write(2, b'x' * 4090)"):
-            self.assertEqual(self.read_selection(), "kitty")
-
-    def test_selector_exit_status_and_real_deadline_are_required(self):
-        for status, code in ((1, "internal"), (127, "missing-provider"), (124, "timeout")):
-            with self.subTest(status=status), self.selection("import os; os.write(1, b'kitty\\n'); os._exit(" + str(status) + ")"):
-                with self.assertRaises(provider.SnapshotFailure) as caught:
-                    self.read_selection()
-                self.assertEqual(caught.exception.code, code)
-        started = time.monotonic()
-        with self.selection(mode="closed-pipes") as children:
-            with self.assertRaises(provider.SnapshotFailure) as caught:
-                self.read_selection()
-            self.assertEqual(caught.exception.code, "timeout")
-            self.assertTrue(children[0].stdout.closed and children[0].stderr.closed)
-            self.assertIsNotNone(children[0].returncode)
-        self.assertLess(time.monotonic() - started, 5.5)
-
     def test_missing_closefrom_fails_before_open_or_spawn(self):
         unavailable = types.SimpleNamespace(open=mock.Mock(), posix_spawn=mock.Mock())
         with mock.patch.object(provider.delegated_tools, "os", unavailable):
@@ -3160,10 +3084,15 @@ class DelegatedToolTests(unittest.TestCase):
 
     def test_launch_uses_new_session_null_stdio_and_closefrom(self):
         command = ("/usr/bin/kitty", "/usr/bin/passwd")
-        with mock.patch.object(provider.os, "posix_spawn", return_value=1234) as spawn:
+        source = {"PATH": "/usr/bin", "DISPLAY": ":0", "BASH_ENV": "/private", "ENV": "/private",
+                  "SHELLOPTS": "xtrace", "BASHOPTS": "extglob", "BASH_FUNC_command%%": "() { false; }"}
+        with mock.patch.dict(os.environ, source, clear=True), \
+                mock.patch.object(provider.os, "posix_spawn", return_value=1234) as spawn:
             provider.launch_delegated_tool(command)
         args, options = spawn.call_args
         self.assertEqual(args[:2], (command[0], command))
+        # The session's environment, without bash start-up inputs (#552).
+        self.assertEqual(args[2], {"PATH": "/usr/bin", "DISPLAY": ":0"})
         self.assertTrue(options["setsid"])
         self.assertEqual(options["setsigmask"], ())
         actions = options["file_actions"]
@@ -3178,26 +3107,6 @@ class DelegatedToolTests(unittest.TestCase):
                 with self.assertRaises(provider.SnapshotFailure) as caught:
                     provider.launch_delegated_tool(command)
                 self.assertEqual(caught.exception.code, code)
-
-    def test_selector_signals_and_cleanup_failure_cannot_publish_selection(self):
-        handlers = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
-        for number in handlers:
-            with self.subTest(number=number), self.selection(mode="closed-pipes", signal_number=number) as children:
-                with self.assertRaises(SystemExit) as caught:
-                    self.read_selection()
-                self.assertEqual(caught.exception.code, 128 + number)
-                self.assertTrue(children[0].stdout.closed and children[0].stderr.closed)
-                self.assertIsNotNone(children[0].returncode)
-        self.assertEqual(handlers, {number: signal.getsignal(number) for number in handlers})
-        original = provider.close_locale_process
-        def cleanup(process):
-            original(process)
-            raise provider.SnapshotFailure("timeout", "Fixture cleanup failed")
-        with self.selection(), mock.patch.object(provider.regional_settings, "close_locale_process", side_effect=cleanup):
-            with self.assertRaises(provider.SnapshotFailure) as caught:
-                self.read_selection()
-            self.assertEqual(caught.exception.code, "timeout")
-            self.assertIn("Terminal selection cleanup", caught.exception.detail)
 
     def test_kernel_exec_failure_and_post_acceptance_cleanup_are_distinguished(self):
         with tempfile.TemporaryDirectory() as directory:

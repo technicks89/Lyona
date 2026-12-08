@@ -213,9 +213,11 @@ mismatch.
 `FindUserById(os.getuid())` lookup) is the read owner for account rows;
 account creation, deletion, group membership, and administrator changes stay
 in a delegated tool — Arch's target is **open, see D-3** below. The current
-user's own password change opens `passwd` in the user's configured terminal
-(`dwm-terminal --print-command`'s existing selection contract), never
-transporting a password through QML or the provider.
+user's own password change opens `passwd` in the terminal Super+X opens:
+the provider launches `dwm-terminal -e passwd` (#552), with only root-owned
+folders on its PATH and no bash start-up variables, and each part (`env`,
+`bash`, `dwm-terminal`, `passwd`) checked to be root-owned. It never
+transports a password through QML or the provider.
 
 `cups.service`/`cups.socket` systemd unit state is the printer read owner;
 `system-config-printer` (Arch `extra`, package name unchanged from upstream)

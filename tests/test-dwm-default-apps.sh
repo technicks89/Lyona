@@ -835,6 +835,13 @@ snapshot=$(env -u DISPLAY "${env_common[@]}" "$BASH_BIN" "$HELPER" snapshot)
 grep -Fqx $'role\tterminal\tavailable\tcom.mitchellh.ghostty.desktop\tGhostty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"
 snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL_GL=3.3 "$BASH_BIN" "$HELPER" snapshot)
 grep -Fqx $'role\tterminal\tavailable\tkitty.desktop\tkitty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"
+# An automatic choice Settings does not offer (Alacritty) is named, not
+# reported as missing.
+printf '#!/bin/sh\nexit 0\n' >"$work/bin/alacritty"
+chmod +x "$work/bin/alacritty"
+snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL=alacritty "$BASH_BIN" "$HELPER" snapshot)
+grep -Fqx $'role\tterminal\trestricted\t\t\thotkeys.toml\tChosen automatically: alacritty, which Lyona no longer installs' <<<"$snapshot"
+rm -f "$work/bin/alacritty"
 # DWM_TERMINAL may name the terminal by path: its entry is found by name.
 snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL="$work/bin/kitty" "$BASH_BIN" "$HELPER" snapshot)
 grep -Fqx $'role\tterminal\tavailable\tkitty.desktop\tkitty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"

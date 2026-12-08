@@ -280,7 +280,7 @@ status=0
 run 2>"$work/err" || status=$?
 [[ $status == 127 ]]
 grep -Fq "no supported terminal emulator found" "$work/err"
-grep -Fq "sudo pacman -S ghostty kitty xfce4-terminal" "$work/err"
+grep -Fq "sudo pacman -S xfce4-terminal" "$work/err"
 
 # The shipped configuration leaves the choice to dwm-terminal.
 grep -Eq '^[[:space:]]*terminal[[:space:]]*=[[:space:]]*"dwm-terminal"' \

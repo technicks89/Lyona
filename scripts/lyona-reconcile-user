@@ -238,8 +238,10 @@ migrate_hotkeys() {
 # add_window_rules FILE TABLE: FILE with each rule of TABLE whose title (or,
 # for a rule without one, class) no rule in FILE names added before the "]"
 # that closes "rules = [". A rule in FILE counts for its class too, title or
-# not: its fields would be overridden by a class rule added after it. Prints how
-# many it added; fails when that list is not there.
+# not: its fields would be overridden by a class rule added after it. dwm
+# matches a class as a substring, so class="ghostty" covers
+# com.mitchellh.ghostty. Prints how many it added; fails when that list is not
+# there.
 add_window_rules_lines() {
 	awk -v table="$2" '
 		# A field a rule names, with or without spaces around "=".
@@ -256,6 +258,15 @@ add_window_rules_lines() {
 			if ((v = field(s, "class")) != "") return "class:" v
 			return ""
 		}
+		# Whether FILE already has a rule for this addition.
+		function covered(s,   key, c, i) {
+			if ((key = title(s)) in named) return 1
+			if (key !~ /^class:/) return 0
+			c = substr(key, 7)
+			for (i = 1; i <= nclasses; i++)
+				if (index(c, classes[i])) return 1
+			return 0
+		}
 		BEGIN {
 			while ((getline line < table) > 0)
 				if (line !~ /^[ \t]*(#|$)/) rules[++n] = line
@@ -264,7 +275,7 @@ add_window_rules_lines() {
 		FNR == NR {
 			if ($0 !~ /^[ \t]*#/) {
 				if ((t = field($0, "title")) != "") named["title:" t] = 1
-				if ((t = field($0, "class")) != "") named["class:" t] = 1
+				if ((t = field($0, "class")) != "") { named["class:" t] = 1; classes[++nclasses] = t }
 			}
 			if ($0 ~ /^rules[ \t]*=[ \t]*\[[ \t]*$/) inside = 1
 			else if (inside && $0 ~ /^\][ \t]*$/) { close_line = FNR; inside = 0 }
@@ -272,7 +283,7 @@ add_window_rules_lines() {
 		}
 		FNR == close_line {
 			for (i = 1; i <= n; i++)
-				if (!(title(rules[i]) in named)) { print rules[i]; added++ }
+				if (!covered(rules[i])) { print rules[i]; added++ }
 		}
 		{ print }
 		END {
@@ -284,7 +295,11 @@ add_window_rules_lines() {
 
 migrate_window_rules() {
 	local file=$config_home/lyona/window-rules.toml table=$script_dir/window-rules-additions tmp count backup
-	[[ -f $file && ! -L $file ]] || return 0
+	if [[ -L $file ]]; then
+		warn "$file is a symlink, so new rules were not added to it; add any of $table it lacks by hand."
+		return 0
+	fi
+	[[ -f $file ]] || return 0
 	[[ -r $table ]] || {
 		warn "The window rules additions are missing; ~/.config/lyona/window-rules.toml was left as it is."
 		return 0
@@ -317,14 +332,18 @@ migrate_thunar_terminal() {
 	[[ -f $file && ! -L $file ]] || return 0
 	grep -Fqx -- "$old_command" "$file" || return 0
 	tmp=$(mktemp "$file.XXXXXX")
-	# Only inside the seeded action (its unique-id): another action with the
-	# same lines is the user's.
+	# Only the seeded action (its unique-id), and only while both its lines are
+	# still as seeded: another action with the same lines, or a seeded one the
+	# user edited, is the user's.
 	if ! awk -v old_command="$old_command" -v old_description="$old_description" '
-		/<action>/ { inside = 1; n = 0; seeded = 0 }
+		/<action>/ { inside = 1; n = 0; seeded = 0; has_command = 0; has_description = 0 }
 		inside {
 			block[++n] = $0
 			if ($0 == "    <unique-id>lyona-open-terminal-here</unique-id>") seeded = 1
+			if ($0 == old_command) has_command = 1
+			if ($0 == old_description) has_description = 1
 			if ($0 !~ /<\/action>/) next
+			seeded = seeded && has_command && has_description
 			for (i = 1; i <= n; i++) {
 				if (seeded && block[i] == old_command) print "    <command>sh -c '"'"'cd -- \"$1\" &amp;&amp; exec dwm-terminal'"'"' sh %f</command>"
 				else if (seeded && block[i] == old_description) print "    <description>Open a terminal in this directory</description>"
@@ -337,6 +356,11 @@ migrate_thunar_terminal() {
 		END { for (i = 1; inside && i <= n; i++) print block[i] }' "$file" >"$tmp"; then
 		rm -f -- "$tmp"
 		warn "Could not read ~/.config/Thunar/uca.xml; Open Terminal Here still runs Alacritty."
+		return 0
+	fi
+	# Nothing was the seeded action as it was: no backup, nothing to say.
+	if cmp -s "$tmp" "$file"; then
+		rm -f -- "$tmp"
 		return 0
 	fi
 	backup=$file.bak.$(date +%Y%m%d-%H%M%S)

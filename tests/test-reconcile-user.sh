@@ -228,6 +228,21 @@ run --profile core >/dev/null 2>&1
 grep -Fxq -- "$titled_terminal" "$rules" || fail "the user's titled Ghostty rule was not kept"
 [[ $(grep -c 'class="com.mitchellh.ghostty"' "$rules") == 1 ]] || fail "a Ghostty rule was added beside the user's titled one: $(cat "$rules")"
 grep -Fq 'title="dwm hidden network"' "$rules" || fail "the shell window rules were not added beside it: $(cat "$rules")"
+# dwm matches a class as a substring: class="ghostty" already covers Ghostty.
+rm -f "$rules" "$rules".bak.*
+short_terminal='  { class="ghostty", isterminal=0 },'
+printf '%s\n' 'rules = [' "$short_terminal" ']' >"$rules"
+run --profile core >/dev/null 2>&1
+grep -Fq 'com.mitchellh.ghostty' "$rules" && fail "a Ghostty rule was added though class=\"ghostty\" covers it: $(cat "$rules")"
+grep -Fq 'class="Xfce4-terminal", isterminal=1' "$rules" || fail "the xfce4-terminal rule was not added beside it: $(cat "$rules")"
+# A symlinked file is left alone, with a warning.
+rm -f "$rules" "$rules".bak.*
+printf '%s\n' 'rules = [' ']' >"$work/rules-target"
+ln -s "$work/rules-target" "$rules"
+run --profile core >"$work/out" 2>&1
+[[ -L $rules && $(cat "$work/rules-target") == $'rules = [\n]' ]] || fail 'a symlinked window-rules.toml was changed'
+grep -Fq 'is a symlink, so new rules were not added' "$work/out" || fail "no warning for a symlinked window-rules.toml: $(cat "$work/out")"
+rm -f "$rules" "$work/rules-target"
 # A file without a one-rule-per-line list is left as it is, with a warning.
 rm -f "$rules" "$rules".bak.*
 printf '%s\n' 'rules = [ { class="Gimp", isfloating=1 } ]' >"$rules"
@@ -303,6 +318,17 @@ grep -Fq '<unique-id>my-copy</unique-id>' "$uca" || fail 'the user copy was drop
 [[ $(grep -c 'alacritty --working-directory %f' "$uca") == 1 ]] || fail "the user's copy of the action was moved: $(cat "$uca")"
 [[ $(grep -c 'Open Alacritty in this directory' "$uca") == 1 ]] || fail "the user's copy lost its description: $(cat "$uca")"
 grep -Fq 'exec dwm-terminal' "$uca" || fail "the seeded action beside the copy was not moved: $(cat "$uca")"
+rm -f "$uca" "$uca".bak.*
+# Only the copy has the old command (the seeded action was edited): nothing
+# changes, and nothing is backed up or reported.
+printf '%s\n' "${seeded%</actions>}$copy" '</actions>' |
+	sed '0,/alacritty --working-directory %f/s//alacritty -o font.size=14 --working-directory %f/' >"$uca"
+edited=$(cat "$uca")
+out=$(run --profile core 2>&1)
+[[ $(cat "$uca") == "$edited" ]] || fail "an edited seeded action was changed: $(cat "$uca")"
+set -- "$uca".bak.*
+[[ ! -e $1 ]] || fail 'uca.xml was backed up with nothing changed'
+grep -Fq 'Open Terminal Here now opens' <<<"$out" && fail "a Thunar move was reported with nothing changed: $out"
 rm -f "$uca" "$uca".bak.*
 
 # ── wiring ───────────────────────────────────────────────────────────────

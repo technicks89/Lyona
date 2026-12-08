@@ -246,7 +246,8 @@ done
 printf '%s\n' \
 	'dwm-terminal: no supported terminal emulator found.' \
 	'' \
-	'Install one of: ghostty, kitty, xfce4-terminal (sudo pacman -S ghostty kitty xfce4-terminal).' \
+	'Install xfce4-terminal, which runs on any GPU: sudo pacman -S xfce4-terminal' \
+	'(or kitty, or on x86_64 Ghostty, for a GPU with OpenGL 3.3 or 4.3).' \
 	'Or set DWM_TERMINAL to an installed terminal command.' >&2
 
 exit 127

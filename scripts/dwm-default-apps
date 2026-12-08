@@ -1192,6 +1192,11 @@ emit_role() {
 			if [[ -n $current ]]; then
 				state=available
 				detail='Chosen automatically: the best terminal this GPU can run'
+			elif [[ -n $command_name ]]; then
+				# One Settings does not offer, such as Alacritty, which
+				# Lyona no longer installs: said, not reported as missing.
+				state=restricted
+				detail="Chosen automatically: $command_name, which Lyona no longer installs"
 			else
 				state=restricted
 				detail='Chosen automatically, but no supported terminal is installed'

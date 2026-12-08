@@ -44,6 +44,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   three are installed, with `mesa-utils`; Arch Linux ARM has no Ghostty, so
   there the choice starts at kitty. The Appearance theme now colours Ghostty
   (`~/.config/ghostty/active-theme.ghostty`), kitty and xfce4-terminal.
+  Settings' **Change my password** opens `passwd` in the same terminal
+  `Super`+`X` opens (`dwm-terminal -e passwd`), not one it chose itself.
 - tmux replaces Herdr as the optional terminal workspace: `DWM_TMUX=1` opens
   it in every plain terminal, with Lyona's tmux configuration unless you have
   your own. `DWM_HERDR=1` still works, with a warning, in the 2026.12 releases
