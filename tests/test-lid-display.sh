@@ -39,7 +39,11 @@ cat >"$work/setup" <<'SH'
 #!/bin/sh
 case $1 in
 capture) cat "$STUB_DIR/current" ;;
-apply) cp "$2" "$STUB_DIR/applied"; printf 'apply\n' >>"$STUB_DIR/calls" ;;
+apply)
+	[ ! -e "$STUB_DIR/apply-fails" ] || exit 1
+	cp "$2" "$STUB_DIR/applied"
+	printf 'apply\n' >>"$STUB_DIR/calls"
+	;;
 capabilities) printf 'display-capability-protocol\t1\n' ;;
 *) exit 0 ;;
 esac
@@ -285,6 +289,83 @@ command cp -f "$work/desktop/query" "$case_dir/query"
 printf 'follow_lid=false\n' >"$case_dir/config/lyona/display.conf"
 run_lid discover >"$case_dir/out" 2>&1 || fail "$case_name: discover failed" "$case_dir/out"
 grep -Fxq "$(printf 'lid\tfalse\t0')" "$case_dir/out" || fail "$case_name: wrong lid line" "$case_dir/out"
+
+# 15. Lid closed, one monitor on, a second one plugged in: it comes on, right
+# of the first; turned off by hand afterwards, it stays off.
+case_name='second monitor, lid closed'
+new_case second true
+printf '%s\n' 'Screen 0: minimum 8 x 8, current 2560 x 1440, maximum 32767 x 32767' \
+	'eDP-1 connected (normal left inverted right x axis y axis) 300mm x 190mm' "$edp_modes" \
+	'HDMI-1 connected primary 2560x1440+0+0 (normal left inverted right x axis y axis) 600mm x 340mm' "$hdmi_modes" \
+	'DP-1 connected (normal left inverted right x axis y axis) 530mm x 300mm' "$dp_modes" >"$case_dir/query"
+printf '%s\n' 'eDP-1 --off' 'HDMI-1 --primary --mode 2560x1440 --rate 59.95 --pos 0x0 --rotate normal' 'DP-1 --off' >"$case_dir/current"
+mkdir -p "$case_dir/run/dwm-settings-display" && chmod 700 "$case_dir/run/dwm-settings-display"
+printf 'HDMI-1 eDP-1 \n' >"$case_dir/run/dwm-settings-display/lid-seen"
+run_lid lid-sync >"$case_dir/out" 2>&1 || fail "$case_name: lid-sync failed" "$case_dir/out"
+expect_applied 'eDP-1 --off' 'HDMI-1 --primary --mode 2560x1440 --rate 59.95 --pos 0x0 --rotate normal' \
+	'DP-1 --mode 1920x1080 --rate 60.00 --pos 2560x0 --rotate normal'
+rm -f "$case_dir/applied"
+run_lid lid-sync >"$case_dir/out" 2>&1 || fail "$case_name: lid-sync failed" "$case_dir/out"
+expect_result unchanged
+[[ ! -e $case_dir/applied ]] || fail "$case_name: a monitor turned off by hand was turned on" "$case_dir/applied"
+
+# 16. The layout already right, but an unplugged output is still on: it goes.
+case_name='stale output, layout unchanged'
+new_case stale false
+printf '%s\n' 'Screen 0: minimum 8 x 8, current 4480 x 1440, maximum 32767 x 32767' \
+	'eDP-1 connected primary 1920x1200+0+0 (normal left inverted right x axis y axis) 300mm x 190mm' "$edp_modes" \
+	'HDMI-1 disconnected 2560x1440+1920+0 (normal left inverted right x axis y axis) 0mm x 0mm' >"$case_dir/query"
+printf '%s\n' 'eDP-1 --primary --mode 1920x1200 --rate 60.00 --pos 0x0 --rotate normal' >"$case_dir/current"
+run_lid lid-sync >"$case_dir/out" 2>&1 || fail "$case_name: lid-sync failed" "$case_dir/out"
+expect_result applied rules
+grep -Fxq 'xrandr --output HDMI-1 --off' "$case_dir/calls" ||
+	fail "$case_name: the unplugged output was left on" "$case_dir/calls"
+
+# 17. Lid opened, the layout fails to apply: the record stays for the next try.
+case_name='apply failed, record kept'
+new_case apply-fails false
+command cp -f "$work/closed-docked/query" "$case_dir/query"
+sed -i 's/^eDP-1 connected primary 1920x1200+0+0/eDP-1 connected/' "$case_dir/query"
+printf '%s\n' 'eDP-1 --off' 'HDMI-1 --primary --mode 2560x1440 --rate 59.95 --pos 1920x0 --rotate normal' >"$case_dir/current"
+mkdir -p "$case_dir/run/dwm-settings-display" && chmod 700 "$case_dir/run/dwm-settings-display"
+printf '%s\n' 'HDMI-1 eDP-1 ' 'eDP-1 --primary --mode 1920x1200 --rate 60.00 --pos 0x0 --rotate normal' >"$(marker)"
+: >"$case_dir/apply-fails"
+if run_lid lid-sync >"$case_dir/out" 2>&1; then fail "$case_name: lid-sync did not fail"; fi
+expect_result failed
+[[ -s $(marker) ]] || fail "$case_name: the record went with the failed apply"
+rm -f "$case_dir/apply-fails"
+run_lid lid-sync >"$case_dir/out" 2>&1 || fail "$case_name: lid-sync failed" "$case_dir/out"
+expect_applied 'eDP-1 --primary --mode 1920x1200 --rate 60.00 --pos 0x0 --rotate normal' \
+	'HDMI-1 --mode 2560x1440 --rate 59.95 --pos 1920x0 --rotate normal'
+[[ ! -e $(marker) ]] || fail "$case_name: the record was left behind after the apply"
+# The kept-layout branch keeps it too.
+printf '%s\n' 'DP-9 eDP-1 ' 'eDP-1 --primary --mode 1920x1200 --rate 60.00 --pos 0x0 --rotate normal' >"$(marker)"
+printf '%s\n' 'HDMI-1 --primary --mode 2560x1440 --rate 59.95 --pos 0x0 --rotate normal' \
+	'eDP-1 --mode 1920x1200 --rate 60.00 --pos 2560x240 --rotate normal' >"$case_dir/kept.conf"
+: >"$case_dir/apply-fails"
+if run_lid lid-sync >"$case_dir/out" 2>&1; then fail "$case_name: lid-sync (kept) did not fail"; fi
+[[ -s $(marker) ]] || fail "$case_name: the record went with the failed kept layout"
+rm -f "$case_dir/apply-fails"
+
+# 18. lid-set on during a preview: deferred, and run when the preview ends.
+case_name='turned on during a preview'
+new_case deferred true
+command cp -f "$work/closed-docked/query" "$case_dir/query"
+printf '%s\n' 'eDP-1 --primary --mode 1920x1200 --rate 60.00 --pos 0x0 --rotate normal' \
+	'HDMI-1 --mode 2560x1440 --rate 59.95 --pos 1920x0 --rotate normal' >"$case_dir/current"
+printf 'follow_lid=false\n' >"$case_dir/config/lyona/display.conf"
+mkdir -p "$case_dir/run/dwm-settings-display" && chmod 700 "$case_dir/run/dwm-settings-display"
+printf 'display-1\n' >"$case_dir/run/dwm-settings-display/current"
+run_lid lid-set on >"$case_dir/out" 2>&1 || fail "$case_name: lid-set on failed" "$case_dir/out"
+grep -Fxq "$(printf 'lid\ttrue\tdeferred')" "$case_dir/out" || fail "$case_name: not reported as deferred" "$case_dir/out"
+[[ ! -e $case_dir/applied ]] || fail "$case_name: applied under the preview"
+run_lid discard display-1 >"$case_dir/out" 2>&1 || fail "$case_name: discard failed" "$case_dir/out"
+for _ in $(seq 100); do
+	[[ -e $case_dir/applied ]] && break
+	sleep 0.05
+done
+expect_applied 'eDP-1 --off' 'HDMI-1 --mode 2560x1440 --rate 59.95 --pos 1920x0 --rotate normal --primary'
+[[ ! -e $case_dir/run/dwm-settings-display/lid-pending ]] || fail "$case_name: the pending mark was left behind"
 
 # ── dwm-lid-watch ────────────────────────────────────────────────────────
 # dbus-monitor and udevadm follow feed files the test appends to; xprop stays

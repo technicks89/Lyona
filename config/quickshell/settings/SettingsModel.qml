@@ -1198,10 +1198,15 @@ Scope {
 						root.previewOperationLocked = true; root.displayMessage = fields.slice(2).join("\t");
 					} else if (fields[0] === "lid" && fields.length >= 2) {
 						root.displayLidFollow = fields[1] === "true";
-						root.displayMessage = root.displayLidFollow
-							? "The built-in display now follows the lid."
-							: "The built-in display no longer follows the lid.";
-						root.refreshDisplays();
+						root.displayMessage = !root.displayLidFollow
+							? "The built-in display no longer follows the lid."
+							: fields[2] === "deferred"
+								? "The built-in display follows the lid once the display preview ends."
+								: "The built-in display now follows the lid.";
+						// The lid rules may have changed the layout; unapplied edits
+						// on this page, or a saved layout open for editing, stay.
+						if (!root.displayHasPendingChanges && root.displayEditingRole === "live")
+							root.refreshDisplays();
 					} else if (fields[0] === "result") {
 						// stale: the preview belonged to an X session that ended, or its
 						// watchdog is gone; the helper removed it without applying anything.

@@ -373,9 +373,13 @@ the whole state each time and takes the display mutation lock; it waits (exit
 - Lid closed with a monitor connected: the built-in display goes off, the
   monitors stay as they are (or come on side by side at their preferred modes
   when none was on, as at a login with the lid closed), and one of them
-  becomes primary. dwm moves the windows. What the built-in display was is
+  becomes primary. A monitor plugged in while the lid is closed comes on at
+  its preferred mode, right of the others; one turned off by hand stays off
+  while the same monitors are connected (the set connected at the last sync is
+  kept in `lid-seen` beside the record). dwm moves the windows. What the built-in display was is
   recorded in `$XDG_RUNTIME_DIR/dwm-settings-display/lid-off`, with the
-  monitors connected at the time.
+  monitors connected at the time. The record is removed only once the layout
+  that replaces it has been applied, so a failed apply is tried again.
 - Lid opened: with the same monitors, the recorded layout comes back. With
   other monitors, the kept layout is used when it names exactly those
   monitors and turns the built-in display on; otherwise the built-in display
@@ -395,7 +399,10 @@ Every change goes through the same Picom pause as other layout changes
 the saved DPI again. The rules are on by default; `follow_lid=false` in
 `~/.config/lyona/display.conf` (respecting `XDG_CONFIG_HOME`) turns them off,
 and the **Laptop lid** switch on the Displays page, shown only where there is
-a built-in display, writes that key (`lid-set on|off`). Discovery reports
+a built-in display, writes that key (`lid-set on|off`). Turned on while a
+display preview is running, the rules apply when the preview ends (`lid-set`
+reports `lid<TAB>true<TAB>deferred`). Settings refreshes the Displays page
+after the switch only when it has no unapplied edits. Discovery reports
 `lid<TAB>true|false<TAB>1|0`: whether the rules are on and whether a built-in
 display is connected.
 
