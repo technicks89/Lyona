@@ -10,7 +10,7 @@ BASH_BIN="${BASH:-/usr/bin/bash}"
 make_workspace
 mkdir -p "$work/home/.config"
 
-for cmd in cc make Xorg startx xrandr xset xsetroot xclip xdotool alacritty; do
+for cmd in cc make Xorg startx xrandr xset xsetroot xclip xdotool ghostty; do
 	cat >"$work/bin/$cmd" <<'SCRIPT'
 #!/bin/sh
 exit 0
@@ -91,7 +91,7 @@ fi
 grep -Fqx "  missing picom" "$work/desktop-no-picom" || fail "a missing Picom is not a required failure with the desktop"
 rm -f "$work/bin/quickshell"
 
-rm -f "$work/bin/alacritty" "$work/bin/Xorg"
+rm -f "$work/bin/ghostty" "$work/bin/Xorg"
 
 if env HOME="$work/home" PATH="$work/bin" "$BASH_BIN" "$HELPER" >"$work/fail" 2>"$work/err"; then
 	echo "diagnostics passed despite missing required commands" >&2

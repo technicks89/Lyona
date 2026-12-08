@@ -197,7 +197,7 @@ done
 [[ $(stat -c %a "$rules") == 640 ]] || fail "the file's mode changed to $(stat -c %a "$rules")"
 set -- "$rules".bak.*
 [[ -f $1 && $(cat "$1") == "$before" ]] || fail 'the previous window-rules.toml was not backed up as it was'
-grep -Fq 'Added 1 rule(s)' "$work/out" || fail "the addition was not reported: $(cat "$work/out")"
+grep -Fq 'Added 3 rule(s)' "$work/out" || fail "the addition was not reported: $(cat "$work/out")"
 after=$(cat "$rules")
 run --profile core >"$work/out" 2>&1
 [[ $(cat "$rules") == "$after" ]] || fail 'a second run changed window-rules.toml'
@@ -210,6 +210,39 @@ run --profile core >/dev/null 2>&1
 grep -Fq 'title="dwm clipboard"' "$rules" && fail "a rule was added for a title the user names with spaces: $(cat "$rules")"
 grep -Fxq -- "$spaced_rule" "$rules" || fail "the user's spaced rule was not kept"
 grep -Fq 'title="dwm hidden network"' "$rules" || fail 'the other missing rule was not added'
+# The terminals' rules have no title: they are keyed by class (#552). A rule the
+# user has for that class is kept and not doubled.
+rm -f "$rules" "$rules".bak.*
+own_terminal='  { class="com.mitchellh.ghostty", isterminal=0 },'
+printf '%s\n' 'rules = [' "$own_terminal" ']' >"$rules"
+run --profile core >/dev/null 2>&1
+grep -Fxq -- "$own_terminal" "$rules" || fail "the user's own Ghostty rule was not kept"
+[[ $(grep -c 'class="com.mitchellh.ghostty"' "$rules") == 1 ]] || fail "a Ghostty rule was added beside the user's: $(cat "$rules")"
+grep -Fq 'class="Xfce4-terminal", isterminal=1' "$rules" || fail "the xfce4-terminal rule was not added: $(cat "$rules")"
+# A rule for that class with a title counts too: a class rule added after it
+# would override its fields for those windows.
+rm -f "$rules" "$rules".bak.*
+titled_terminal='  { class="com.mitchellh.ghostty", title="work", isterminal=0 },'
+printf '%s\n' 'rules = [' "$titled_terminal" ']' >"$rules"
+run --profile core >/dev/null 2>&1
+grep -Fxq -- "$titled_terminal" "$rules" || fail "the user's titled Ghostty rule was not kept"
+[[ $(grep -c 'class="com.mitchellh.ghostty"' "$rules") == 1 ]] || fail "a Ghostty rule was added beside the user's titled one: $(cat "$rules")"
+grep -Fq 'title="dwm hidden network"' "$rules" || fail "the shell window rules were not added beside it: $(cat "$rules")"
+# dwm matches a class as a substring: class="ghostty" already covers Ghostty.
+rm -f "$rules" "$rules".bak.*
+short_terminal='  { class="ghostty", isterminal=0 },'
+printf '%s\n' 'rules = [' "$short_terminal" ']' >"$rules"
+run --profile core >/dev/null 2>&1
+grep -Fq 'com.mitchellh.ghostty' "$rules" && fail "a Ghostty rule was added though class=\"ghostty\" covers it: $(cat "$rules")"
+grep -Fq 'class="Xfce4-terminal", isterminal=1' "$rules" || fail "the xfce4-terminal rule was not added beside it: $(cat "$rules")"
+# A symlinked file is left alone, with a warning.
+rm -f "$rules" "$rules".bak.*
+printf '%s\n' 'rules = [' ']' >"$work/rules-target"
+ln -s "$work/rules-target" "$rules"
+run --profile core >"$work/out" 2>&1
+[[ -L $rules && $(cat "$work/rules-target") == $'rules = [\n]' ]] || fail 'a symlinked window-rules.toml was changed'
+grep -Fq 'is a symlink, so new rules were not added' "$work/out" || fail "no warning for a symlinked window-rules.toml: $(cat "$work/out")"
+rm -f "$rules" "$work/rules-target"
 # A file without a one-rule-per-line list is left as it is, with a warning.
 rm -f "$rules" "$rules".bak.*
 printf '%s\n' 'rules = [ { class="Gimp", isfloating=1 } ]' >"$rules"
@@ -224,6 +257,79 @@ while IFS= read -r title; do
 	grep -Fq "title=\"$title\"" "$repo/config/window-rules.toml" ||
 		fail "the shell window \"$title\" has no rule in config/window-rules.toml"
 done < <(grep -rhoE '^[[:space:]]*title: "dwm [^"]+"' "$repo/config/quickshell" | sed 's/.*title: "\(.*\)"/\1/' | sort -u)
+
+# ── the terminal (#552) ─────────────────────────────────────────────────
+# The old default terminal moves to dwm-terminal; a terminal the user named
+# stays.
+rm -f "$hotkeys" "$hotkeys".bak.*
+printf '%s\n' '[vars]' 'terminal = "alacritty"' >"$hotkeys"
+run --profile core >/dev/null 2>&1
+grep -Fxq 'terminal = "dwm-terminal"' "$hotkeys" || fail "the old terminal default was not moved: $(cat "$hotkeys")"
+[[ $(grep -Fxc 'terminal = "dwm-terminal"' "$repo/config/hotkeys.toml") == 1 ]] ||
+	fail 'the shipped hotkeys.toml does not name dwm-terminal as the migration does'
+printf '%s\n' '[vars]' 'terminal = "kitty"' >"$hotkeys"
+run --profile core >/dev/null 2>&1
+grep -Fxq 'terminal = "kitty"' "$hotkeys" || fail "a terminal the user chose was changed: $(cat "$hotkeys")"
+rm -f "$hotkeys" "$hotkeys".bak.*
+
+# Thunar's seeded Open Terminal Here moves from Alacritty to dwm-terminal, as
+# the shipped action is now; an action the user changed is left alone.
+uca=$home/.config/Thunar/uca.xml
+mkdir -p "${uca%/*}"
+# The action as install-user seeded it before 2026.12.
+cat >"$uca" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<actions>
+  <action>
+    <icon>utilities-terminal</icon>
+    <name>Open Terminal Here</name>
+    <unique-id>lyona-open-terminal-here</unique-id>
+    <command>alacritty --working-directory %f</command>
+    <description>Open Alacritty in this directory</description>
+    <patterns>*</patterns>
+    <startup-notify/>
+    <directories/>
+  </action>
+</actions>
+XML
+chmod 640 "$uca"
+seeded=$(cat "$uca")
+out=$(run --profile core 2>&1)
+cmp -s "$uca" "$repo/config/Thunar/uca.xml" || fail "the seeded Thunar action was not moved: $(cat "$uca")"
+[[ $(stat -c %a "$uca") == 640 ]] || fail "uca.xml's mode changed to $(stat -c %a "$uca")"
+set -- "$uca".bak.*
+[[ -f $1 && $(cat "$1") == "$seeded" ]] || fail 'the previous uca.xml was not backed up as it was'
+grep -Fq 'Open Terminal Here now opens dwm-terminal' <<<"$out" || fail "the Thunar move was not said: $out"
+after=$(cat "$uca")
+run --profile core >/dev/null 2>&1
+[[ $(cat "$uca") == "$after" ]] || fail 'a second run changed uca.xml'
+rm -f "$uca".bak.*
+printf '%s\n' "${seeded//--working-directory %f/--working-directory %f -o font.size=14}" >"$uca"
+edited=$(cat "$uca")
+run --profile core >/dev/null 2>&1
+[[ $(cat "$uca") == "$edited" ]] || fail 'a Thunar action the user changed was moved'
+# A copy of the action with its own unique-id is the user's: left as it is,
+# while the seeded one beside it moves.
+rm -f "$uca".bak.*
+copy=$(sed -n '/<action>/,/<\/action>/p' <<<"$seeded" | sed 's/lyona-open-terminal-here/my-copy/')
+printf '%s\n' "${seeded%</actions>}$copy" '</actions>' >"$uca"
+run --profile core >/dev/null 2>&1
+grep -Fq '<unique-id>my-copy</unique-id>' "$uca" || fail 'the user copy was dropped'
+[[ $(grep -c 'alacritty --working-directory %f' "$uca") == 1 ]] || fail "the user's copy of the action was moved: $(cat "$uca")"
+[[ $(grep -c 'Open Alacritty in this directory' "$uca") == 1 ]] || fail "the user's copy lost its description: $(cat "$uca")"
+grep -Fq 'exec dwm-terminal' "$uca" || fail "the seeded action beside the copy was not moved: $(cat "$uca")"
+rm -f "$uca" "$uca".bak.*
+# Only the copy has the old command (the seeded action was edited): nothing
+# changes, and nothing is backed up or reported.
+printf '%s\n' "${seeded%</actions>}$copy" '</actions>' |
+	sed '0,/alacritty --working-directory %f/s//alacritty -o font.size=14 --working-directory %f/' >"$uca"
+edited=$(cat "$uca")
+out=$(run --profile core 2>&1)
+[[ $(cat "$uca") == "$edited" ]] || fail "an edited seeded action was changed: $(cat "$uca")"
+set -- "$uca".bak.*
+[[ ! -e $1 ]] || fail 'uca.xml was backed up with nothing changed'
+grep -Fq 'Open Terminal Here now opens' <<<"$out" && fail "a Thunar move was reported with nothing changed: $out"
+rm -f "$uca" "$uca".bak.*
 
 # ── wiring ───────────────────────────────────────────────────────────────
 grep -Fq 'scripts/lyona-reconcile-user' "$repo/Makefile" || fail 'make install-user does not run lyona-reconcile-user'

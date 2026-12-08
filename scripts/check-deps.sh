@@ -162,22 +162,20 @@ echo "Terminal Emulators (at least one required):"
 TERM_FOUND=0
 # Detect every terminal dwm-terminal can launch (st and warp-terminal are not in
 # the official repositories, so they are recognised but never recommended).
-for term in alacritty kitty st warp-terminal xterm; do
+for term in ghostty kitty xfce4-terminal st warp-terminal xterm alacritty; do
 	if command -v "$term" &>/dev/null; then
 		printf "  ${GREEN}✓${NC} %s\n" "$term"
 		TERM_FOUND=1
 	fi
 done
 if [ $TERM_FOUND -eq 0 ]; then
-	printf "  ${RED}✗${NC} No supported terminal found ${YELLOW}(install alacritty, kitty, or xterm)${NC}\n"
+	printf "  ${RED}✗${NC} No supported terminal found ${YELLOW}(install ghostty, kitty, or xfce4-terminal)${NC}\n"
 	MISSING=$((MISSING + 1))
 fi
-if command -v herdr &>/dev/null; then
-	printf "  ${GREEN}✓${NC} Herdr workspace\n"
-elif [ -x "$HOME/.local/bin/herdr" ]; then
-	printf "  ${GREEN}✓${NC} Herdr workspace ($HOME/.local/bin/herdr)\n"
+if command -v tmux &>/dev/null; then
+	printf "  ${GREEN}✓${NC} tmux workspace (DWM_TMUX=1)\n"
 else
-	printf "  ${YELLOW}○${NC} Herdr workspace ${YELLOW}(optional; plain terminals remain available)${NC}\n"
+	printf "  ${YELLOW}○${NC} tmux workspace ${YELLOW}(optional; plain terminals remain available)${NC}\n"
 fi
 echo ""
 

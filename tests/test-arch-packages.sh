@@ -196,9 +196,9 @@ batch_fail() {
 	cat "$batch_work/pacman.log" "$batch_work/err" >&2 2>/dev/null
 	exit 1
 }
-out=$(batch --noconfirm 'make xorg-server' 'alacritty make maim')
+out=$(batch --noconfirm 'make xorg-server' 'ghostty make maim')
 [[ $out == $'SKIPPED \nSTATUS 0' ]] || batch_fail "a full batch: $out"
-[[ $(cat "$batch_work/pacman.log") == 'LC_ALL=C pacman -Syu --needed --noconfirm -- make xorg-server alacritty maim' ]] ||
+[[ $(cat "$batch_work/pacman.log") == 'LC_ALL=C pacman -Syu --needed --noconfirm -- make xorg-server ghostty maim' ]] ||
 	batch_fail 'the batch is not one pacman -Syu --needed transaction, required first, each package once'
 batch '' 'make' 'maim' >/dev/null
 [[ $(cat "$batch_work/pacman.log") == 'LC_ALL=C pacman -Syu --needed -- make maim' ]] ||
@@ -318,7 +318,18 @@ fi
 	printf 'Qt theming is not the one fixed package qt6ct.\n' >&2
 	exit 1
 }
-[[ $(dwm_packages arch terminal-primary) == alacritty ]]
+# The three terminals dwm-terminal chooses between at launch, glxinfo for the
+# choice and tmux (#552); Ghostty is not packaged for Arch Linux ARM.
+[[ $(ARCH=x86_64 dwm_packages arch terminal-primary | tr '\n' ' ') == 'ghostty kitty xfce4-terminal mesa-utils tmux ' ]]
+[[ $(ARCH=aarch64 dwm_packages arch terminal-primary | tr '\n' ' ') == 'kitty xfce4-terminal mesa-utils tmux ' ]]
+# No Rust program in any profile (#552), apart from topgrade-bin until #551.
+rust_packages=$(for profile in full iso terminal terminal-primary shell mybash-bootstrap system-management-optional; do
+	ARCH=x86_64 dwm_packages arch "$profile"
+done | grep -Fx -e alacritty -e bat -e starship -e zoxide -e arch-audit -e herdr || :)
+[[ -z $rust_packages ]] || {
+	printf 'A profile still installs a Rust tool: %s\n' "$rust_packages" >&2
+	exit 1
+}
 # install.sh: one transaction for the profiles, and the version check after it.
 # shellcheck disable=SC2016 # the literal text in install.sh
 [[ $(grep -c 'dwm_install_batch "${batch_flags\[@\]}" batch_required batch_optional' "$repo/install.sh") == 1 ]] || {
@@ -403,6 +414,7 @@ aarch64_gated=(
 	nvidia-open nvidia-open-dkms nvidia-utils
 	nvidia-580xx-dkms nvidia-580xx-utils nvidia-470xx-dkms nvidia-470xx-utils
 	steam gamescope gamemode lib32-gamemode mangohud lib32-mangohud goverlay
+	ghostty
 )
 mapfile -t all_profiles < <(
 	sed -n '/^dwm_packages() {$/,/^}$/s/^\t\(arch:[a-z0-9-]*\))$/\1/p' \

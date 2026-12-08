@@ -20,9 +20,8 @@ pragma ComponentBehavior: Bound
  * (delegated_command() in scripts/dwm-system-management) -- their launch
  * buttons stay disabled and show that detail rather than a fixed target.
  * printers-open keeps its real target (system-config-printer, confirmed in
- * Arch extra). password-open never named a fixed terminal upstream either
- * (it resolves dynamically via dwm-terminal --print-command), so its copy
- * here is unchanged.
+ * Arch extra). password-open names no fixed terminal: it runs passwd in the
+ * terminal Super+X opens (dwm-terminal -e passwd, #552).
  */
 ColumnLayout {
     id: root
@@ -33,7 +32,7 @@ ColumnLayout {
     readonly property var tools: [
         {id: "accounts-open", owner: "accounts", label: "Manage accounts", target: "an account-management tool",
             detail: "No account-management tool is packaged for Arch. See docs/src/settings.md."},
-        {id: "password-open", owner: "accounts", label: "Change my password", target: "passwd in your configured supported terminal",
+        {id: "password-open", owner: "accounts", label: "Change my password", target: "passwd in your terminal (the one Super+X opens)",
             detail: "Enter passwords only in the terminal prompt. Settings never reads your password."},
         {id: "printers-open", owner: "printers", label: "Manage printers", target: "Print Settings (system-config-printer)",
             detail: "Configure printers and queues in the trusted Arch tool."},

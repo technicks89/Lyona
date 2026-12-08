@@ -568,10 +568,12 @@ whenever one of them can do the job. Each AUR use is listed in
 Runtime dependencies are classified as:
 
 - Core: an X11 server/session, D-Bus session support, one usable terminal
-  emulator, and the tools required by configured core keybindings. Alacritty
-  is the preferred emulator, with the existing supported-terminal fallback
-  chain retained when Alacritty is unavailable.
-- Recommended desktop: Alacritty, Quickshell, Picom, Feh, Dex, a polkit agent,
+  emulator, and the tools required by configured core keybindings. Every
+  profile installs Ghostty (x86_64 only: Arch Linux ARM does not package it),
+  kitty and xfce4-terminal, with `mesa-utils` for `glxinfo`, and
+  `dwm-terminal` opens the best of them the GPU can run (#552); the
+  supported-terminal fallback chain is kept for when none installed.
+- Recommended desktop: Quickshell, Picom, Feh, Dex, a polkit agent,
   notification tools, audio controls, screenshot tooling, Nerd/emoji fonts,
   Flatpak with its GTK portal, `lyona-appimage` with `fuse2` and
   `squashfs-tools` for AppImages (Gear Lever from a user-scoped Flathub remote
@@ -591,7 +593,8 @@ Runtime dependencies are classified as:
   `2026.10.0-beta.2` on, `lyona-update` refuses a release whose signature is
   missing or does not verify, and refuses to update without `cosign`
   (decision D-31).
-- Optional: the Herdr terminal workspace, theme
+- Optional: the tmux terminal workspace (installed with the terminals, opened
+  only with `DWM_TMUX=1`), theme
   utilities, display-manager greeter customization, wallpapers, and
   hardware-specific helpers.
 
@@ -962,13 +965,20 @@ configuration and unrelated application configuration by default.
   guidance rather than relying on silent background commands.
 - Error messages must identify the missing command, library, package
   capability, or file and provide the next action.
-- The default terminal binding must launch Alacritty directly.
-- A plain `dwm-terminal` launch must open the selected emulator directly unless
-  the user explicitly enables the optional Herdr layer with `DWM_HERDR=1`.
-  Explicit terminal arguments such as `dwm-terminal -e command` must bypass
-  Herdr so delegated commands retain their existing execution contract.
-- The `dwm-terminal` helper must prefer Alacritty, select another installed
-  supported emulator when needed, and provide a clear configuration path.
+- The default terminal binding must launch `dwm-terminal`, which opens the
+  terminal the user chose (`DWM_TERMINAL`, or the hotkeys.toml `terminal`
+  variable when it names one) or else the best one the GPU can run: Ghostty
+  with OpenGL 4.3, kitty with OpenGL 3.3, xfce4-terminal otherwise (#552).
+  The OpenGL version comes from `glxinfo -B`, with a software renderer counted
+  as none, and is cached per GPU, driver, kernel and GL library, so a GPU or
+  driver change clears it; `DWM_TERMINAL_GL=MAJOR.MINOR` overrides it.
+- `dwm-terminal -e command` must run the command with each terminal's own
+  option (kitty takes it directly, xfce4-terminal with `-x`), so delegated
+  commands keep their execution contract.
+- A plain `dwm-terminal` launch must open the terminal directly unless the user
+  enables tmux with `DWM_TMUX=1`; explicit commands never open in tmux.
+  `DWM_HERDR=1`, from the Herdr layer tmux replaced, works with a warning for
+  the 2026.12 releases only.
 - Font aliases must accommodate common Meslo Nerd Font naming differences.
 - Multi-monitor setup must expose EWMH tags correctly to Quickshell and EWMH
   inspection tools.
@@ -1040,9 +1050,10 @@ On the supported Arch release:
 In a real or nested X11 session:
 
 - dwm starts and can launch a terminal.
-- The default terminal binding opens Alacritty directly even when Herdr is
-  installed. With `DWM_HERDR=1`, a plain `dwm-terminal` command opens Herdr
-  inside Alacritty; explicit `dwm-terminal -e` commands still bypass Herdr.
+- The default terminal binding opens the terminal `dwm-terminal` chooses for
+  the GPU (Ghostty, kitty or xfce4-terminal). With `DWM_TMUX=1`, a plain
+  `dwm-terminal` command opens tmux inside it; explicit `dwm-terminal -e`
+  commands still bypass tmux.
 - Tiling, floating, tags, focus, and close-window actions work.
 - Runtime TOML configuration loads and reloads.
 - A display-manager session and `startx` path both launch.

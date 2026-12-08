@@ -736,6 +736,15 @@ check_release_packages() {
 		warn "desktop packages not installed (features that use them stay unavailable): $missing"
 		warn "install them with: sudo pacman -S --needed $missing"
 	fi
+	# The terminals dwm-terminal chooses between (#552): Super+X opens
+	# dwm-terminal, which falls back to another installed terminal without them.
+	missing=$(missing_packages "$map" terminal-primary) ||
+		die "could not check which packages are installed (pacman -T failed)"
+	if [[ -n $missing ]]; then
+		desktop_packages_note+="${desktop_packages_note:+ }The terminals are not all installed, so Super+X opens another terminal: $missing. Install them with: sudo pacman -S --needed $missing"
+		warn "terminal packages not installed (Super+X opens another terminal): $missing"
+		warn "install them with: sudo pacman -S --needed $missing"
+	fi
 }
 
 # Arguments: MAP GROUP.... Prints the named groups' packages that are not

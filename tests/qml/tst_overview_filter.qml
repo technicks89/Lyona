@@ -21,7 +21,7 @@ TestCase {
 
     function windows() {
         return [
-            { "windowId": "0xaa", "desktop": 3, "appClass": "alacritty", "title": "Term one" },
+            { "windowId": "0xaa", "desktop": 3, "appClass": "kitty", "title": "Term one" },
             { "windowId": "0xbb", "desktop": 1, "appClass": "firefox", "title": "GitHub - Lyona" },
             { "windowId": "0xcc", "desktop": 0, "appClass": "code", "title": "main.c - VS Code" }
         ];
@@ -39,7 +39,7 @@ TestCase {
     }
 
     function test_matches_appClass_case_insensitively() {
-        const matched = Filter.filterWindows(windows(), "Alacritty");
+        const matched = Filter.filterWindows(windows(), "Kitty");
         compare(matched.length, 1);
         compare(matched[0].windowId, "0xaa");
     }

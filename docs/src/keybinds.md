@@ -16,7 +16,7 @@ Bindings are defined in `~/.config/lyona/hotkeys.toml` and reload instantly on s
 | `Super` + `R` | App launcher (Quickshell) |
 | `Super` + `V` | Clipboard history: off until you turn capture on in it ([privacy](https://github.com/technicks89/Lyona/blob/main/docs/CLIPBOARD-PRIVACY.md)) |
 | `Super` + `O` | Window overview: every window on every tag ([Getting Started](./getting-started.md#the-window-overview)) |
-| `Super` + `X` | Alacritty terminal |
+| `Super` + `X` | Terminal (Ghostty, kitty or xfce4-terminal, by the GPU) |
 | `Super` + `E` | File manager |
 | `Super` + `B` | Browser |
 | `Super` + `/` | Keybind viewer |
@@ -175,7 +175,7 @@ Edit `~/.config/lyona/hotkeys.toml` — changes take effect on save, no recompil
 
 ```toml
 [vars]
-terminal = "alacritty"
+terminal = "dwm-terminal"
 
 keys = [
   { mod="SUPER SHIFT", key="f", desc="Firefox", func="spawn", exec=["firefox"] },
@@ -188,10 +188,11 @@ The browser binding uses `dwm-default-apps open`. Configure it with
 Settings -> Defaults or with `dwm-default-apps browsers` and
 `dwm-default-apps set-browser <desktop-id>`.
 
-The terminal variable defaults to Alacritty. Settings -> Defaults can select a
+The terminal variable defaults to `dwm-terminal`, which opens Ghostty, kitty or
+xfce4-terminal, whichever the GPU can run best. Settings -> Defaults can select a
 validated installed terminal without changing the `Super`+`X` key record. To
-use the optional Herdr workspace, install it explicitly, change the binding to
-`dwm-terminal`, and set `DWM_HERDR=1` in the session environment.
+open the optional tmux workspace in every terminal, set `DWM_TMUX=1` in the
+session environment.
 
 An update adds the `Super`+`V` clipboard history binding only when `Super`+`V`
 is free and your `Super`+`R` launcher line is still one of the shipped

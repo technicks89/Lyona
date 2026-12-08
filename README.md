@@ -131,7 +131,7 @@ experimental: it has been validated in a virtual machine, not on a board.
 | Profile | Includes |
 | --- | --- |
 | `core` | The X11 session, required dependencies, and one terminal emulator. |
-| `recommended` | The complete everyday desktop, including Alacritty, Quickshell, Firefox, the Thunar file manager, NetworkManager (enabled only when no other network manager is in use; on Arch Linux ARM it offers to replace the stock systemd-networkd), BlueZ (`bluetooth.service` enabled), GNOME Keyring, AppImages in the launcher (Gear Lever with `--with-gearlever`), Topgrade (from the AUR's pinned `topgrade-bin`), theming, screenshots, audio, and brightness tools. |
+| `recommended` | The complete everyday desktop, including Quickshell, Firefox, the Thunar file manager, NetworkManager (enabled only when no other network manager is in use; on Arch Linux ARM it offers to replace the stock systemd-networkd), BlueZ (`bluetooth.service` enabled), GNOME Keyring, AppImages in the launcher (Gear Lever with `--with-gearlever`), Topgrade (from the AUR's pinned `topgrade-bin`), theming, screenshots, audio, and brightness tools. |
 | `full` | The recommended desktop plus wallpaper, display-manager, and supported Arch gaming integrations (Steam, Gamescope, GameMode, MangoHud and GOverlay via `multilib`). |
 
 On x86_64, `--enable-cachyos-repos` adds the [CachyOS](https://cachyos.org)
@@ -154,7 +154,7 @@ runtime dependencies for the X11 desktop and its other managed helpers.
 | Action | Keybind |
 | --- | --- |
 | Open the application launcher | <kbd>Super</kbd> + <kbd>R</kbd> |
-| Open Alacritty terminal | <kbd>Super</kbd> + <kbd>X</kbd> |
+| Open a terminal | <kbd>Super</kbd> + <kbd>X</kbd> |
 | Open Control Center | <kbd>Super</kbd> + <kbd>F1</kbd> |
 | Show the interactive keybind viewer | <kbd>Super</kbd> + <kbd>/</kbd> |
 | Close the focused window | <kbd>Super</kbd> + <kbd>Q</kbd> |

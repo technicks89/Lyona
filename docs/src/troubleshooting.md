@@ -100,17 +100,25 @@ it again; `dwm-flatpak-setup --user` checks the remote on its own.
 
 ## Terminal Won't Open (`Super`+`X`)
 
-- Run `alacritty` from an existing shell to inspect its error directly
-- Install Alacritty with `sudo pacman -S alacritty`
-- Confirm the fixed terminal in `~/.config/lyona/hotkeys.toml`:
+- Run `dwm-terminal` from an existing shell to see its error, and
+  `dwm-terminal --print-command` to see which terminal it picks
+- Check the terminal in `~/.config/lyona/hotkeys.toml`; `dwm-terminal` chooses
+  by the GPU:
   ```toml
   [vars]
-  terminal = "alacritty"
+  terminal = "dwm-terminal"
   ```
+- A terminal that opens and closes at once, or draws garbage, may need more
+  OpenGL than the driver gives: `DWM_TERMINAL=xfce4-terminal dwm-terminal`
+  opens xfce4-terminal, which draws on the CPU, whatever else is set. Name it in
+  `[vars]` to keep it. After a driver fix, `rm ~/.cache/lyona/terminal-gl` makes
+  `dwm-terminal` read the OpenGL version again (it also does after a GPU,
+  driver, kernel or Mesa change).
+- Install the terminals with `sudo pacman -S ghostty kitty xfce4-terminal mesa-utils`
+  (no `ghostty` on Arch Linux ARM)
 
-Herdr is an optional terminal workspace, not a graphical terminal emulator.
-Install it explicitly and use `DWM_HERDR=1 dwm-terminal` to run it inside
-Alacritty. The default `Super`+`X` binding remains plain Alacritty.
+tmux is an optional terminal workspace, not a graphical terminal emulator. Set
+`DWM_TMUX=1` to open it in every plain terminal.
 
 ## Browser Won't Open (`Super`+`B`)
 

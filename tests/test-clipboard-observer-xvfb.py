@@ -143,7 +143,7 @@ class Observer(unittest.TestCase):
                           'for (unsigned int i = 0; i < sizeof denied / sizeof denied[0]; i++) '
                           'if (eligible_path(denied[i])) return 1;\n'
                           'const char *allowed[] = {"/usr/bin/firefox", "/usr/bin/chromium", '
-                          '"/usr/bin/alacritty", "/usr/bin/xclip", "/usr/bin/mono", "/usr/bin/python3"};\n'
+                          '"/usr/bin/kitty", "/usr/bin/xclip", "/usr/bin/mono", "/usr/bin/python3"};\n'
                           'for (unsigned int i = 0; i < sizeof allowed / sizeof allowed[0]; i++) '
                           'if (!eligible_path(allowed[i])) return 2;\nif (!eligible_command(getpid(), "/usr/bin/bash")) return 3;\nreturn 0;\n}\n')
         binary = self.base / "policy-test"
@@ -200,7 +200,7 @@ class Observer(unittest.TestCase):
 
     @needs_owner_ancestry
     def test_browser_and_terminal_copies_remain_available(self):
-        for name in ("firefox", "alacritty"):
+        for name in ("firefox", "kitty"):
             with self.subTest(application=name):
                 executable = self.base / name
                 shutil.copy2(self.owner, executable)

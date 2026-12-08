@@ -27,7 +27,7 @@ sh -n "$installer" || fail 'install-mybash is not valid shell'
 
 sed -n 's/^\([a-zA-Z_][a-zA-Z_0-9]*\)() {$/\1/p' "$installer" | sort -u >"$work/defined"
 for helper in command_exists _install_pkg installDepend cloneMyBash installFont \
-	installStarshipAndFzf installZoxide linkConfig; do
+	installFzf installZ removeStarshipLinks linkConfig; do
 	grep -Fxq "$helper" "$work/defined" ||
 		fail "install-mybash calls $helper but never defines it"
 done
@@ -45,10 +45,20 @@ grep -Fq 'for command_name in "$@"' "$work/command_exists" ||
 # first, so pacman has nothing left to do by the time the script runs.
 
 shell_profile=$(. "$repo/scripts/dwm-packages.sh" && dwm_packages arch shell)
-for fallback in starship fzf zoxide; do
+for fallback in fzf z; do
 	printf '%s\n' "$shell_profile" | grep -Fxq "$fallback" ||
 		fail "the shell profile omits $fallback, so install-mybash may fetch it from the network"
 done
+# No Rust tools (#552): z, highlight and git-prompt.sh replaced zoxide, bat and
+# starship, and the Starship installer fallback is gone.
+for rust_tool in starship zoxide bat; do
+	if printf '%s\n' "$shell_profile" | grep -Fxq "$rust_tool"; then
+		fail "the shell profile still installs $rust_tool"
+	fi
+done
+if grep -Fq 'starship.rs' "$installer"; then
+	fail 'install-mybash still downloads the Starship installer'
+fi
 
 # fastfetch is not installed by install-mybash at all, so only the profile can
 # supply it. The .bashrc guards it behind command -v, so its absence is silent
@@ -67,19 +77,58 @@ script_line=$(grep -n 'scripts/install-mybash' "$repo/install.sh" | cut -d: -f1)
 [ "$profile_line" -lt "$script_line" ] ||
 	fail 'install.sh runs install-mybash before installing the shell packages'
 
-# ── All four configuration files are linked ─────────────────────────────
+# ── Both configuration files are linked ─────────────────────────────────
 #
-# .bashrc and starship.toml alone leave fastfetch and the palette switcher on
-# stock defaults, which looks like the configuration half-applied.
+# .bashrc alone leaves fastfetch on stock defaults, which looks like the
+# configuration half-applied.
 
 awk '/^linkConfig\(\) \{/, /^\}/' "$installer" >"$work/link_config"
 # shellcheck disable=SC2016 # the literal shell source text is what we look for
-for target in '"$HOME/.bashrc"' '"$HOME/.config/starship.toml"' \
-	'"$HOME/.config/fastfetch/config.jsonc"' '"$HOME/.local/bin/starship-theme"'; do
+for target in '"$HOME/.bashrc"' '"$HOME/.config/fastfetch/config.jsonc"'; do
 	grep -Fq "link_with_backup " "$work/link_config" || fail 'linkConfig no longer links anything'
 	grep -Fq "$target" "$work/link_config" ||
 		fail "linkConfig does not link $target"
 done
+grep -Fq 'removeStarshipLinks' "$work/link_config" ||
+	fail 'linkConfig no longer removes the old Starship links'
+
+# ── The old Starship links go, a file of the user's own stays (#552) ─────
+
+awk '/^removeStarshipLinks\(\) \{/, /^\}/' "$installer" >"$work/remove_starship"
+shome=$work/starship-home
+mkdir -p "$shome/.config" "$shome/.local/bin" "$shome/.local/share/mybash"
+ln -s "$shome/.local/share/mybash/starship.toml" "$shome/.config/starship.toml"
+printf 'my own theme script\n' >"$shome/.local/bin/starship-theme"
+# shellcheck disable=SC1091,SC2034 # extracted above; gitpath is read by it
+(
+	HOME=$shome
+	gitpath=$shome/.local/share/mybash
+	. "$work/remove_starship"
+	removeStarshipLinks
+) >/dev/null
+[ ! -L "$shome/.config/starship.toml" ] || fail 'the link to the old starship.toml was left'
+[ -f "$shome/.local/bin/starship-theme" ] || fail 'a starship-theme of the user'"'"'s own was removed'
+ln -s "$work/elsewhere.toml" "$shome/.config/starship.toml"
+# shellcheck disable=SC1091,SC2034 # as above
+(
+	HOME=$shome
+	gitpath=$shome/.local/share/mybash
+	. "$work/remove_starship"
+	removeStarshipLinks
+) >/dev/null
+[ -L "$shome/.config/starship.toml" ] || fail 'a starship.toml link of the user'"'"'s own was removed'
+# A checkout kept at the old version still has its starship.toml: its link stays.
+rm "$shome/.config/starship.toml"
+printf 'add_newline = false\n' >"$shome/.local/share/mybash/starship.toml"
+ln -s "$shome/.local/share/mybash/starship.toml" "$shome/.config/starship.toml"
+# shellcheck disable=SC1091,SC2034 # as above
+(
+	HOME=$shome
+	gitpath=$shome/.local/share/mybash
+	. "$work/remove_starship"
+	removeStarshipLinks
+) >/dev/null
+[ -L "$shome/.config/starship.toml" ] || fail 'the starship.toml link of a checkout that still has it was removed'
 
 # ── The previous shell configuration is kept ─────────────────────────────
 #

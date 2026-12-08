@@ -157,12 +157,12 @@ terminal=$(bash -c '. "$1/scripts/dwm-utils.sh"; . "$1/scripts/dwm-packages.sh";
 : >"$work/absent"
 : >"$work/stub.log.T"
 deps "$work/with-term.out" '\n'
-if command -v alacritty >/dev/null || command -v kitty >/dev/null || command -v xterm >/dev/null; then
+if command -v ghostty >/dev/null || command -v kitty >/dev/null || command -v xfce4-terminal >/dev/null || command -v xterm >/dev/null; then
 	if grep -qw -- "$terminal" "$work/stub.log.T"; then fail "a terminal was asked for with one installed: $(cat "$work/stub.log.T")"; fi
 fi
 mkdir -p "$work/no-term"
 for tool in /usr/bin/*; do
-	case ${tool##*/} in alacritty | kitty | st | warp-terminal | xterm) continue ;; esac
+	case ${tool##*/} in ghostty | kitty | xfce4-terminal | st | warp-terminal | xterm | alacritty) continue ;; esac
 	ln -s "$tool" "$work/no-term/${tool##*/}" 2>/dev/null || :
 done
 : >"$work/stub.log.T"

@@ -72,8 +72,10 @@ Options:
                          Defaults to DWM_INSTALL_PROFILE or full.
   --non-interactive      Use unattended defaults and do not prompt.
   --yes                  Accept the interactive install summary.
-  --install-herdr        Install verified Herdr as an optional workspace.
-  --skip-herdr           Do not install Herdr.
+  --install-herdr, --skip-herdr
+                         Accepted and ignored until the next release: Herdr
+                         was replaced by tmux, which is always installed (set
+                         DWM_TMUX=1 to open it in every terminal).
   --skip-topgrade        Do not install Topgrade (recommended and full profiles).
   --skip-yay             Do not install yay. The image installer passes it,
                          having built yay itself (scripts/install-yay) before
@@ -128,7 +130,9 @@ ARCH="$DISTRO_MACHINE"
 WALLPAPERS_URL="https://github.com/technicks89/nord-background.git"
 WALLPAPERS_REF="8f3dc598c132eaabdba7e7af5dc0acb45fbaa2b3"
 INSTALL_PROFILE="${DWM_INSTALL_PROFILE:-full}"
-HERDR_INSTALL_MODE="${DWM_INSTALL_HERDR:-false}"
+# Herdr was replaced by tmux (#552); the options and DWM_INSTALL_HERDR are
+# accepted, and said to do nothing, until the next release.
+HERDR_OPTION_USED=${DWM_INSTALL_HERDR:+DWM_INSTALL_HERDR}
 TOPGRADE_INSTALL_MODE="${DWM_INSTALL_TOPGRADE:-true}"
 YAY_INSTALL_MODE=true
 GEARLEVER_INSTALL_MODE="${DWM_INSTALL_GEARLEVER:-false}"
@@ -172,12 +176,8 @@ while (($# > 0)); do
 		ASSUME_YES=true
 		shift
 		;;
-	--install-herdr)
-		HERDR_INSTALL_MODE=true
-		shift
-		;;
-	--skip-herdr)
-		HERDR_INSTALL_MODE=false
+	--install-herdr | --skip-herdr)
+		HERDR_OPTION_USED=$1
 		shift
 		;;
 	--skip-topgrade)
@@ -248,22 +248,9 @@ recommended | full) ;;
 	;;
 esac
 
-case "$HERDR_INSTALL_MODE" in
-auto)
-	HERDR_INSTALL_MODE=false
-	;;
-1 | true | yes)
-	HERDR_INSTALL_MODE=true
-	;;
-0 | false | no)
-	HERDR_INSTALL_MODE=false
-	;;
-*)
-	err "Unsupported DWM_INSTALL_HERDR: $HERDR_INSTALL_MODE"
-	err "Supported values: auto, true, false"
-	exit 1
-	;;
-esac
+if [[ -n $HERDR_OPTION_USED ]]; then
+	warn "$HERDR_OPTION_USED does nothing now: Herdr was replaced by tmux, which is always installed. Set DWM_TMUX=1 to open it in every terminal; the option goes in the next release."
+fi
 
 case $TOPGRADE_INSTALL_MODE in
 1 | true | yes) TOPGRADE_INSTALL_MODE=true ;;
@@ -355,17 +342,6 @@ install_optional_profile() {
 	[[ $INSTALL_PROFILE == "full" ]]
 }
 
-herdr_arch_supported() {
-	case $ARCH in
-	x86_64 | amd64 | aarch64 | arm64)
-		return 0
-		;;
-	*)
-		return 1
-		;;
-	esac
-}
-
 # Topgrade (Sync Sprint 15 S15-06, decision D-28): from the AUR (#245) for the
 # recommended and full profiles, unless --skip-topgrade.
 install_topgrade_profile() {
@@ -376,10 +352,6 @@ install_topgrade_profile() {
 # Flatpak runtimes; lyona-appimage opens AppImages without them.
 install_gearlever_profile() {
 	install_recommended_profile && [[ $GEARLEVER_INSTALL_MODE == true ]]
-}
-
-install_herdr_profile() {
-	[[ $HERDR_INSTALL_MODE == true ]] && herdr_arch_supported
 }
 
 # Time synchronization (#258): systemd-timesyncd, part of systemd, is enabled
@@ -998,7 +970,7 @@ print_install_summary() {
 	printf '  System upgrade: every installed package, in the same pacman -Syu --needed transaction as the packages below\n'
 	if install_recommended_profile; then
 		# Every change it makes is listed (Sync Sprint 16 R16-28).
-		printf '  Shell configuration: mybash replaces ~/.bashrc, ~/.config/starship.toml, the fastfetch config and ~/.local/bin/starship-theme with links (previous files kept as .bak.<time>)\n'
+		printf '  Shell configuration: mybash replaces ~/.bashrc and the fastfetch config with links (previous files kept as .bak.<time>)\n'
 	fi
 	if [[ $GRUB_THEME_MODE != true ]]; then
 		printf '  GRUB theme: files installed, bootloader left unchanged (--skip-grub-theme)\n'
@@ -1163,13 +1135,12 @@ print_install_summary() {
 			printf '  Wallpapers: downloaded into %s (pinned commit)\n' "$BG_DIR"
 		fi
 	fi
-	if install_herdr_profile; then
-		printf '  Herdr workspace: verified user install from https://herdr.dev/install.sh\n'
-	elif [[ $HERDR_INSTALL_MODE == true ]]; then
-		printf '  Herdr workspace: skipped (unsupported architecture: %s)\n' "$ARCH"
+	if [[ $ARCH == aarch64 ]]; then
+		printf '  Terminal: kitty or xfce4-terminal, chosen when one opens by what the GPU can run\n'
 	else
-		printf '  Herdr workspace: skipped (optional; use --install-herdr to enable)\n'
+		printf '  Terminal: Ghostty, kitty or xfce4-terminal, chosen when one opens by what the GPU can run\n'
 	fi
+	printf '  Terminal workspace: tmux (set DWM_TMUX=1 to open it in every terminal)\n'
 	echo ""
 }
 
@@ -1266,11 +1237,10 @@ wifi_country_tip() {
 }
 
 # The fallback terminals, one pacman run each, until one installs: only when
-# Alacritty is missing after the package install.
+# none of the primary terminals is there after the package install.
 install_supported_terminal() {
 	local package
 	while IFS= read -r package; do
-		[[ $package != alacritty ]] || continue
 		install_packages "$package" && return 0
 	done < <(dwm_packages "$DISTRO_FAMILY" terminal)
 	err "No supported terminal is available in the enabled repositories."
@@ -1568,12 +1538,16 @@ fi
 
 step_timer "Terminal"
 terminal=""
-if command -v alacritty &>/dev/null; then
-	terminal="alacritty"
-	ok "Preferred terminal already installed: $terminal"
+# dwm-terminal chooses between these when one opens (#552); any one is enough.
+for t in ghostty kitty xfce4-terminal; do command -v "$t" &>/dev/null && {
+	terminal="$t"
+	break
+}; done
+if [[ -n $terminal ]]; then
+	ok "Terminals installed; dwm-terminal opens the best one this machine's GPU can run."
 else
-	warn "Alacritty was not installed; falling back to another supported terminal."
-	for t in kitty st warp-terminal xterm; do command -v "$t" &>/dev/null && {
+	warn "None of Ghostty, kitty or xfce4-terminal was installed; falling back to another supported terminal."
+	for t in st warp-terminal xterm; do command -v "$t" &>/dev/null && {
 		terminal="$t"
 		break
 	}; done
@@ -1583,21 +1557,10 @@ else
 	fi
 fi
 
-if install_herdr_profile; then
-	step_timer "Herdr"
-	info "Installing the verified Herdr workspace for interactive terminals..."
-	if "$REPO_DIR/scripts/install-herdr"; then
-		ok "Herdr is installed; set DWM_HERDR=1 and use dwm-terminal to open it in $terminal."
-	else
-		herdr_status=$?
-		if [[ $herdr_status -eq 2 ]]; then
-			warn "Herdr is ready, but one or more detected agent integrations could not be installed."
-		else
-			warn "Herdr installation failed; Alacritty remains the default terminal."
-		fi
-	fi
-elif [[ $HERDR_INSTALL_MODE == true ]]; then
-	warn "Skipping Herdr installation on unsupported architecture: $ARCH."
+# Herdr, which this installed on request before tmux replaced it (#552), is
+# left where it is: it is the user's to remove.
+if [[ -x $HOME/.local/bin/herdr ]]; then
+	info "Herdr is no longer used: dwm-terminal opens tmux with DWM_TMUX=1. Remove ~/.local/bin/herdr when you no longer want it."
 fi
 
 if install_optional_profile && command -v xdg-user-dirs-update &>/dev/null; then

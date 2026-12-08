@@ -125,7 +125,7 @@ network() {
 # A terminal and yay for "Update packages": the terminal runs the command it is
 # given, and yay logs its arguments.
 mkdir -p "$work/bin"
-cat >"$work/bin/alacritty" <<'STUB'
+cat >"$work/bin/ghostty" <<'STUB'
 #!/bin/bash
 while (($# > 0)) && [[ $1 != -e ]]; do shift; done
 shift
@@ -135,7 +135,7 @@ cat >"$work/bin/yay" <<STUB
 #!/bin/sh
 printf 'yay %s\n' "\$*" >>"$work/yay.log"
 STUB
-chmod +x "$work/bin/alacritty" "$work/bin/yay"
+chmod +x "$work/bin/ghostty" "$work/bin/yay"
 # The release check: current, so the count is the packages alone.
 cat >"$scripts/lyona-update" <<'STUB'
 #!/bin/sh
@@ -172,7 +172,7 @@ run_env() {
 	env DISPLAY="$display" HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
 		XDG_CACHE_HOME="$home/.cache" XDG_RUNTIME_DIR="$runtime" \
 		QSG_RHI_BACKEND=software QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
-		DWM_AUTOSTART_NO_INPUT_WATCH=1 LYONA_SHELL_TEST_IPC=1 DWM_TERMINAL=alacritty \
+		DWM_AUTOSTART_NO_INPUT_WATCH=1 LYONA_SHELL_TEST_IPC=1 DWM_TERMINAL=ghostty \
 		PATH="$work/bin:$repo/scripts:$PATH" "$@"
 }
 run_env "$repo/dwm" >"$work/dwm.log" 2>&1 &

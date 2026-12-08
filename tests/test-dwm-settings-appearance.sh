@@ -9,7 +9,7 @@ make_workspace
 config_home=$work/config
 data_root=$work/data
 bin_dir=$work/bin
-mkdir -p "$config_home/lyona" "$config_home/alacritty" "$config_home/kitty" \
+mkdir -p "$config_home/lyona" "$config_home/ghostty" "$config_home/kitty" \
 	"$config_home/gtk-3.0" "$config_home/gtk-4.0" \
 	"$data_root/themes/Lyona-nord/gtk-3.0" "$data_root/themes/Lyona-nord/gtk-4.0" \
 	"$data_root/icons/Capitaine-Cursors-White" "$bin_dir"
@@ -25,32 +25,16 @@ done < <(awk '
 	/^\[theme\./ && capture { exit }
 	capture && /^[[:space:]]*term_/ { print }
 ' "$themes_fixture")
-cat >"$config_home/alacritty/active-theme.toml" <<EOF
-[colors.primary]
-background = '${fixture_color[term_bg]}'
-foreground = '${fixture_color[term_fg]}'
-[colors.cursor]
-text = '${fixture_color[term_bg]}'
-cursor = '${fixture_color[term_cursor]}'
-[colors.normal]
-black = '${fixture_color[term_color0]}'
-red = '${fixture_color[term_color1]}'
-green = '${fixture_color[term_color2]}'
-yellow = '${fixture_color[term_color3]}'
-blue = '${fixture_color[term_color4]}'
-magenta = '${fixture_color[term_color5]}'
-cyan = '${fixture_color[term_color6]}'
-white = '${fixture_color[term_color7]}'
-[colors.bright]
-black = '${fixture_color[term_color8]}'
-red = '${fixture_color[term_color9]}'
-green = '${fixture_color[term_color10]}'
-yellow = '${fixture_color[term_color11]}'
-blue = '${fixture_color[term_color12]}'
-magenta = '${fixture_color[term_color13]}'
-cyan = '${fixture_color[term_color14]}'
-white = '${fixture_color[term_color15]}'
+cat >"$config_home/ghostty/active-theme.ghostty" <<EOF
+background = ${fixture_color[term_bg]}
+foreground = ${fixture_color[term_fg]}
+cursor-color = ${fixture_color[term_cursor]}
+cursor-text = ${fixture_color[term_bg]}
 EOF
+for index in {0..15}; do
+	printf 'palette = %s=%s\n' "$index" "${fixture_color[term_color$index]}" \
+		>>"$config_home/ghostty/active-theme.ghostty"
+done
 cat >"$config_home/kitty/active-theme.conf" <<EOF
 background ${fixture_color[term_bg]}
 foreground ${fixture_color[term_fg]}
@@ -72,10 +56,9 @@ color13 ${fixture_color[term_color13]}
 color14 ${fixture_color[term_color14]}
 color15 ${fixture_color[term_color15]}
 EOF
-cp "$config_home/alacritty/active-theme.toml" "$work/alacritty-valid.toml"
+cp "$config_home/ghostty/active-theme.ghostty" "$work/ghostty-valid.ghostty"
 cp "$config_home/kitty/active-theme.conf" "$work/kitty-valid.conf"
-printf 'import = ["%s"]\n' "$config_home/alacritty/active-theme.toml" \
-	>"$config_home/alacritty/alacritty.toml"
+printf 'config-file = ?active-theme.ghostty\n' >"$config_home/ghostty/config.ghostty"
 
 printf 'export QT_QPA_PLATFORMTHEME=qt6ct\nexport XCURSOR_THEME=Capitaine-Cursors-White\n' \
 	>"$config_home/lyona/theme-env.sh"
@@ -92,107 +75,49 @@ for command_name in awk bash dirname grep stat tr; do
 done
 printf '#!/bin/sh\nexit 0\n' >"$bin_dir/qt6ct"
 printf '#!/bin/sh\nexit 0\n' >"$bin_dir/picom"
-printf '#!/bin/sh\nexit 0\n' >"$bin_dir/alacritty"
+printf '#!/bin/sh\nexit 0\n' >"$bin_dir/ghostty"
 printf '#!/bin/sh\nexit 0\n' >"$bin_dir/kitty"
-chmod +x "$bin_dir/qt6ct" "$bin_dir/picom" "$bin_dir/alacritty" "$bin_dir/kitty"
+chmod +x "$bin_dir/qt6ct" "$bin_dir/picom" "$bin_dir/ghostty" "$bin_dir/kitty"
 
-hash_config_home=$work/config#hash
-cp -a "$config_home" "$hash_config_home"
-printf 'import = ["%s"] # active palette\n' \
-	"$hash_config_home/alacritty/active-theme.toml" \
-	>"$hash_config_home/alacritty/alacritty.toml"
-hash_path=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$hash_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$hash_path"
+GHOSTTY_OK=$'integration\tghostty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette'
+GHOSTTY_UNIMPORTED=$'integration\tghostty\tpartial\tconfiguration\tGenerated theme is not imported by the terminal configuration'
+# The ways Ghostty's config can include the theme (#552): relative to its
+# folder or absolute, optional (?) or not, quoted or not; and the shipped
+# config. Each in a copy of the configuration.
+ghostty_case=0
+ghostty_include() { # EXPECTED-ROW CONFIG-LINE (%s is the copy's ghostty folder)
+	local expected=$1 line=$2 copy output
+	ghostty_case=$((ghostty_case + 1))
+	copy=$work/config-ghostty-$ghostty_case
+	cp -a "$config_home" "$copy"
+	# shellcheck disable=SC2059 # the line is the format, with %s for the folder
+	printf "$line\n" "$copy/ghostty" >"$copy/ghostty/config.ghostty"
+	output=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
+		XDG_CONFIG_HOME="$copy" XDG_DATA_HOME="$data_root" \
+		DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
+	grep -Fqx "$expected" <<<"$output" || {
+		printf 'Ghostty include "%s": expected %s\n%s\n' "$line" "$expected" "$output" >&2
+		exit 1
+	}
+}
+ghostty_include "$GHOSTTY_OK" 'config-file = active-theme.ghostty'
+ghostty_include "$GHOSTTY_OK" 'config-file=?active-theme.ghostty'
+ghostty_include "$GHOSTTY_OK" 'config-file = %s/active-theme.ghostty'
+ghostty_include "$GHOSTTY_OK" 'config-file = ?"%s/active-theme.ghostty"'
+# Ghostty reads ? before the quotes: "?x" is a file named ?x.
+ghostty_include "$GHOSTTY_UNIMPORTED" 'config-file = "?%s/active-theme.ghostty"'
+ghostty_include "$GHOSTTY_OK" 'font-size = 11\n  config-file = ?active-theme.ghostty  '
+ghostty_include "$GHOSTTY_UNIMPORTED" '# config-file = ?active-theme.ghostty'
+ghostty_include "$GHOSTTY_UNIMPORTED" 'config-file = ?other-theme.ghostty'
+ghostty_include "$GHOSTTY_UNIMPORTED" 'theme = active-theme.ghostty'
 
-escaped_config_home=$work/config\\escaped
-cp -a "$config_home" "$escaped_config_home"
-escaped_active_path=$escaped_config_home/alacritty/active-theme.toml
-encoded_active_path=${escaped_active_path//\\/\\\\}
-printf 'import = ["%s"]\n' "$encoded_active_path" \
-	>"$escaped_config_home/alacritty/alacritty.toml"
-escaped_path=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$escaped_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$escaped_path"
-
-fresh_home=$work/fresh-home
-fresh_config_home=$fresh_home/.config
-mkdir -p "$fresh_home"
+fresh_config_home=$work/config-fresh
 cp -a "$config_home" "$fresh_config_home"
-cp "$repo/config/alacritty/alacritty.toml" "$fresh_config_home/alacritty/alacritty.toml"
-fresh_install=$(HOME=$fresh_home PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
+cp "$repo/config/ghostty/config.ghostty" "$fresh_config_home/ghostty/config.ghostty"
+fresh_install=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
 	XDG_CONFIG_HOME="$fresh_config_home" XDG_DATA_HOME="$data_root" \
 	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$fresh_install"
-
-spaced_config_home=$work/config-spaced
-cp -a "$config_home" "$spaced_config_home"
-printf '[ general ]\nimport = ["%s"]\n' "$spaced_config_home/alacritty/active-theme.toml" \
-	>"$spaced_config_home/alacritty/alacritty.toml"
-spaced_header=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$spaced_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$spaced_header"
-
-double_quoted_config_home=$work/config-double-quoted
-cp -a "$config_home" "$double_quoted_config_home"
-printf '["general"]\nimport = ["%s"]\n' \
-	"$double_quoted_config_home/alacritty/active-theme.toml" \
-	>"$double_quoted_config_home/alacritty/alacritty.toml"
-double_quoted_header=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$double_quoted_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$double_quoted_header"
-
-single_quoted_config_home=$work/config-single-quoted
-cp -a "$config_home" "$single_quoted_config_home"
-printf "['general']\nimport = [\"%s\"]\n" \
-	"$single_quoted_config_home/alacritty/active-theme.toml" \
-	>"$single_quoted_config_home/alacritty/alacritty.toml"
-single_quoted_header=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$single_quoted_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$single_quoted_header"
-
-quoted_import_config_home=$work/config-quoted-import
-cp -a "$config_home" "$quoted_import_config_home"
-printf '[general]\n"import" = ["%s"]\n' \
-	"$quoted_import_config_home/alacritty/active-theme.toml" \
-	>"$quoted_import_config_home/alacritty/alacritty.toml"
-quoted_import=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$quoted_import_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$quoted_import"
-
-quoted_dotted_config_home=$work/config-quoted-dotted
-cp -a "$config_home" "$quoted_dotted_config_home"
-printf "'general' . 'import' = [\"%s\"]\n" \
-	"$quoted_dotted_config_home/alacritty/active-theme.toml" \
-	>"$quoted_dotted_config_home/alacritty/alacritty.toml"
-quoted_dotted=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$quoted_dotted_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$quoted_dotted"
-
-dotted_config_home=$work/config-dotted
-cp -a "$config_home" "$dotted_config_home"
-printf 'general . import = ["%s"]\n' "$dotted_config_home/alacritty/active-theme.toml" \
-	>"$dotted_config_home/alacritty/alacritty.toml"
-dotted_key=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$dotted_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$dotted_key"
+grep -Fqx "$GHOSTTY_OK" <<<"$fresh_install"
 
 snapshot() {
 	PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_root \
@@ -219,7 +144,7 @@ grep -Fqx $'color\tdanger\t#BF616A\tterm_color1' <<<"$output"
 grep -Fqx $'integration\tgtk\tavailable\tLyona-nord\tRequested GTK theme is installed and applied' <<<"$output"
 grep -Fqx $'integration\tqt\tavailable\tqt6ct\tQt applications use the supported theme backend' <<<"$output"
 grep -Fqx $'integration\tcursor\tavailable\tCapitaine-Cursors-White\tManaged cursor theme is installed and applied' <<<"$output"
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' <<<"$output"
+grep -Fqx "$GHOSTTY_OK" <<<"$output"
 grep -Fqx $'integration\tkitty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' <<<"$output"
 grep -Fqx $'integration\tcompositor\tavailable\tpicom\tGlobal opacity is configured in the Compositor section' <<<"$output"
 if grep -Fq 'Picom theme mutation is not implemented' <<<"$output"; then exit 1; fi
@@ -238,49 +163,11 @@ grep -Fqx $'integration\tqt\tavailable\tqt6ct\tQt applications use the supported
 	<<<"$missing_picom"
 grep -Fqx $'integration\tcursor\tavailable\tCapitaine-Cursors-White\tManaged cursor theme is installed and applied' \
 	<<<"$missing_picom"
-grep -Fqx $'integration\talacritty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
-	<<<"$missing_picom"
+grep -Fqx "$GHOSTTY_OK" <<<"$missing_picom"
 grep -Fqx $'integration\tkitty\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette' \
 	<<<"$missing_picom"
 grep -Fqx $'integration\tcompositor\tunavailable\tmissing\tPicom is not installed, so window previews are off' \
 	<<<"$missing_picom"
-
-printf '[window]\nimport = ["%s"]\n' "$config_home/alacritty/active-theme.toml" \
-	>"$config_home/alacritty/alacritty.toml"
-table_import_alacritty=$(snapshot)
-grep -Fqx $'integration\talacritty\tpartial\tconfiguration\tGenerated theme is not imported by the terminal configuration' \
-	<<<"$table_import_alacritty"
-
-nested_dotted_config_home=$work/config-nested-dotted
-cp -a "$config_home" "$nested_dotted_config_home"
-printf '[general]\ngeneral.import = ["%s"]\n' \
-	"$nested_dotted_config_home/alacritty/active-theme.toml" \
-	>"$nested_dotted_config_home/alacritty/alacritty.toml"
-nested_dotted_import=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$nested_dotted_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tpartial\tconfiguration\tGenerated theme is not imported by the terminal configuration' \
-	<<<"$nested_dotted_import"
-
-legacy_precedence_config_home=$work/config-legacy-precedence
-cp -a "$config_home" "$legacy_precedence_config_home"
-printf 'import = ["%s"]\n[general]\nimport = ["%s"]\n' \
-	"$legacy_precedence_config_home/alacritty/legacy-theme.toml" \
-	"$legacy_precedence_config_home/alacritty/active-theme.toml" \
-	>"$legacy_precedence_config_home/alacritty/alacritty.toml"
-legacy_precedence=$(PATH=$bin_dir GTK_THEME='' XCURSOR_THEME='' \
-	XDG_CONFIG_HOME="$legacy_precedence_config_home" XDG_DATA_HOME="$data_root" \
-	DWM_APPEARANCE_DATA_DIRS="$data_root" "$helper" snapshot)
-grep -Fqx $'integration\talacritty\tpartial\tconfiguration\tGenerated theme is not imported by the terminal configuration' \
-	<<<"$legacy_precedence"
-
-printf 'import = "%s"\n' "$config_home/alacritty/active-theme.toml" \
-	>"$config_home/alacritty/alacritty.toml"
-scalar_import_alacritty=$(snapshot)
-grep -Fqx $'integration\talacritty\tpartial\tconfiguration\tGenerated theme is not imported by the terminal configuration' \
-	<<<"$scalar_import_alacritty"
-printf 'import = ["%s"]\n' "$config_home/alacritty/active-theme.toml" \
-	>"$config_home/alacritty/alacritty.toml"
 
 no_kitty_bin=$work/no-kitty-bin
 cp -a "$bin_dir" "$no_kitty_bin"
@@ -290,8 +177,11 @@ no_kitty=$(PATH=$no_kitty_bin GTK_THEME='' XCURSOR_THEME='' \
 	DWM_APPEARANCE_DATA_DIRS=$data_root "$helper" snapshot)
 grep -Fqx $'integration\tkitty\tunavailable\tmissing-application\tTerminal application is not installed' \
 	<<<"$no_kitty"
-grep -Fqx $'error\tkitty\tmissing-application\tTerminal application is not installed' \
-	<<<"$no_kitty"
+# Not an error (#552): dwm-terminal uses whichever terminal is installed.
+if grep -Fq $'error\tkitty\t' <<<"$no_kitty"; then
+	printf 'A missing terminal is reported as an error\n' >&2
+	exit 1
+fi
 
 cp "$config_home/lyona/themes.toml" "$work/replacement-themes.toml"
 sed -i '0,/theme = "nord"/s//theme = "dracula"/' "$work/replacement-themes.toml"
@@ -346,14 +236,12 @@ grep -Fqx $'error\tcursor\tstale-theme\tApplied cursor settings do not match '\'
 sed -i 's/XCURSOR_THEME=Capitaine-Cursors/XCURSOR_THEME=Capitaine-Cursors-White/' \
 	"$config_home/lyona/theme-env.sh"
 
-printf 'import = ["/wrong/active-theme.toml"]\n' >"$config_home/alacritty/alacritty.toml"
-unimported_alacritty=$(snapshot)
-grep -Fqx $'integration\talacritty\tpartial\tconfiguration\tGenerated theme is not imported by the terminal configuration' \
-	<<<"$unimported_alacritty"
-grep -Fqx $'error\talacritty\tnot-imported\tTerminal configuration does not import the generated active theme' \
-	<<<"$unimported_alacritty"
-printf 'import = ["%s"]\n' "$config_home/alacritty/active-theme.toml" \
-	>"$config_home/alacritty/alacritty.toml"
+printf 'config-file = /wrong/active-theme.ghostty\n' >"$config_home/ghostty/config.ghostty"
+unimported_ghostty=$(snapshot)
+grep -Fqx "$GHOSTTY_UNIMPORTED" <<<"$unimported_ghostty"
+grep -Fqx $'error\tghostty\tnot-imported\tTerminal configuration does not import the generated active theme' \
+	<<<"$unimported_ghostty"
+printf 'config-file = ?active-theme.ghostty\n' >"$config_home/ghostty/config.ghostty"
 
 printf '# include active-theme.conf\n' >"$config_home/kitty/kitty.conf"
 unimported_kitty=$(snapshot)
@@ -363,28 +251,28 @@ grep -Fqx $'error\tkitty\tnot-imported\tTerminal configuration does not import t
 	<<<"$unimported_kitty"
 printf 'include active-theme.conf\n' >"$config_home/kitty/kitty.conf"
 
-sed -i '/^text =/d' "$config_home/alacritty/active-theme.toml"
+sed -i '/^cursor-text =/d' "$config_home/ghostty/active-theme.ghostty"
 missing_cursor_text=$(snapshot)
-grep -Fqx $'integration\talacritty\tpartial\tactive-theme\tGenerated terminal theme is empty or stale' \
+grep -Fqx $'integration\tghostty\tpartial\tactive-theme\tGenerated terminal theme is empty or stale' \
 	<<<"$missing_cursor_text"
-cp "$work/alacritty-valid.toml" "$config_home/alacritty/active-theme.toml"
+cp "$work/ghostty-valid.ghostty" "$config_home/ghostty/active-theme.ghostty"
 
 sed -i "s|${fixture_color[term_bg]}|__DWM_COLOR_SWAP__|; \
 	s|${fixture_color[term_fg]}|${fixture_color[term_bg]}|; \
 	s|__DWM_COLOR_SWAP__|${fixture_color[term_fg]}|" \
-	"$config_home/alacritty/active-theme.toml"
+	"$config_home/ghostty/active-theme.ghostty"
 swapped_terminal=$(snapshot)
-grep -Fqx $'integration\talacritty\tpartial\tactive-theme\tGenerated terminal theme is empty or stale' \
+grep -Fqx $'integration\tghostty\tpartial\tactive-theme\tGenerated terminal theme is empty or stale' \
 	<<<"$swapped_terminal"
-cp "$work/alacritty-valid.toml" "$config_home/alacritty/active-theme.toml"
+cp "$work/ghostty-valid.ghostty" "$config_home/ghostty/active-theme.ghostty"
 
-: >"$config_home/alacritty/active-theme.toml"
+: >"$config_home/ghostty/active-theme.ghostty"
 stale_terminal=$(snapshot)
-grep -Fqx $'integration\talacritty\tpartial\tactive-theme\tGenerated terminal theme is empty or stale' \
+grep -Fqx $'integration\tghostty\tpartial\tactive-theme\tGenerated terminal theme is empty or stale' \
 	<<<"$stale_terminal"
-grep -Fqx $'error\talacritty\tstale-theme\tGenerated active theme does not match the resolved palette' \
+grep -Fqx $'error\tghostty\tstale-theme\tGenerated active theme does not match the resolved palette' \
 	<<<"$stale_terminal"
-cp "$work/alacritty-valid.toml" "$config_home/alacritty/active-theme.toml"
+cp "$work/ghostty-valid.ghostty" "$config_home/ghostty/active-theme.ghostty"
 
 sed -i 's/^\[active\]$/[active] # selected theme/' "$config_home/lyona/themes.toml"
 sed -i 's/^\[theme\.nord\]$/[theme.nord] # default theme/' "$config_home/lyona/themes.toml"

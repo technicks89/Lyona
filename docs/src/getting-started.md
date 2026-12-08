@@ -12,7 +12,7 @@ Press <kbd>Super</kbd> + <kbd>/</kbd> at any time to open the interactive keybin
 
 | Action | Keys |
 |--------|------|
-| Open Alacritty terminal | `Super` + `X` |
+| Open a terminal | `Super` + `X` |
 | App launcher (Quickshell) | `Super` + `R` |
 | Close window | `Super` + `Q` |
 | Power menu | `Super` + `Ctrl` + `Q` |

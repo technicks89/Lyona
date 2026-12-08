@@ -33,6 +33,68 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   monitor. 2 monitors are now 1-5 / 6-9 (was 1-4 / 5-9), and 4 monitors
   1-3 / 4-5 / 6-7 / 8-9; 1 and 3 monitors are unchanged. dwm, the bar and the
   overview agree (#550).
+- The terminal is now chosen for the GPU, and the Rust tools are gone (#552).
+  `Super`+`X` opens `dwm-terminal`, which opens Ghostty when the GPU has
+  OpenGL 4.3, kitty with OpenGL 3.3, and xfce4-terminal otherwise (it draws
+  on the CPU: the Raspberry Pi 4, old GPUs, virtual machines). It reads the
+  OpenGL version once with `glxinfo -B` and reads it again after a GPU,
+  driver, kernel or Mesa change; a software renderer counts as none.
+  `DWM_TERMINAL_GL=3.3` tries a tier, and naming a terminal in
+  `hotkeys.toml` (or Settings > Defaults) or `DWM_TERMINAL` still wins. All
+  three are installed, with `mesa-utils`; Arch Linux ARM has no Ghostty, so
+  there the choice starts at kitty. The Appearance theme now colours Ghostty
+  (`~/.config/ghostty/active-theme.ghostty`), kitty and xfce4-terminal.
+  Settings' **Change my password** opens `passwd` in the same terminal
+  `Super`+`X` opens (`dwm-terminal -e passwd`), not one it chose itself.
+- tmux replaces Herdr as the optional terminal workspace: `DWM_TMUX=1` opens
+  it in every plain terminal, with Lyona's tmux configuration unless you have
+  your own. `DWM_HERDR=1` still works, with a warning, in the 2026.12 releases
+  only; `install.sh --install-herdr`, `--skip-herdr` and `DWM_INSTALL_HERDR`
+  are accepted and do nothing. Herdr's detection of coding agents has no tmux
+  equivalent and is gone.
+- The mybash shell configuration uses git's own `git-prompt.sh` for the
+  prompt instead of Starship, `z` instead of zoxide (`z`, and `zi` or
+  `Ctrl`+`F` to pick with fzf), and `highlight` instead of bat (`hl FILE`).
+  The prompt shows the folder, the git branch and its state, and the last
+  command's status when it failed.
+
+### Removed
+
+- Alacritty, Starship, zoxide, bat and arch-audit are no longer installed, and
+  the installer no longer downloads Herdr (#552). arch-audit was installed
+  and never used.
+
+### Upgrading to 2026.12
+
+- `lyona-update` (and `install.sh`) moves `terminal = "alacritty"` in
+  `~/.config/lyona/hotkeys.toml` to `terminal = "dwm-terminal"`, and Thunar's
+  **Open Terminal Here** from Alacritty to `dwm-terminal`, each only while it
+  is still the shipped default, keeping the previous file as `.bak.DATE`. A
+  terminal you chose yourself stays: to keep Alacritty, set
+  `terminal = "alacritty"` again after the update (Settings > Defaults no
+  longer lists it). The update also adds the swallowing rules for Ghostty and
+  xfce4-terminal to `~/.config/lyona/window-rules.toml`, unless it has a rule
+  for their class already.
+- `lyona-update` installs no packages: it says which of the new terminals
+  (`ghostty kitty xfce4-terminal mesa-utils tmux`) are missing, with the
+  `sudo pacman -S --needed` line. Until they are installed, `Super`+`X` opens
+  another terminal that is, Alacritty included.
+- Packages are never removed for you. Alacritty, Starship, zoxide, bat and
+  arch-audit stay installed until you remove them; if nothing else of yours
+  uses them: `sudo pacman -Rns alacritty starship zoxide bat arch-audit`.
+  `~/.config/alacritty` is left as it was.
+- The new prompt comes with the new mybash, which `lyona-update` does not
+  install: run `install-mybash` (or `install.sh`), then open a new shell. It
+  installs `z` and `highlight`, and removes the `~/.config/starship.toml` and
+  `~/.local/bin/starship-theme` links, only when they point into the mybash
+  checkout and their files are gone (a checkout it leaves as it is, because
+  you edited it, keeps them). Remove Starship, zoxide and bat after that, not
+  before: the old `.bashrc` uses them. A `.bashrc` of your own that runs
+  `starship init` or `zoxide init` needs those lines removed too.
+- Herdr, if you installed it, is left in `~/.local/bin/herdr`; the installer
+  says so. Replace `DWM_HERDR=1` with `DWM_TMUX=1` where you set it.
+- A terminal that does not start, or draws badly, after the update: see
+  Troubleshooting, "Terminal Won't Open".
 
 ### Fixed
 

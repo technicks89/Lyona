@@ -98,7 +98,7 @@ is_laptop() {
 }
 
 detect_terminal() {
-	for t in alacritty kitty st warp-terminal xterm; do
+	for t in ghostty kitty xfce4-terminal st warp-terminal xterm alacritty; do
 		if command -v "$t" &>/dev/null; then
 			echo "$t"
 			return

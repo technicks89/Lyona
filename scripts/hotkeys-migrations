@@ -56,3 +56,8 @@
 -   { mod="SUPER ALT",        key="F1",      desc="Control center",          func="spawn",       exec=["lyona-shell", "controlcenter", "open"] },
 +   { mod="SUPER ALT",        key="F1",      desc="Control center",          func="spawn",       exec=["lyona-shell", "controlcenter", "open"] },
 +?   { mod="CTRL ALT",         key="Tab",     desc="Keyboard to the panel",   func="spawn",       exec=["lyona-shell", "panel", "keyboard"] },
+
+# 2026.12 (#552): Alacritty is no longer installed; the terminal is the one
+# dwm-terminal chooses for the GPU (Ghostty, kitty or xfce4-terminal).
+- terminal = "alacritty"
++ terminal = "dwm-terminal"

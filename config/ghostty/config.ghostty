@@ -1,0 +1,35 @@
+# Lyona's Ghostty configuration (#552). Every key is documented at
+# https://ghostty.org/docs/config/reference; Ctrl+Shift+, reloads this file.
+
+# Active theme — managed by theme-apply.sh, do not edit manually.
+# Change the theme in ~/.config/lyona/themes.toml instead.
+config-file = ?active-theme.ghostty
+
+font-family = MesloLGS Nerd Font Mono
+font-size = 11
+
+# dwm draws no title bars, and tiles the window anyway.
+window-decoration = none
+window-padding-x = 10
+window-padding-y = 10
+window-width = 100
+window-height = 30
+background-opacity = 0.9
+
+cursor-style = bar
+cursor-style-blink = false
+
+# Close a window without asking, as the other terminals do.
+confirm-close-surface = false
+
+# The bindings Lyona's terminal had before (Alacritty's keybinds.toml).
+keybind = super+c=copy_to_clipboard
+keybind = super+v=paste_from_clipboard
+keybind = ctrl+shift+s=paste_from_clipboard
+keybind = ctrl+shift+page_up=scroll_page_up
+keybind = ctrl+shift+page_down=scroll_page_down
+keybind = ctrl+shift+home=scroll_to_top
+keybind = ctrl+shift+end=scroll_to_bottom
+keybind = ctrl+shift+up=increase_font_size:1
+keybind = ctrl+shift+down=decrease_font_size:1
+keybind = ctrl+shift+backspace=reset_font_size

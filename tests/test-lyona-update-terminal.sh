@@ -27,7 +27,7 @@ helper=$work/scripts/lyona-update-terminal
 # The terminal: logs its arguments, then runs the command after -e (or, for
 # kitty, after its options). STUB_TERMINAL=close sends the command SIGHUP while
 # it runs, as closing the window does; STUB_TERMINAL=broken runs nothing.
-cat >"$work/bin/alacritty" <<'EOF'
+cat >"$work/bin/ghostty" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$STUB_DIR/terminal.log"
 [[ ${STUB_TERMINAL:-} != broken ]] || exit 1
@@ -51,7 +51,7 @@ if [[ ${STUB_TERMINAL:-} == close ]]; then
 fi
 "$@" </dev/null
 EOF
-chmod +x "$work/bin/alacritty"
+chmod +x "$work/bin/ghostty"
 # Each tool logs its arguments and exits with STUB_STATUS (default 0).
 for tool in yay sudo pacman; do
 	cat >"$work/bin/$tool" <<EOF
@@ -74,7 +74,7 @@ EOF
 chmod +x "$work/bin/flatpak"
 
 reset() { rm -f "$work/terminal.log" "$work/tools.log" "$work/running"; }
-launch() { PATH="$work/bin:$base_path" DWM_TERMINAL=alacritty "$helper" launch "$@"; }
+launch() { PATH="$work/bin:$base_path" DWM_TERMINAL=ghostty "$helper" launch "$@"; }
 result_line() { printf '%s\n' "$1" | sed -n 2p; }
 # A PATH with the system tools but none of the stubbed ones.
 mkdir -p "$work/base"
@@ -89,7 +89,7 @@ out=$(launch system)
 [[ $out == $'update-terminal-protocol\t1\t0\nresult\tsystem\tsucceeded\t0\tUpdated\ncomplete\tlaunch' ]] ||
 	fail "yay update: $out"
 [[ $(cat "$work/tools.log") == 'yay -Syu' ]] || fail "yay was run as: $(cat "$work/tools.log")"
-grep -Fq -- '--class lyona-update,lyona-update --title lyona update -e' "$work/terminal.log" ||
+grep -Fq -- '--class=org.lyona.lyona-update --x11-instance-name=lyona-update --title=lyona update -e' "$work/terminal.log" ||
 	fail "the terminal was started as: $(cat "$work/terminal.log")"
 
 # No yay: sudo pacman -Syu.
@@ -156,8 +156,18 @@ grep -Fqx 'flatpak update --user' "$work/tools.log" || fail 'the user installati
 reset
 PATH="$work/bin:$base_path" "$work/scripts/lyona-update-indicator" set-float-terminal yes >/dev/null
 launch system >/dev/null
-grep -Fq -- '--class lyona-update-float,lyona-update-float' "$work/terminal.log" ||
+grep -Fq -- '--class=org.lyona.lyona-update-float --x11-instance-name=lyona-update-float' "$work/terminal.log" ||
 	fail "a floating terminal was started as: $(cat "$work/terminal.log")"
+
+# xfce4-terminal (#552): its own process, so --class is used, and -x for the
+# command.
+sed 's/!= -e ]]/!= -x ]]/' "$work/bin/ghostty" >"$work/bin/xfce4-terminal"
+chmod +x "$work/bin/xfce4-terminal"
+reset
+PATH="$work/bin:$base_path" DWM_TERMINAL=xfce4-terminal "$helper" launch system >/dev/null
+grep -Fq -- '--disable-server --class=lyona-update-float --title=lyona update -x' "$work/terminal.log" ||
+	fail "xfce4-terminal was started as: $(cat "$work/terminal.log")"
+grep -Fqx 'sudo pacman -Syu' "$work/tools.log" || fail 'xfce4-terminal did not run the update'
 
 # Usage, and no leftover result files.
 if "$helper" launch pacman >/dev/null 2>&1; then fail 'launch accepted an unknown provider'; fi

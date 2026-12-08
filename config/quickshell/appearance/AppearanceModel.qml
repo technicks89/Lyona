@@ -104,8 +104,8 @@ Scope {
     // it lives beside the installed helpers, which only the helper can find.
     property string managedThemesPath: ""
     readonly property var integrationWatchPaths: [
-        root.configHome + "/alacritty/active-theme.toml",
-        root.configHome + "/alacritty/alacritty.toml",
+        root.configHome + "/ghostty/active-theme.ghostty",
+        root.configHome + "/ghostty/config.ghostty",
         root.configHome + "/kitty/active-theme.conf",
         root.configHome + "/kitty/kitty.conf",
         root.configHome + "/gtk-3.0/settings.ini",
@@ -126,7 +126,7 @@ Scope {
         root.stateHome + "/lyona/appearance/wallpaper/preview.current"
     ]
     readonly property var requiredIntegrationIds: [
-        "gtk", "qt", "cursor", "alacritty", "kitty", "compositor"
+        "gtk", "qt", "cursor", "ghostty", "kitty", "compositor"
     ]
     readonly property var requiredColors: [
         "background", "bar-background", "surface", "surface-hover", "surface-active",

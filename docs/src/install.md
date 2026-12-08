@@ -359,7 +359,7 @@ account, all from the checkout. See its plan first, then install:
 ```
 
 It installs the `full` profile unless you choose another with `--profile`:
-`core` for the required build/X11/session packages and Alacritty,
+`core` for the required build/X11/session packages and the terminals,
 `recommended` for the complete desktop layer, or `full` for optional extras
 such as wallpapers and display-manager setup. On x86_64 Arch, `full` can also
 install Steam, Gamescope, GameMode, MangoHud, and GOverlay after repository
@@ -394,16 +394,17 @@ off later, in Settings or with `timedatectl set-ntp false`, running the
 installer again leaves it off and says so. An existing install gets it
 the next time the installer runs.
 
-Every profile and Arch image defaults to Alacritty without Herdr. With the
-explicit `--install-herdr` option, the repository downloads the official
-`https://herdr.dev/install.sh` into an isolated staging directory and verifies
-repository-pinned SHA-256 checksums for both that installer and its resulting
-Herdr binary before copying it into `~/.local/bin`. A checksum mismatch or
-network failure leaves Alacritty usable and reports the Herdr failure. When the
-`codex` or `claude` command is already available, the helper also runs Herdr's
-matching `integration install` command so native Codex and Claude Code sessions
-can be restored. Integration failures are reported separately from binary
-installation failures.
+Every profile and Arch image installs three terminals, and `dwm-terminal`
+(the `Super` + `X` binding) opens the best one the GPU can run: Ghostty with
+OpenGL 4.3, kitty with OpenGL 3.3, and xfce4-terminal, which draws on the CPU,
+otherwise. Arch Linux ARM does not package Ghostty, so there the choice starts
+at kitty. The choice is made when a terminal opens, not at install, so it
+follows a GPU or driver change; see
+[Configuration](configuration.md#hotkeystoml--live-keybinds) to choose a terminal yourself.
+tmux is installed too, as the optional terminal workspace: set `DWM_TMUX=1` to
+open it in every terminal. It replaces Herdr: `--install-herdr`,
+`--skip-herdr` and `DWM_INSTALL_HERDR` are accepted and do nothing in the
+2026.12 releases, and go after them.
 
 When matching vendor XDG entries exist for Picom, the polkit agent, or Light
 Locker, the installer copies each entry to the user autostart directory and
@@ -413,8 +414,8 @@ existing user entries are preserved.
 
 Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
 
-- `core`: required build packages, X11/session runtime, and Alacritty. Herdr is
-  skipped unless `--install-herdr` is provided.
+- `core`: required build packages, X11/session runtime, the terminals
+  (Ghostty, kitty, xfce4-terminal) and tmux.
 - `recommended`: `core` plus the recommended desktop layer such as Quickshell,
   Picom, Feh, Dex, fonts, theming, screenshot, audio, Bluetooth control and
   tray tools, brightness tools, Flatpak, the GTK desktop portal, GNOME
@@ -442,10 +443,12 @@ Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
   theme is generated for every palette in `config/themes.toml`, so GTK
   applications follow the active theme without a downloaded theme pack.
   It also installs the [mybash](https://github.com/technicks89/mybash) shell
-  configuration: a Starship prompt, Fastfetch, `fzf` and `zoxide`, cloned into
-  `~/.local/share/mybash` and linked from `~/.bashrc`,
-  `~/.config/starship.toml`, `~/.config/fastfetch/config.jsonc`, and
-  `~/.local/bin/starship-theme`. Any of those files that was there before is
+  configuration: git's own `git-prompt.sh` prompt, Fastfetch, `fzf`, `z` and
+  `highlight`, cloned into `~/.local/share/mybash` and linked from `~/.bashrc`
+  and `~/.config/fastfetch/config.jsonc`. (Before 2026.12 it also linked
+  `~/.config/starship.toml` and `~/.local/bin/starship-theme`; `install.sh` or
+  `install-mybash` removes those two links once the checkout is updated, and
+  only when they point into it. `lyona-update` does not update mybash.) Any of those files that was there before is
   kept beside it, as for example `~/.bashrc.bak.20261003-142501`; re-running
   the installer leaves links that are already in place alone. Those links
   point into the checkout, so editing `~/.bashrc` edits the checkout: running
@@ -724,21 +727,9 @@ lyona-cachyos raise-level            # from the baseline repository to your CPU'
 lyona-cachyos install-kernel         # --with-headers to include kernel headers
 ```
 
-Herdr is skipped for every profile unless `--install-herdr` or
-`DWM_INSTALL_HERDR=true` is provided. Its published Linux binaries support
-x86_64 and aarch64. Installation alone does not change the terminal default;
-set `DWM_HERDR=1` and run `dwm-terminal` to enter the optional workspace.
-Herdr can also be installed or repaired separately:
-
-```bash
-install-herdr
-install-herdr --force
-```
-
-Upgrades preserve an existing `hotkeys.toml`. If an earlier installer seeded
-its `terminal` variable to `dwm-terminal`, set it to `alacritty` to adopt the
-current direct-terminal default. The installer does not overwrite that
-user-owned choice.
+Upgrades preserve an existing `hotkeys.toml`. A `terminal` variable that is
+still `"alacritty"`, the default before 2026.12, becomes `"dwm-terminal"`
+(see below); a terminal you chose yourself is kept.
 
 ### Updates reach existing accounts
 
@@ -759,7 +750,18 @@ nothing.
   the raw Quickshell IPC calls to `lyona-shell` and Super+Shift+Q to the
   logout that asks first. A line you changed is never touched, the previous
   file is kept as `hotkeys.toml.bak.DATE`, and a symlinked file is left alone.
-  The old defaults are listed in `scripts/hotkeys-migrations`.
+  The old defaults are listed in `scripts/hotkeys-migrations`. The 2026.12
+  record moves `terminal = "alacritty"` to `terminal = "dwm-terminal"`.
+- Every profile: the rules for the shell's own windows, and since 2026.12 the
+  Ghostty and xfce4-terminal swallowing rules, that `window-rules.toml` lacks
+  are added (`scripts/window-rules-additions`); a rule you have for that title
+  or class is never touched, and a class you name covers any class it is part
+  of, as dwm matches it (`class="ghostty"` covers `com.mitchellh.ghostty`). A
+  symlinked `window-rules.toml` is left alone, with a warning: add the rules it
+  lacks from `scripts/window-rules-additions` by hand.
+- Every profile: Thunar's **Open Terminal Here**, while it is still exactly the
+  action seeded before 2026.12 (which ran Alacritty), is moved to
+  `dwm-terminal`, with the previous file kept as `uca.xml.bak.DATE`.
 
 An AUR helper (`yay`) is installed for you as a standing convenience tool, by
 `scripts/install-yay`, the one script that builds it (the image installs it the
@@ -918,8 +920,8 @@ sessions, and minimal Arch qualification. It keeps only:
 - an X11 server and either a display-manager session or `startx`
 - D-Bus session support
 - `dwm`
-- Alacritty as the default terminal, with `dwm-terminal` available to delegated
-  tools that require fallback selection
+- Ghostty (x86_64), kitty and xfce4-terminal, with `dwm-terminal` opening the
+  best one the GPU can run, and tmux
 - required X11 helpers used by core startup and display commands, such as
   `xrandr`, `xset`, and `xsetroot`
 
@@ -950,6 +952,7 @@ dwm-terminal --print-command
 
 `dwm-diagnostics` must report zero required failures before treating the
 minimal profile as ready. Optional degraded features can remain unresolved.
-The default binding opens Alacritty directly. A plain `dwm-terminal` also opens
-the selected emulator directly unless `DWM_HERDR=1` explicitly enables Herdr.
-Commands such as `dwm-terminal -e sh -c 'command'` always bypass Herdr.
+The default binding opens `dwm-terminal`, which prints its choice with
+`--print-command`. A plain `dwm-terminal` opens the terminal directly unless
+`DWM_TMUX=1` enables tmux. Commands such as `dwm-terminal -e sh -c 'command'`
+always bypass tmux.

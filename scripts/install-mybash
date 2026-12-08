@@ -6,7 +6,7 @@ gitpath="$HOME/.local/share/mybash"
 # the linked files downloads or runs remote code at shell startup. Re-pin only
 # after reviewing the diff since the last pin.
 MYBASH_URL="https://github.com/technicks89/mybash.git"
-MYBASH_REF="dfe4ffda7947b95c8c030997f4cba27eb86791b3"
+MYBASH_REF="258e9e48da0e12552fea8e8af32e613f1a24bda0"
 
 # The packages come from the shared map (Sync Sprint 12 S12-15), which is Bash:
 # this script is POSIX, so it asks bash for the list rather than sourcing it.
@@ -31,7 +31,7 @@ command_exists() {
 }
 
 installDepend() {
-	if [ ! -f "/usr/share/bash-completion/bash_completion" ] || ! command_exists bash tar bat tree unzip fc-list git; then
+	if [ ! -f "/usr/share/bash-completion/bash_completion" ] || ! command_exists bash tar highlight tree unzip fc-list git; then
 		printf "%b\n" "Installing Bash..."
 		# shellcheck disable=SC2046 # one package name per word, by design
 		sudo pacman -S --needed --noconfirm $(bash -c '. "$1" && dwm_packages arch mybash-bootstrap' \
@@ -103,12 +103,6 @@ installFont() {
 	printf "%b\n" "'$FONT_NAME' installed successfully."
 }
 
-# Pinned SHA-256 of the current https://starship.rs/install.sh, captured and
-# reviewed from a direct download. The script has no per-release URL of its
-# own -- it self-elevates via `sudo` only for its final install step, so it
-# must not be run with the whole script already as root. Re-capture and
-# re-review this hash if the installer content ever legitimately changes.
-STARSHIP_INSTALLER_SHA256="52c64f14a558034ebeb1907ea9364e802b32474576fd3e68265f73bc33cc8fbb"
 # Reviewed fzf release: the tag to clone and the commit it must be, so a moved
 # tag is refused rather than built.
 FZF_REF="v0.74.3"
@@ -118,36 +112,7 @@ _install_pkg() {
 	sudo pacman -S --needed --noconfirm "$1"
 }
 
-installStarshipAndFzf() {
-	if ! command_exists starship; then
-		printf "%b\n" "Installing Starship..."
-		_install_pkg starship 2>/dev/null || {
-			printf "%b\n" "Package manager install failed; installing the checksum-verified installer..."
-			starship_tmp=$(mktemp) || exit 1
-			trap 'rm -f "$starship_tmp"' EXIT
-			curl --fail --location --show-error --silent \
-				https://starship.rs/install.sh --output "$starship_tmp" || {
-				printf "%b\n" "Failed to download the Starship installer!"
-				exit 1
-			}
-			if ! printf '%s  %s\n' "$STARSHIP_INSTALLER_SHA256" "$starship_tmp" | sha256sum --check --status; then
-				printf "%b\n" "Starship installer checksum verification failed! Refusing to run it."
-				exit 1
-			fi
-			# Not run under sudo: the installer only escalates internally
-			# (via its own elevate_priv/sudo call) if /usr/local/bin is not
-			# already writable by this user.
-			sh "$starship_tmp" --yes || {
-				printf "%b\n" "Failed to install starship!"
-				exit 1
-			}
-			rm -f "$starship_tmp"
-			trap - EXIT
-		}
-	else
-		printf "%b\n" "Starship already installed"
-	fi
-
+installFzf() {
 	if ! command_exists fzf; then
 		printf "%b\n" "Installing fzf..."
 		_install_pkg fzf 2>/dev/null || {
@@ -166,20 +131,33 @@ installStarshipAndFzf() {
 	fi
 }
 
-installZoxide() {
-	if command_exists zoxide; then
-		printf "%b\n" "Zoxide already installed"
+# z, the directory jumper the linked .bashrc sources (/usr/share/z/z.sh). It
+# replaced zoxide (#552); a missing one only leaves z and Ctrl+f out.
+installZ() {
+	if [ -r /usr/share/z/z.sh ]; then
+		printf "%b\n" "z already installed"
 		return
 	fi
 
-	printf "%b\n" "Installing Zoxide..."
-	# zoxide is in the official Arch repos; Lyona targets Arch only, so an
-	# unpinned curl|sh fallback for a non-Arch install serves no supported
-	# configuration and is dropped rather than pinned.
-	_install_pkg zoxide || {
-		printf "%b\n" "Failed to install zoxide!"
-		exit 1
-	}
+	printf "%b\n" "Installing z..."
+	_install_pkg z || printf "%b\n" "Could not install z; the shell works without it."
+}
+
+# Older mybash versions came with a Starship prompt, linked here from the
+# checkout; the pinned one builds its prompt on git-prompt.sh (#552). Only a
+# link into the checkout whose file is gone goes: a checkout kept at an older
+# version (local edits, offline) still uses its starship.toml, and a file of
+# the user's own stays.
+removeStarshipLinks() {
+	for leftover in "$HOME/.config/starship.toml" "$HOME/.local/bin/starship-theme"; do
+		[ -L "$leftover" ] && [ ! -e "$leftover" ] || continue
+		case $(readlink -- "$leftover") in
+		"$gitpath"/*)
+			rm -f -- "$leftover"
+			printf "%b\n" "Removed $leftover (the old Starship prompt)."
+			;;
+		esac
+	done
 }
 
 # link_with_backup SOURCE DEST: DEST becomes a link to SOURCE. Whatever was at
@@ -214,12 +192,9 @@ link_with_backup() {
 linkConfig() {
 	printf "%b\n" "Linking the mybash configuration..."
 	link_with_backup "$gitpath/.bashrc" "$HOME/.bashrc"
-	link_with_backup "$gitpath/starship.toml" "$HOME/.config/starship.toml"
-	# fastfetch reads this at startup and starship-theme is the palette
-	# switcher; without these two the prompt works but uses stock defaults.
-	# ~/.local/bin is already on PATH via the linked .bashrc.
+	# fastfetch reads this at startup; without it fastfetch uses its defaults.
 	link_with_backup "$gitpath/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
-	link_with_backup "$gitpath/starship-theme" "$HOME/.local/bin/starship-theme"
+	removeStarshipLinks
 
 	printf "%b\n" "Done! restart your shell to see the changes."
 }
@@ -227,6 +202,6 @@ linkConfig() {
 installDepend
 cloneMyBash
 installFont
-installStarshipAndFzf
-installZoxide
+installFzf
+installZ
 linkConfig

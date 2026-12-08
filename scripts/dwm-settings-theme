@@ -449,8 +449,8 @@ integration_path_list() {
 integration_path_list_for() {
 	local integration_home=$1 integration_config_home=$2
 	integration_paths=(
-		"$integration_config_home/alacritty/active-theme.toml"
-		"$integration_config_home/alacritty/alacritty.toml"
+		"$integration_config_home/ghostty/active-theme.ghostty"
+		"$integration_config_home/ghostty/config.ghostty"
 		"$integration_config_home/kitty/active-theme.conf"
 		"$integration_config_home/kitty/kitty.conf"
 		"$integration_config_home/gtk-3.0/settings.ini"
@@ -869,7 +869,7 @@ prepare_integration_outputs() (
 			chmod "$mode" -- "${staged_paths[index]}" || return 1
 		fi
 	done
-	for index in alacritty kitty; do
+	for index in ghostty kitty; do
 		if [[ -d $config_home/$index && ! -L $config_home/$index ]]; then
 			mkdir -p -- "$stage_config_home/$index"
 		fi

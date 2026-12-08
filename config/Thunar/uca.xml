@@ -4,8 +4,8 @@
     <icon>utilities-terminal</icon>
     <name>Open Terminal Here</name>
     <unique-id>lyona-open-terminal-here</unique-id>
-    <command>alacritty --working-directory %f</command>
-    <description>Open Alacritty in this directory</description>
+    <command>sh -c 'cd -- "$1" &amp;&amp; exec dwm-terminal' sh %f</command>
+    <description>Open a terminal in this directory</description>
     <patterns>*</patterns>
     <startup-notify/>
     <directories/>

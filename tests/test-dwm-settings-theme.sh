@@ -174,8 +174,8 @@ run_theme_real_apply() {
 integration_snapshot() {
 	local path
 	for path in \
-		"$config_home/alacritty/active-theme.toml" \
-		"$config_home/alacritty/alacritty.toml" \
+		"$config_home/ghostty/active-theme.ghostty" \
+		"$config_home/ghostty/config.ghostty" \
 		"$config_home/kitty/active-theme.conf" \
 		"$config_home/kitty/kitty.conf" \
 		"$config_home/gtk-3.0/settings.ini" \
@@ -588,17 +588,17 @@ grep -Fqx $'result\trevert\tpreview-revert\tdracula' "$work/revert.out"
 [[ $(active_theme) == nord ]]
 
 reset_fixture
-mkdir -p "$config_home/alacritty" "$config_home/kitty" "$config_home/gtk-3.0" \
+mkdir -p "$config_home/ghostty" "$config_home/kitty" "$config_home/gtk-3.0" \
 	"$config_home/qt6ct"
-printf '%s\n' 'import = [' '  "~/.config/alacritty/custom-theme.toml",' ']' \
-	>"$config_home/alacritty/alacritty.toml"
+printf '%s\n' '# custom ghostty configuration' 'font-size = 13' \
+	>"$config_home/ghostty/config.ghostty"
 printf '# custom kitty configuration\n' >"$config_home/kitty/kitty.conf"
 printf '[Settings]\ngtk-theme-name=Custom\n' >"$config_home/gtk-3.0/settings.ini"
 printf 'gtk-theme-name="Custom"\n' >"$home_dir/.gtkrc-2.0"
 printf 'Xcursor.theme: Custom\n' >"$config_home/lyona/cursor.Xresources"
 printf 'export QT_QPA_PLATFORMTHEME=custom\n' >"$config_home/lyona/theme-env.sh"
 printf '[Appearance]\ncolor_scheme_path=/custom\n' >"$config_home/qt6ct/qt6ct.conf"
-chmod 640 "$config_home/alacritty/alacritty.toml" "$config_home/kitty/kitty.conf" \
+chmod 640 "$config_home/ghostty/config.ghostty" "$config_home/kitty/kitty.conf" \
 	"$config_home/gtk-3.0/settings.ini" "$home_dir/.gtkrc-2.0" \
 	"$config_home/lyona/cursor.Xresources" "$config_home/lyona/theme-env.sh" \
 	"$config_home/qt6ct/qt6ct.conf"
@@ -606,7 +606,7 @@ integration_before=$(integration_snapshot)
 : >"$work/live.log"
 run_theme_real_apply preview integration-files 10 dracula >/dev/null 2>"$work/integration-preview.err"
 [[ -f $work/kitty-reload.marker ]]
-[[ -f $config_home/alacritty/active-theme.toml ]]
+[[ -f $config_home/ghostty/active-theme.ghostty ]]
 [[ -f $config_home/kitty/active-theme.conf ]]
 [[ -f $config_home/gtk-4.0/settings.ini ]]
 integration_transaction=$state_home/lyona/appearance/integration-transaction
@@ -688,8 +688,8 @@ grep -Fqx gsettings "$work/live.log"
 grep -Fqx xfconf-query "$work/live.log"
 
 reset_fixture
-mkdir -p "$config_home/alacritty"
-printf '# integration baseline\n' >"$config_home/alacritty/active-theme.toml"
+mkdir -p "$config_home/ghostty"
+printf '# integration baseline\n' >"$config_home/ghostty/active-theme.ghostty"
 capture_ready=$work/integration-capture.ready
 capture_release=$work/integration-capture.release
 HOME=$home_dir XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
@@ -706,7 +706,7 @@ for attempt in {1..100}; do
 	sleep 0.05
 done
 [[ -e $capture_ready ]]
-printf '# changed during capture\n' >>"$config_home/alacritty/active-theme.toml"
+printf '# changed during capture\n' >>"$config_home/ghostty/active-theme.ghostty"
 : >"$capture_release"
 set +e
 wait "$capture_pid"
@@ -716,11 +716,11 @@ set -e
 grep -Fq 'theme integration changed during baseline capture' "$work/integration-capture.err"
 
 reset_fixture
-mkdir -p "$config_home/alacritty"
-printf '%s\n' 'import = [' '  "~/.config/alacritty/custom-theme.toml",' ']' \
-	>"$config_home/alacritty/alacritty.toml"
+mkdir -p "$config_home/ghostty"
+printf '%s\n' '# custom ghostty configuration' 'font-size = 13' \
+	>"$config_home/ghostty/config.ghostty"
 run_theme_real_apply preview integration-external 10 dracula >/dev/null 2>"$work/integration-external-preview.err"
-printf '# external integration edit\n' >>"$config_home/alacritty/alacritty.toml"
+printf '# external integration edit\n' >>"$config_home/ghostty/config.ghostty"
 integration_external_before=$(integration_snapshot)
 if run_theme_real_apply keep integration-external >"$work/integration-external-keep.out" \
 	2>"$work/integration-external-keep.err"; then
@@ -734,15 +734,15 @@ if run_theme_real_apply revert integration-external >"$work/integration-external
 	exit 1
 fi
 grep -Fq 'refusing to overwrite it' "$work/integration-external-revert.err"
-grep -Fqx '# external integration edit' "$config_home/alacritty/alacritty.toml"
+grep -Fqx '# external integration edit' "$config_home/ghostty/config.ghostty"
 [[ $(integration_snapshot) == "$integration_external_before" ]]
 [[ $(active_theme) == dracula ]]
 run_theme_real_apply abandon integration-external >/dev/null
 
 reset_fixture
-mkdir -p "$config_home/alacritty"
-printf '%s\n' 'import = [' '  "~/.config/alacritty/custom-theme.toml",' ']' \
-	>"$config_home/alacritty/alacritty.toml"
+mkdir -p "$config_home/ghostty"
+printf '%s\n' '# custom ghostty configuration' 'font-size = 13' \
+	>"$config_home/ghostty/config.ghostty"
 publish_ready=$work/integration-publish.ready
 publish_release=$work/integration-publish.release
 HOME=$home_dir XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
@@ -760,7 +760,7 @@ for attempt in {1..100}; do
 	sleep 0.05
 done
 [[ -e $publish_ready ]]
-printf '# external integration edit before publish\n' >>"$config_home/alacritty/alacritty.toml"
+printf '# external integration edit before publish\n' >>"$config_home/ghostty/config.ghostty"
 : >"$publish_release"
 set +e
 wait "$publish_race_pid"
@@ -769,12 +769,12 @@ set -e
 [[ $publish_race_status -eq 1 ]]
 grep -Fq 'changed while publishing the transaction' "$work/integration-publish-race.err"
 grep -Fqx '# external integration edit before publish' \
-	"$config_home/alacritty/alacritty.toml"
+	"$config_home/ghostty/config.ghostty"
 [[ -f $state_home/lyona/appearance/integration-publish-race.preview.meta ]]
 
 reset_fixture
-mkdir -p "$config_home/alacritty"
-printf 'baseline integration content\n' >"$config_home/alacritty/alacritty.toml"
+mkdir -p "$config_home/ghostty"
+printf 'baseline integration content\n' >"$config_home/ghostty/config.ghostty"
 integration_race_ready=$work/integration-race.ready
 integration_race_release=$work/integration-race.release
 DWM_TEST_BEFORE_INTEGRATION_READY=$integration_race_ready \
@@ -787,7 +787,7 @@ for attempt in {1..100}; do
 	sleep 0.05
 done
 [[ -e $integration_race_ready ]]
-printf 'external integration content\n' >"$config_home/alacritty/alacritty.toml"
+printf 'external integration content\n' >"$config_home/ghostty/config.ghostty"
 : >"$integration_race_release"
 set +e
 wait "$integration_race_pid"
@@ -795,7 +795,7 @@ integration_race_status=$?
 set -e
 [[ $integration_race_status -ne 0 ]]
 grep -Fq 'refusing to overwrite it' "$work/integration-race.err"
-grep -Fqx 'external integration content' "$config_home/alacritty/alacritty.toml"
+grep -Fqx 'external integration content' "$config_home/ghostty/config.ghostty"
 [[ $(active_theme) == nord ]]
 grep -Fqx $'result\tnone' < <(run_theme preview-status)
 grep -Fqx $'recovery\tnone' < <(run_theme recovery-status)
@@ -1087,15 +1087,15 @@ kill -KILL "$(<"$child_pid_file")" 2>/dev/null || true
 wait "$interrupted_pid" 2>/dev/null || true
 [[ $(active_theme) == dracula ]]
 grep -Fqx $'recovery\tavailable\tapply\tdracula' < <(run_theme recovery-status)
-mkdir -p "$config_home/alacritty"
-printf '# later external edit\n' >"$config_home/alacritty/active-theme.toml"
+mkdir -p "$config_home/ghostty"
+printf '# later external edit\n' >"$config_home/ghostty/active-theme.ghostty"
 if run_theme recover >"$work/recover-external.out" 2>"$work/recover-external.err"; then
 	printf 'interrupted recovery overwrote an integration edit with an unknown after-state\n' >&2
 	exit 1
 fi
 grep -Fq 'integration file changed after the interrupted transaction' \
 	"$work/recover-external.err"
-rm "$config_home/alacritty/active-theme.toml"
+rm "$config_home/ghostty/active-theme.ghostty"
 recover_output=$(run_theme recover 2>"$work/recover.err")
 grep -Fqx $'result\trecovered' <<<"$recover_output"
 [[ $(active_theme) == nord ]]
@@ -1142,12 +1142,12 @@ if HOME=$home_dir XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 fi
 
 mkdir -p "$work/unsafe-integration-target"
-ln -s "$work/unsafe-integration-target" "$config_home/alacritty"
+ln -s "$work/unsafe-integration-target" "$config_home/ghostty"
 if run_theme mutation-ready; then
 	printf 'symlinked integration directory was reported mutation-ready\n' >&2
 	exit 1
 fi
-rm "$config_home/alacritty"
+rm "$config_home/ghostty"
 if HOME=$home_dir XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 	XDG_STATE_HOME=$state_home XDG_RUNTIME_DIR=$runtime_dir \
 	DWM_APPEARANCE_APPLY_HELPER=$work/missing-theme-apply \
@@ -1268,7 +1268,7 @@ concurrent_config=$work/concurrent-config
 concurrent_home=$work/concurrent-home
 concurrent_runtime=$work/concurrent-runtime
 theme_path=$work/theme-path
-mkdir -p "$concurrent_config/alacritty" "$concurrent_config/kitty" "$concurrent_home" \
+mkdir -p "$concurrent_config/ghostty" "$concurrent_config/kitty" "$concurrent_home" \
 	"$concurrent_runtime" "$theme_path"
 # The sealed PATH pins theme-apply.sh's dependency surface. mktemp and mv are
 # in it because the GTK ini writers now stage into a temporary file and rename
@@ -1276,8 +1276,7 @@ mkdir -p "$concurrent_config/alacritty" "$concurrent_config/kitty" "$concurrent_
 for command_name in awk cat chmod dirname flock grep mkdir mktemp mv sed sha256sum stat; do
 	ln -s "$(command -v "$command_name")" "$theme_path/$command_name"
 done
-printf '%s\n' 'import = [' '  "~/.config/alacritty/keybindings.toml",' ']' \
-	>"$concurrent_config/alacritty/alacritty.toml"
+printf '%s\n' 'font-size = 13' >"$concurrent_config/ghostty/config.ghostty"
 printf '# kitty\n' >"$concurrent_config/kitty/kitty.conf"
 PATH=$theme_path HOME=$concurrent_home XDG_CONFIG_HOME=$concurrent_config \
 	XDG_RUNTIME_DIR=$concurrent_runtime DWM_APPEARANCE_THEMES_FILE=$managed_file \
@@ -1289,8 +1288,32 @@ PATH=$theme_path HOME=$concurrent_home XDG_CONFIG_HOME=$concurrent_config \
 concurrent_b=$!
 wait "$concurrent_a"
 wait "$concurrent_b"
-[[ $(grep -Fc 'active-theme.toml' "$concurrent_config/alacritty/alacritty.toml") == 1 ]]
+[[ $(grep -Fc 'active-theme.ghostty' "$concurrent_config/ghostty/config.ghostty") == 1 ]]
 [[ $(grep -Fxc 'include active-theme.conf' "$concurrent_config/kitty/kitty.conf") == 1 ]]
+
+# #552: an empty config.ghostty still gets the theme include, and
+# xfce4-terminal gets the palette with its cursor colour in use (xfconf, here a
+# stub that logs its arguments).
+empty_config=$work/empty-ghostty-config
+empty_home=$work/empty-ghostty-home
+mkdir -p "$empty_config/ghostty" "$empty_home"
+: >"$empty_config/ghostty/config.ghostty"
+printf '#!/bin/sh\nexit 0\n' >"$theme_path/xfce4-terminal"
+cat >"$theme_path/xfconf-query" <<STUB
+#!/bin/sh
+case " \$* " in *" -s "*) printf '%s\\n' "\$*" >>"$work/xfconf.log" ;; *) exit 1 ;; esac
+STUB
+chmod +x "$theme_path/xfce4-terminal" "$theme_path/xfconf-query"
+PATH=$theme_path HOME=$empty_home XDG_CONFIG_HOME=$empty_config \
+	XDG_RUNTIME_DIR=$concurrent_runtime DWM_APPEARANCE_THEMES_FILE=$managed_file \
+	"$repo/scripts/theme-apply.sh" >/dev/null 2>"$work/empty-ghostty.err"
+[[ $(cat "$empty_config/ghostty/config.ghostty") == 'config-file = ?active-theme.ghostty' ]]
+[[ -s $empty_config/ghostty/active-theme.ghostty ]]
+grep -Fqx -- '-c xfce4-terminal -p /color-cursor-use-default -n -t bool -s false' "$work/xfconf.log"
+grep -Fq -- '-c xfce4-terminal -p /color-cursor -n -t string -s #' "$work/xfconf.log"
+grep -Fq -- '-c xfce4-terminal -p /color-palette -n -t string -s #' "$work/xfconf.log"
+grep -Fqx -- "-c xfce4-terminal -p /font-name -n -t string -s MesloLGS Nerd Font Mono 11" "$work/xfconf.log"
+rm -f "$theme_path/xfce4-terminal" "$theme_path/xfconf-query"
 
 # S3-06 #304: cursor theme/size join Xft/DPI in the shared xsettingsd.conf
 # writer, and a live X11 cursor refresh runs after apply. Lyona has no

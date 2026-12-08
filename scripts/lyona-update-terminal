@@ -147,8 +147,12 @@ terminal_argv() { # TERMINAL CLASS COMMAND...
 	local terminal=$1 class=$2
 	shift 2
 	case ${terminal##*/} in
-	alacritty) printf '%s\0' "$terminal" --class "$class,$class" --title "$title" -e "$@" ;;
+	# Ghostty's class must be an application ID, with dots; dwm matches rule
+	# classes as substrings, so the lyona-update-float rule still applies.
+	ghostty) printf '%s\0' "$terminal" "--class=org.lyona.$class" "--x11-instance-name=$class" "--title=$title" -e "$@" ;;
 	kitty) printf '%s\0' "$terminal" --class "$class" --title "$title" "$@" ;;
+	# Its own process, or --class is ignored when another window is open.
+	xfce4-terminal) printf '%s\0' "$terminal" --disable-server "--class=$class" "--title=$title" -x "$@" ;;
 	st) printf '%s\0' "$terminal" -c "$class" -t "$title" -e "$@" ;;
 	xterm) printf '%s\0' "$terminal" -class "$class" -T "$title" -e "$@" ;;
 	*) printf '%s\0' "$terminal" -e "$@" ;;

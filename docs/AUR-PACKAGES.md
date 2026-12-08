@@ -67,10 +67,6 @@ checksum, and a base that does not list it is refused before makepkg runs.
 
 The downloaded tools, which are not AUR packages:
 
-- **herdr:** publishes Linux binaries for x86_64 and aarch64, and
-  `install-herdr` pins a checksum for each. The pinned 0.7.5 aarch64 binary
-  matches its pin. An `install.sh` plan on aarch64 offers herdr; other
-  architectures are refused with a message.
 - **Gear Lever:** Flathub builds `it.mijorus.gearlever` for x86_64 and
   aarch64, and Flatpak installs the build for the machine; nothing to gate.
 - **AppImages (`lyona-appimage`):** an AppImage is built for one CPU. Its
@@ -220,7 +216,6 @@ Not packages, and not changed here. Listed so the picture is complete.
 | Item | Source | Where |
 | --- | --- | --- |
 | GearLever (AppImage manager) | Flathub, through Flatpak | `scripts/install-gearlever` |
-| `herdr` | Checksummed release download from herdr.dev | `scripts/install-herdr` |
 | `mybash` shell configuration | `git clone` from GitHub | `scripts/install-mybash` |
 | CachyOS repositories | Optional, `--enable-cachyos-repos`; signing key fingerprint pinned | `scripts/lyona-cachyos` |
 

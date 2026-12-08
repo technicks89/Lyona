@@ -21,7 +21,7 @@ Group names that are not listed print nothing.
 
 | Profile | What it installs |
 | --- | --- |
-| `core` | `required`, plus Alacritty. |
+| `core` | `required`, plus the terminals (Ghostty, kitty, xfce4-terminal) and tmux. |
 | `recommended` | `core`, plus the `recommended` group. |
 | `full` (the default) | `recommended`, plus the `optional` and `gaming` groups. |
 
@@ -125,9 +125,9 @@ Noto fonts and emoji, and MesloLGS Nerd Font, the terminal, bar and shell font
 
 ### `shell`
 
-The shell add-ons the `mybash` configuration uses: Starship, zoxide, fzf, Fastfetch and friends.
+The shell add-ons the `mybash` configuration uses: z (directory jumping), fzf, Fastfetch, highlight and friends. The prompt is git's own `git-prompt.sh`. Starship, zoxide and bat, which this list had before 2026.12, are no longer installed (#552).
 
-`starship` `zoxide` `fzf` `fastfetch` `bat` `tree` `trash-cli` `bash-completion`
+`z` `fzf` `fastfetch` `git` `highlight` `tree` `trash-cli` `bash-completion`
 
 ### `desktop-optional`
 
@@ -143,9 +143,9 @@ The shell add-ons the `mybash` configuration uses: Starship, zoxide, fzf, Fastfe
 
 ### `system-management-optional`
 
-The printer configuration tool and `arch-audit`.
+The printer configuration tool. (`arch-audit` was installed here until 2026.12; nothing used it, and it went with the other Rust tools, #552.)
 
-`system-config-printer` `arch-audit`
+`system-config-printer`
 
 ### `gaming`
 
@@ -155,15 +155,15 @@ Steam, Gamescope, GameMode and MangoHud, including the 32-bit builds, and GOverl
 
 ### `terminal`
 
-Alacritty and Kitty.
+The fallbacks the installer tries one at a time when the primary set did not install: kitty, then xfce4-terminal.
 
-`alacritty` `kitty`
+`kitty` `xfce4-terminal`
 
 ### `terminal-primary`
 
-Alacritty, the default terminal.
+The three terminals `dwm-terminal` chooses between when it opens one: Ghostty when the GPU has OpenGL 4.3, kitty with OpenGL 3.3, xfce4-terminal otherwise (it draws on the CPU, so it runs on the Raspberry Pi 4 and old GPUs). Ghostty is not packaged for Arch Linux ARM, so aarch64 starts at kitty. `mesa-utils` provides `glxinfo`, which reads the OpenGL version; `tmux` is the optional terminal workspace (`DWM_TMUX=1`). Alacritty, the terminal before 2026.12, is no longer installed (#552).
 
-`alacritty`
+`ghostty` `kitty` `xfce4-terminal` `mesa-utils` `tmux`
 
 ### `lightdm`
 
