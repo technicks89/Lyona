@@ -158,7 +158,6 @@ INSTALL_COMMANDS = \
 	scripts/dwm-flatpak-setup \
 	scripts/install-gearlever \
 	scripts/lyona-appimage \
-	scripts/install-herdr \
 	scripts/install-mybash \
 	scripts/install-topgrade \
 	scripts/install-yay \
@@ -441,6 +440,9 @@ install-system:
 	@# lyona's lean Picom default, which dwm-settings-picom puts ahead of
 	@# /etc/xdg (#244).
 	install -Dm644 config/picom/picom.conf ${DESTDIR}${SHARE_DIR}/xdg/picom/picom.conf
+	@# The tmux configuration dwm-terminal starts tmux with (DWM_TMUX=1, #552)
+	@# when the user has none of their own: read from here, never copied.
+	install -Dm644 config/tmux/tmux.conf ${DESTDIR}${SHARE_DIR}/xdg/tmux/tmux.conf
 	@# autorandr runs these around a layout change, so Picom is stopped for
 	@# it (#386). Hooks of autorandr's own system-wide folder: harmless when
 	@# autorandr is not installed.
@@ -630,10 +632,11 @@ install-user:
 	@# quickshell is installed wholesale below; polkit holds the system polkit
 	@# actions (POLKIT_ACTIONS, @PREFIX@ unexpanded), which are never user config;
 	@# picom is lyona's default, installed to SHARE_DIR/xdg and used from there:
-	@# a user copy would shadow every later update of it (#244).
+	@# a user copy would shadow every later update of it (#244). tmux likewise:
+	@# dwm-terminal reads the shared copy unless the user has their own (#552).
 	for dir in config/*/; do \
 		b=$$(basename "$$dir"); \
-		if [ "$$b" = quickshell ] || [ "$$b" = polkit ] || [ "$$b" = picom ]; then \
+		if [ "$$b" = quickshell ] || [ "$$b" = polkit ] || [ "$$b" = picom ] || [ "$$b" = tmux ]; then \
 			continue; \
 		fi; \
 		dst=${CFG_DIR}/$$b; \
@@ -783,12 +786,13 @@ uninstall:
 		rm -f ${DESTDIR}${SHARE_DIR}/config/$$name; \
 	done
 	rm -f ${DESTDIR}${SHARE_DIR}/xdg/picom/picom.conf
+	rm -f ${DESTDIR}${SHARE_DIR}/xdg/tmux/tmux.conf
 	for phase in preswitch postswitch; do \
 		for hook in ${AUTORANDR_HOOKS}; do rm -f ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d/$$hook; done; \
 		rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d 2>/dev/null || true; \
 	done
 	-rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR} 2>/dev/null
-	-rmdir ${DESTDIR}${SHARE_DIR}/config ${DESTDIR}${SHARE_DIR}/xdg/picom \
+	-rmdir ${DESTDIR}${SHARE_DIR}/config ${DESTDIR}${SHARE_DIR}/xdg/picom ${DESTDIR}${SHARE_DIR}/xdg/tmux \
 		${DESTDIR}${SHARE_DIR}/xdg ${DESTDIR}${SHARE_DIR} 2>/dev/null
 	for name in $(notdir ${PRIVILEGED_HELPERS}); do \
 		rm -f ${DESTDIR}${PRIVILEGED_HELPER_DIR}/$$name; \
@@ -1117,8 +1121,10 @@ check-lyona-appimage:
 		if [ "$$status" -eq 77 ] && [ -z "$${CI:-}" ]; then exit 0; fi; \
 		exit "$$status"
 
-check-herdr-install:
-	tests/test-install-herdr.sh
+# The terminal workspace (#552): install.sh's plan names tmux, and the old
+# Herdr options are accepted and said to do nothing.
+check-terminal-workspace:
+	tests/test-terminal-workspace.sh
 
 check-mybash-install:
 	tests/test-install-mybash.sh
@@ -1641,7 +1647,7 @@ check-install-manifest: all
 		for name in ${INSTALL_DEFAULT_NAMES}; do \
 			printf 'usr/share/lyona/config/%s\n' "$$name"; \
 		done; \
-		printf '%s\n' usr/share/lyona/xdg/picom/picom.conf; \
+		printf '%s\n' usr/share/lyona/xdg/picom/picom.conf usr/share/lyona/xdg/tmux/tmux.conf; \
 		for phase in preswitch postswitch; do \
 			for hook in ${AUTORANDR_HOOKS}; do printf 'etc/xdg/autorandr/%s.d/%s\n' "$$phase" "$$hook"; done; \
 		done; \
@@ -2005,7 +2011,7 @@ check:
 	$(MAKE) check-terminal
 	$(MAKE) check-gearlever-install
 	$(MAKE) check-lyona-appimage
-	$(MAKE) check-herdr-install
+	$(MAKE) check-terminal-workspace
 	$(MAKE) check-mybash-install
 	$(MAKE) check-topgrade-install
 	$(MAKE) check-install-yay
@@ -2063,7 +2069,7 @@ check:
 	check-cursor-reload check-xkbset check-picom check-picom-xvfb \
 	check-test-runner \
 	check-display-profile check-display-profiles check-display-setup check-simple-watch-orphans check-autorandr-picom-hook check-locker-recover check-blank-watch check-lid-display check-fingerprint-pam check-settings-fingerprint check-archiso check-rpi-image check-snapdragon check-arch-packages check-aur-policy check-no-aur check-arch-platform check-format check-install \
-	check-gearlever-install check-lyona-appimage check-herdr-install check-mybash-install check-topgrade-install check-install-yay check-install-manifest check-install-preservation check-legacy-shared-data check-live-backup-label check-lyona-version check-lyona-update check-lock \
+	check-gearlever-install check-lyona-appimage check-terminal-workspace check-mybash-install check-topgrade-install check-install-yay check-install-manifest check-install-preservation check-legacy-shared-data check-live-backup-label check-lyona-version check-lyona-update check-lock \
 	check-session-guards check-session-migration check-webapp-launch check-screenshot check-release-helper check-release-workflows check-ci-release-aarch64 check-changelog-record check-update-root-contract check-shell check-diagnostics check-status check-test-lib check-session-isolation check-shell-contracts check-gtk-theme check-app-palettes check-qt-palette-xvfb check-plymouth-theme check-grub-theme check-session-launch check-dwm-roundtrips check-system-health check-system-management check-settings \
 	check-quickshell-launcher check-quickshell-controls check-quickshell-audio check-quickshell-controlcenter check-quickshell-lifecycle check-quickshell-power check-quickshell-power-backend check-quickshell-power-model check-quickshell-session-actions check-quickshell-defaults-model check-quickshell-update-model check-quickshell-appearance-model check-quickshell-design-system check-quickshell-large-surfaces check-quickshell-large-surfaces-xvfb check-quickshell-panel-menus check-quickshell-overview check-quickshell-overview-xvfb check-overview-keyboard-xvfb check-panel-keyboard-xvfb check-launcher-hold-keys-xvfb check-dwm-activate-xvfb check-dwm-regrab-xvfb check-dwm-bar-docks-xvfb check-dwm-portrait-login-xvfb check-dwm-xwatch-xvfb check-overview-load-xvfb check-quickshell-theme-contrast check-quickshell-panel-settings check-quickshell-command-menu check-quickshell-notifications check-quickshell-tray check-quickshell-xdg check-quickshell-health-xvfb check-quickshell-settings-loading check-quickshell-settings-xvfb check-quickshell-settings-responsiveness-xvfb check-quickshell-update-progress-xvfb check-desktop-smoke-xvfb check-quickshell-system-management check-quickshell-system-management-xvfb check-quickshell-system-discovery-cycle check-quickshell-update-ui-xvfb check-quickshell-health-navigation-xvfb check-quickshell-information-ui-xvfb check-quickshell-network check-quickshell-connectivity check-quickshell-qml check-lightdm-config check-terminal check-xvfb-runtime install install-system install-user \
 	install-cursors install-grub-theme install-gtk-themes remove-legacy-shared-data stamp-system stamp-user native release release-check uninstall

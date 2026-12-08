@@ -137,13 +137,13 @@ appearanceInventoryCandidateState qt gtk3
 appearanceIntegrationState gtk
 appearanceIntegrationState qt
 appearanceIntegrationState cursor
-appearanceIntegrationState alacritty
+appearanceIntegrationState ghostty
 appearanceIntegrationState kitty
 appearanceIntegrationState compositor
 appearanceIntegrationDetail gtk
 appearanceIntegrationDetail qt
 appearanceIntegrationDetail cursor
-appearanceIntegrationDetail alacritty
+appearanceIntegrationDetail ghostty
 appearanceIntegrationDetail kitty
 appearanceIntegrationDetail compositor
 appearanceErrorCode gtk
@@ -364,11 +364,11 @@ Name=Kitty Fixture
 Exec=kitty
 Categories=System;TerminalEmulator;
 EOF
-cat >"$data_home/applications/Alacritty.desktop" <<'EOF'
+cat >"$data_home/applications/com.mitchellh.ghostty.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Alacritty Fixture
-Exec=alacritty
+Name=Ghostty Fixture
+Exec=ghostty
 Categories=System;TerminalEmulator;
 EOF
 cat >"$config_home/autostart/dwm-test-autostart.desktop" <<'EOF'
@@ -481,7 +481,7 @@ if [ "${1:-}" = snapshot ] && [ -f "$fixture" ]; then
 				$3 = "available"; $5 = "Integration is applied";
 			}
 			$1 == "error" && ($2 == "gtk" || $2 == "qt" || $2 == "cursor" ||
-				$2 == "alacritty" || $2 == "kitty" || $2 == "compositor") { next }
+				$2 == "ghostty" || $2 == "kitty" || $2 == "compositor") { next }
 			{ print }
 			END {
 				print "theme", "unused-broken", "available", "invalid", "true", "automatic", "Unused theme is incomplete";
@@ -713,11 +713,11 @@ cat >"$data_home/checkout/scripts/kitty" <<'EOF'
 #!/bin/sh
 exit 0
 EOF
-cat >"$data_home/checkout/scripts/alacritty" <<'EOF'
+cat >"$data_home/checkout/scripts/ghostty" <<'EOF'
 #!/bin/sh
 exit 0
 EOF
-chmod +x "$data_home/checkout/scripts/kitty" "$data_home/checkout/scripts/alacritty"
+chmod +x "$data_home/checkout/scripts/kitty" "$data_home/checkout/scripts/ghostty"
 
 cat >"$data_home/checkout/scripts/dbus-monitor" <<'SH'
 #!/bin/sh
@@ -1699,7 +1699,10 @@ done
 	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settingsTest autostartEntryOrigin dwm-test-autostart.desktop)" = user-only ]
 
 test_stage='validating defaults and autostart settings: an external terminal change in hotkeys.toml'
-sed -i 's/terminal = "alacritty"/terminal = "kitty"/' "$config_home/lyona/hotkeys.toml"
+# The seeded default leaves the choice to dwm-terminal (#552), which would
+# ask this machine's GPU: named terminals keep the test the same everywhere.
+grep -Fqx 'terminal = "dwm-terminal"' "$config_home/lyona/hotkeys.toml"
+sed -i 's/terminal = "dwm-terminal"/terminal = "kitty"/' "$config_home/lyona/hotkeys.toml"
 i=0
 while [ "$i" -lt 200 ]; do
 	terminal_id=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
@@ -1709,16 +1712,16 @@ while [ "$i" -lt 200 ]; do
 	sleep 0.05
 done
 [ "$terminal_id" = kitty.desktop ]
-sed -i 's/terminal = "kitty"/terminal = "alacritty"/' "$config_home/lyona/hotkeys.toml"
+sed -i 's/terminal = "kitty"/terminal = "ghostty"/' "$config_home/lyona/hotkeys.toml"
 i=0
 while [ "$i" -lt 200 ]; do
 	terminal_id=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 		XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settingsTest defaultsRoleDesktopId terminal 2>/dev/null || true)
-	[ "$terminal_id" = Alacritty.desktop ] && break
+	[ "$terminal_id" = com.mitchellh.ghostty.desktop ] && break
 	i=$((i + 1))
 	sleep 0.05
 done
-[ "$terminal_id" = Alacritty.desktop ]
+[ "$terminal_id" = com.mitchellh.ghostty.desktop ]
 
 test_stage='validating defaults and autostart settings: searching autostart entries'
 DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
@@ -1754,13 +1757,13 @@ while [ "$i" -lt 200 ]; do
 		XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settingsTest defaultsBusy 2>/dev/null || true)
 	terminal_id=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 		XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settingsTest defaultsRoleDesktopId terminal 2>/dev/null || true)
-	[ "$defaults_busy" = false ] && [ "$terminal_id" = Alacritty.desktop ] && break
+	[ "$defaults_busy" = false ] && [ "$terminal_id" = com.mitchellh.ghostty.desktop ] && break
 	i=$((i + 1))
 	sleep 0.05
 done
 [ "$defaults_busy" = false ]
-[ "$terminal_id" = Alacritty.desktop ]
-grep -Fqx 'terminal = "alacritty"' "$config_home/lyona/hotkeys.toml"
+[ "$terminal_id" = com.mitchellh.ghostty.desktop ]
+grep -Fqx 'terminal = "ghostty"' "$config_home/lyona/hotkeys.toml"
 
 test_stage='validating defaults and autostart settings: a failed default-application change'
 defaults_helper=$data_home/checkout/scripts/dwm-default-apps
@@ -1793,7 +1796,7 @@ done
 	'Defaults helper did not confirm the requested change' ]
 [ "$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settingsTest defaultsRoleDesktopId terminal)" = \
-	Alacritty.desktop ]
+	com.mitchellh.ghostty.desktop ]
 rm "$defaults_helper"
 mv "$defaults_helper.real" "$defaults_helper"
 
@@ -2585,7 +2588,7 @@ done
 if [ "$appearance_status" != partial ] || [ "$appearance_application" != available ]; then
 	printf 'Inventory-only diagnostics reported provider=%s application=%s\n' \
 		"$appearance_status" "$appearance_application" >&2
-	for integration_id in gtk qt cursor alacritty kitty compositor; do
+	for integration_id in gtk qt cursor ghostty kitty compositor; do
 		integration_state=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 			XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settingsTest \
 			appearanceIntegrationState "$integration_id" 2>/dev/null || true)
@@ -2683,9 +2686,9 @@ optional_loss_unchanged() {
 	cat <<'UNCHANGED'
 appearanceMutationReady
 appearanceInventoryWatchState
-appearanceIntegrationState alacritty
+appearanceIntegrationState ghostty
 appearanceIntegrationState kitty
-appearanceIntegrationDetail alacritty
+appearanceIntegrationDetail ghostty
 appearanceIntegrationDetail kitty
 appearanceFontState
 appearanceFontMutationReady

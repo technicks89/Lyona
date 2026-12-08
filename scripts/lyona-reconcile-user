@@ -295,6 +295,32 @@ migrate_window_rules() {
 	ok "Added $count rule(s) for the shell's own windows to window-rules.toml; your rules are kept (previous file: $backup)."
 }
 
+# Thunar's Open Terminal Here (#552): the action install-user seeded before
+# 2026.12 ran Alacritty, which is no longer installed. Moved to dwm-terminal
+# only while it is still exactly that seeded action; one the user changed is
+# left alone.
+migrate_thunar_terminal() {
+	local file=$config_home/Thunar/uca.xml tmp backup
+	local old_command='    <command>alacritty --working-directory %f</command>'
+	local old_description='    <description>Open Alacritty in this directory</description>'
+	[[ -f $file && ! -L $file ]] || return 0
+	grep -Fqx -- "$old_command" "$file" || return 0
+	tmp=$(mktemp "$file.XXXXXX")
+	if ! awk -v old_command="$old_command" -v old_description="$old_description" '
+		$0 == old_command { print "    <command>sh -c '"'"'cd -- \"$1\" &amp;&amp; exec dwm-terminal'"'"' sh %f</command>"; next }
+		$0 == old_description { print "    <description>Open a terminal in this directory</description>"; next }
+		{ print }' "$file" >"$tmp"; then
+		rm -f -- "$tmp"
+		warn "Could not read ~/.config/Thunar/uca.xml; Open Terminal Here still runs Alacritty."
+		return 0
+	fi
+	backup=$file.bak.$(date +%Y%m%d-%H%M%S)
+	command cp -p -- "$file" "$backup"
+	chmod --reference="$file" -- "$tmp"
+	mv -fT -- "$tmp" "$file"
+	ok "Thunar's Open Terminal Here now opens dwm-terminal instead of Alacritty (previous file: $backup)."
+}
+
 resolve_profile
 case $profile in
 recommended | full)
@@ -308,3 +334,4 @@ recommended | full)
 esac
 migrate_hotkeys
 migrate_window_rules
+migrate_thunar_terminal

@@ -134,7 +134,7 @@ rm -f "$work/log.xmessage" "$work/log.restart"
 mkdir -p "$work/config/lyona"
 cat >"$work/config/lyona/hotkeys.toml" <<'TOML'
 [vars]
-terminal = "alacritty"
+terminal = "dwm-terminal"
 
 keys = [
   { mod="SUPER ALT",        key="z", desc="Restart Quickshell", func="spawn", cmd="dwm-quickshell-controlcenter action restart-quickshell" },

@@ -24,7 +24,7 @@ from . import regional_settings, shared
 DELEGATED_TOOLS = {
     "printers-open": ("/usr/bin/system-config-printer", "Printers"),
 }
-PASSWORD_TERMINALS = {"alacritty": ("-e",), "kitty": (), "st": ("-e",), "xterm": ("-e",)}
+PASSWORD_TERMINALS = {"ghostty": ("-e",), "kitty": (), "xfce4-terminal": ("-x",), "st": ("-e",), "xterm": ("-e",)}
 
 
 # Sync Phase 9 (92ec6e2:docs/SYNC-P9-REGIONAL-MUTATION.md §3): delegated

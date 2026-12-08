@@ -225,6 +225,58 @@ while IFS= read -r title; do
 		fail "the shell window \"$title\" has no rule in config/window-rules.toml"
 done < <(grep -rhoE '^[[:space:]]*title: "dwm [^"]+"' "$repo/config/quickshell" | sed 's/.*title: "\(.*\)"/\1/' | sort -u)
 
+# ── the terminal (#552) ─────────────────────────────────────────────────
+# The old default terminal moves to dwm-terminal; a terminal the user named
+# stays.
+rm -f "$hotkeys" "$hotkeys".bak.*
+printf '%s\n' '[vars]' 'terminal = "alacritty"' >"$hotkeys"
+run --profile core >/dev/null 2>&1
+grep -Fxq 'terminal = "dwm-terminal"' "$hotkeys" || fail "the old terminal default was not moved: $(cat "$hotkeys")"
+[[ $(grep -Fxc 'terminal = "dwm-terminal"' "$repo/config/hotkeys.toml") == 1 ]] ||
+	fail 'the shipped hotkeys.toml does not name dwm-terminal as the migration does'
+printf '%s\n' '[vars]' 'terminal = "kitty"' >"$hotkeys"
+run --profile core >/dev/null 2>&1
+grep -Fxq 'terminal = "kitty"' "$hotkeys" || fail "a terminal the user chose was changed: $(cat "$hotkeys")"
+rm -f "$hotkeys" "$hotkeys".bak.*
+
+# Thunar's seeded Open Terminal Here moves from Alacritty to dwm-terminal, as
+# the shipped action is now; an action the user changed is left alone.
+uca=$home/.config/Thunar/uca.xml
+mkdir -p "${uca%/*}"
+# The action as install-user seeded it before 2026.12.
+cat >"$uca" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<actions>
+  <action>
+    <icon>utilities-terminal</icon>
+    <name>Open Terminal Here</name>
+    <unique-id>lyona-open-terminal-here</unique-id>
+    <command>alacritty --working-directory %f</command>
+    <description>Open Alacritty in this directory</description>
+    <patterns>*</patterns>
+    <startup-notify/>
+    <directories/>
+  </action>
+</actions>
+XML
+chmod 640 "$uca"
+seeded=$(cat "$uca")
+out=$(run --profile core 2>&1)
+cmp -s "$uca" "$repo/config/Thunar/uca.xml" || fail "the seeded Thunar action was not moved: $(cat "$uca")"
+[[ $(stat -c %a "$uca") == 640 ]] || fail "uca.xml's mode changed to $(stat -c %a "$uca")"
+set -- "$uca".bak.*
+[[ -f $1 && $(cat "$1") == "$seeded" ]] || fail 'the previous uca.xml was not backed up as it was'
+grep -Fq 'Open Terminal Here now opens dwm-terminal' <<<"$out" || fail "the Thunar move was not said: $out"
+after=$(cat "$uca")
+run --profile core >/dev/null 2>&1
+[[ $(cat "$uca") == "$after" ]] || fail 'a second run changed uca.xml'
+rm -f "$uca".bak.*
+printf '%s\n' "${seeded//--working-directory %f/--working-directory %f -o font.size=14}" >"$uca"
+edited=$(cat "$uca")
+run --profile core >/dev/null 2>&1
+[[ $(cat "$uca") == "$edited" ]] || fail 'a Thunar action the user changed was moved'
+rm -f "$uca"
+
 # ── wiring ───────────────────────────────────────────────────────────────
 grep -Fq 'scripts/lyona-reconcile-user' "$repo/Makefile" || fail 'make install-user does not run lyona-reconcile-user'
 # A failure is a warning there too, so the rest of install-user (stamp-user) runs.

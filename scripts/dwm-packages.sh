@@ -142,11 +142,9 @@ dwm_packages() {
 		;;
 	arch:system-management-optional)
 		# Delegated administration targets. Each one missing disables only its
-		# own `*-open` action; readable state is unaffected.
-		# arch-audit adds CVE severity that the alpm sync database does not
-		# carry; it needs the network and does not cover CachyOS packages.
-		printf '%s\n' \
-			system-config-printer arch-audit
+		# own `*-open` action; readable state is unaffected. (arch-audit was
+		# here and nothing used it; it was dropped with the Rust tools, #552.)
+		printf '%s\n' system-config-printer
 		;;
 	arch:gaming)
 		# x86_64 only: it needs multilib, which Arch Linux ARM does not have.
@@ -280,25 +278,26 @@ dwm_packages() {
 	# What scripts/install-mybash checks for and installs before it clones the
 	# configuration (S12-15); install.sh installs arch:shell first.
 	arch:mybash-bootstrap)
-		printf '%s\n' bash bash-completion tar bat tree unzip fontconfig git fzf
+		printf '%s\n' bash bash-completion tar highlight tree unzip fontconfig git fzf
 		;;
 	arch:xscreensaver)
 		printf '%s\n' xscreensaver
 		;;
 	arch:shell)
 		# The interactive shell configuration from technicks89/mybash. Its own
-		# setup.sh pipes an installer from starship.rs and pulls an unpinned
-		# Nerd Font archive; both come from the repositories here instead, and
-		# the font we already ship covers the glyphs its prompt uses.
+		# setup.sh pulls an unpinned Nerd Font archive; the font comes from the
+		# repositories here instead.
 		#
-		# starship, zoxide and fastfetch are what the configuration is for:
-		# its .bashrc guards each behind command -v, so a missing one is not
-		# an error -- it silently leaves you with a stock bash prompt and no
-		# fetch, which is the feature simply not working. The rest back its
-		# aliases.
+		# z, fzf and fastfetch are what the configuration is for: its .bashrc
+		# guards each one, so a missing one is not an error -- it silently
+		# leaves you without the directory jumper or the fetch, which is the
+		# feature simply not working. Its prompt is git-prompt.sh, which comes
+		# with git. highlight backs its hl function, the rest its aliases. No
+		# Rust tools (#552): z replaced zoxide, highlight bat, git-prompt.sh
+		# starship.
 		printf '%s\n' \
-			starship zoxide fzf fastfetch \
-			bat tree trash-cli bash-completion
+			z fzf fastfetch git \
+			highlight tree trash-cli bash-completion
 		;;
 	arch:fonts)
 		printf '%s\n' noto-fonts-emoji noto-fonts
@@ -320,10 +319,19 @@ dwm_packages() {
 		printf '%s\n' lightdm lightdm-slick-greeter
 		;;
 	arch:terminal)
-		printf '%s\n' alacritty kitty
+		# The fallbacks install.sh tries one at a time when the primary set
+		# did not install.
+		printf '%s\n' kitty xfce4-terminal
 		;;
 	arch:terminal-primary)
-		printf '%s\n' alacritty
+		# All three, and dwm-terminal opens the best this machine can run
+		# (#552): Ghostty with OpenGL 4.3, kitty with 3.3, xfce4-terminal
+		# otherwise (it draws on the CPU: the Raspberry Pi 4, old GPUs).
+		# Ghostty is not packaged for Arch Linux ARM, so aarch64 starts at
+		# kitty. glxinfo (mesa-utils) reads the OpenGL version; tmux is the
+		# optional terminal workspace (DWM_TMUX=1).
+		dwm_x86_64_only ghostty
+		printf '%s\n' kitty xfce4-terminal mesa-utils tmux
 		;;
 	arch:media)
 		# Fresh-install media and image defaults (upstream #308): Celluloid

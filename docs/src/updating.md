@@ -99,7 +99,8 @@ lyona-cachyos sync-packagekit` (see "CachyOS repositories and kernel" in
   ```
 
   Saving the file applies it through dwm's hot reload. Terminals other than
-  Alacritty, kitty, st and xterm cannot be given the class, and always tile.
+  Ghostty, kitty, xfce4-terminal, st and xterm cannot be given the class, and
+  always tile.
 
 ## Topgrade
 

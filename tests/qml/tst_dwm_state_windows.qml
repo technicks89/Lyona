@@ -26,13 +26,13 @@ TestCase {
 
     function test_parseWindows_splits_fields_and_rejoins_title_around_embedded_colons() {
         const windows = WindowsLib.parseWindows(
-            "0xaa:3:alacritty:Term one|0xbb:1:firefox:Firefox page|0xcc:0:alacritty:");
+            "0xaa:3:kitty:Term one|0xbb:1:firefox:Firefox page|0xcc:0:kitty:");
 
         compare(windows.length, 3, "One entry per window, no dedup by class");
 
         compare(windows[0].windowId, "0xaa");
         compare(windows[0].desktop, 3, "desktop is parsed as a number");
-        compare(windows[0].appClass, "alacritty");
+        compare(windows[0].appClass, "kitty");
         compare(windows[0].title, "Term one");
 
         compare(windows[1].windowId, "0xbb");
@@ -43,7 +43,7 @@ TestCase {
         // No title at all: empty string, not undefined and not a crash.
         compare(windows[2].windowId, "0xcc");
         compare(windows[2].desktop, 0);
-        compare(windows[2].appClass, "alacritty");
+        compare(windows[2].appClass, "kitty");
         compare(windows[2].title, "");
     }
 
@@ -63,7 +63,7 @@ TestCase {
     }
 
     function test_decodeClass_plain_value_is_unchanged() {
-        compare(WindowsLib.decodeClass("alacritty"), "alacritty", "No encoded sequences: a safe no-op");
+        compare(WindowsLib.decodeClass("kitty"), "kitty", "No encoded sequences: a safe no-op");
     }
 
     function test_decodeClass_malformed_percent_sequence_does_not_throw() {
@@ -170,13 +170,13 @@ TestCase {
     }
 
     function test_windowsByTag_decorates_each_window_without_losing_its_fields() {
-        const windows = WindowsLib.parseWindows("0xaa:3:alacritty:Term one|0xbb:7:firefox:Web");
+        const windows = WindowsLib.parseWindows("0xaa:3:kitty:Term one|0xbb:7:firefox:Web");
         const resolved = WindowsLib.windowsByTag(windows, twoMonitorRows(), 9);
 
         compare(resolved.length, 2);
 
         compare(resolved[0].windowId, "0xaa");
-        compare(resolved[0].appClass, "alacritty");
+        compare(resolved[0].appClass, "kitty");
         compare(resolved[0].title, "Term one");
         compare(resolved[0].tagIndex, 3);
         compare(resolved[0].monitorIndex, 0);
@@ -187,7 +187,7 @@ TestCase {
     }
 
     function test_windowsByTag_uses_screen_count_when_rows_are_empty() {
-        const windows = WindowsLib.parseWindows("0xaa:3:alacritty:Term|0xbb:7:firefox:Web");
+        const windows = WindowsLib.parseWindows("0xaa:3:kitty:Term|0xbb:7:firefox:Web");
         const resolved = WindowsLib.windowsByTag(windows, [], 9, 2);
 
         compare(resolved[0].monitorIndex, 0);
@@ -206,7 +206,7 @@ TestCase {
         // Deliberately out of tag order and with a class repeated across two
         // different tags, to pin that grouping is by tag, not by class.
         const windows = WindowsLib.parseWindows(
-            "0xdd:7:firefox:Web|0xaa:3:alacritty:Term one|0xcc:3:alacritty:Term two");
+            "0xdd:7:firefox:Web|0xaa:3:kitty:Term one|0xcc:3:kitty:Term two");
         const groups = WindowsLib.groupByTag(windows, twoMonitorRows(), nineNames);
 
         compare(groups.length, 2, "Only the two occupied tags produce a group, ascending");
@@ -224,7 +224,7 @@ TestCase {
         // fallback lands on tag 0, and with workspaceNames empty even that
         // has no label to look up -- must fall back to a 1-based number, not
         // an undefined/crashing array access.
-        const windows = WindowsLib.parseWindows("0xaa:5:alacritty:Term");
+        const windows = WindowsLib.parseWindows("0xaa:5:kitty:Term");
         const groups = WindowsLib.groupByTag(windows, [], []);
 
         compare(groups.length, 1);
@@ -238,7 +238,7 @@ TestCase {
 
     function test_groupByTag_honours_the_fallback_screen_count_like_windowsByTag_does() {
         // Tag 5 (workspace 6) is the second monitor's first with 2 monitors.
-        const windows = WindowsLib.parseWindows("0xaa:5:alacritty:Term");
+        const windows = WindowsLib.parseWindows("0xaa:5:kitty:Term");
         const groups = WindowsLib.groupByTag(windows, [], nineNames, 2);
 
         compare(groups.length, 1);
@@ -259,7 +259,7 @@ TestCase {
     // can select "the next card" without re-deriving the traversal order.
     function test_groupByTag_assigns_flatIndex_sequentially_across_groups() {
         const windows = WindowsLib.parseWindows(
-            "0xdd:7:firefox:Web|0xaa:3:alacritty:One|0xcc:3:alacritty:Two|0xbb:0:firefox:Three");
+            "0xdd:7:firefox:Web|0xaa:3:kitty:One|0xcc:3:kitty:Two|0xbb:0:firefox:Three");
         const groups = WindowsLib.groupByTag(windows, twoMonitorRows(), nineNames);
 
         compare(groups.length, 3, "Three occupied tags: 0, 3, 7");
@@ -274,7 +274,7 @@ TestCase {
 
     // #280 VM: each monitor's panel names its own monitor's window.
     function test_titleForMonitor_names_each_monitors_own_window() {
-        const windows = WindowsLib.parseWindows("0xaa:0:alacritty:Term one|0xbb:5:firefox:Docs page");
+        const windows = WindowsLib.parseWindows("0xaa:0:kitty:Term one|0xbb:5:firefox:Docs page");
         const monitors = ["0xaa", "0xbb", ""];
 
         compare(WindowsLib.titleForMonitor(monitors, 0, "0xaa", "Term|one", windows), "Term|one",
@@ -289,19 +289,19 @@ TestCase {
     }
 
     function test_titleForMonitor_without_the_property_keeps_the_active_title() {
-        const windows = WindowsLib.parseWindows("0xaa:0:alacritty:Term one");
+        const windows = WindowsLib.parseWindows("0xaa:0:kitty:Term one");
 
         compare(WindowsLib.titleForMonitor([], 1, "0xaa", "Term one", windows), "Term one",
             "An older dwm, still running after an update, keeps today's behaviour");
     }
 
     function test_groupByTag_flatIndex_does_not_disturb_other_fields() {
-        const windows = WindowsLib.parseWindows("0xaa:3:alacritty:Term one");
+        const windows = WindowsLib.parseWindows("0xaa:3:kitty:Term one");
         const groups = WindowsLib.groupByTag(windows, twoMonitorRows(), nineNames);
         const win = groups[0].windows[0];
 
         compare(win.windowId, "0xaa");
-        compare(win.appClass, "alacritty");
+        compare(win.appClass, "kitty");
         compare(win.title, "Term one");
         compare(win.tagIndex, 3);
         compare(win.monitorIndex, 0);

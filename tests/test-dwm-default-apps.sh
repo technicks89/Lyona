@@ -156,13 +156,13 @@ sed 's/^Exec=.*/Exec=\/missing-dwm-test-image-viewer %F/' \
 cp "$work/data/applications/firefox.desktop" "$work/data/applications/nodisplay-browser.desktop"
 printf 'NoDisplay=true\n' >>"$work/data/applications/nodisplay-browser.desktop"
 
-cat >"$work/data/applications/Alacritty.desktop" <<'DESKTOP'
+cat >"$work/data/applications/com.mitchellh.ghostty.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=Alacritty
+Name=Ghostty
 Categories=System;TerminalEmulator;
-TryExec=alacritty
-Exec=alacritty
+TryExec=ghostty
+Exec=ghostty
 DESKTOP
 
 cat >"$work/data/applications/kitty.desktop" <<'DESKTOP'
@@ -340,7 +340,7 @@ cat >"$work/bin/xdg-open" <<'SCRIPT'
 printf '%s\n' "$1" >"${DWM_TEST_STATE:?}/opened"
 SCRIPT
 
-for command_name in alacritty kitty firefox brave files editor sxiv; do
+for command_name in ghostty kitty firefox brave files editor sxiv; do
 	cat >"$work/bin/$command_name" <<'SCRIPT'
 #!/bin/sh
 exit 0
@@ -366,7 +366,7 @@ chmod 640 "$work/home/.config/mimeapps.list"
 
 cat >"$work/home/.config/lyona/hotkeys.toml" <<'EOF'
 [vars]
-terminal = "alacritty"
+terminal = "ghostty"
 webapp = "webapp-launch"
 
 keys = [
@@ -463,7 +463,7 @@ snapshot=$(run_helper snapshot)
 [[ ${snapshot%%$'\n'*} == $'defaults-protocol\t1\t0' ]]
 grep -Fqx $'provider\tdefaults\tavailable\tuser-session\tDefault applications and MIME state' <<<"$snapshot"
 grep -Fqx $'role\tbrowser\tavailable\tbrave.desktop\tBrave\txdg-settings\tDefault browser is readable' <<<"$snapshot"
-grep -Fqx $'role\tterminal\tavailable\tAlacritty.desktop\tAlacritty\thotkeys.toml\tTerminal hotkey selection is readable' <<<"$snapshot"
+grep -Fqx $'role\tterminal\tavailable\tcom.mitchellh.ghostty.desktop\tGhostty\thotkeys.toml\tTerminal hotkey selection is readable' <<<"$snapshot"
 grep -Fqx $'role\tfile-manager\tavailable\torg.example.Files.desktop\tFiles\txdg-mime\tDefault file manager is readable' <<<"$snapshot"
 grep -Fqx $'candidate\tbrowser\tfirefox.desktop\tFirefox\tavailable\t\tInstalled desktop entry' <<<"$snapshot"
 grep -Fqx $'candidate\tterminal\tkitty.desktop\tkitty\tavailable\tkitty\tInstalled desktop entry' <<<"$snapshot"
@@ -780,11 +780,11 @@ result=$(run_helper reset-role terminal)
 [[ $result == $'defaults-result\t1\t0\treset-role\tterminal\t\tok' ]]
 [[ $(sha256sum "$work/home/.config/lyona/hotkeys.toml") == "$hotkeys_before" ]]
 
-sed -i 's/terminal = "alacritty"/  terminal = "alacritty"  # preserve terminal choice/' \
+sed -i 's/terminal = "ghostty"/  terminal = "ghostty"  # preserve terminal choice/' \
 	"$work/home/.config/lyona/hotkeys.toml"
 commented_hotkeys_before=$(sha256sum "$work/home/.config/lyona/hotkeys.toml")
 snapshot=$(run_helper snapshot)
-grep -Fqx $'role\tterminal\tavailable\tAlacritty.desktop\tAlacritty\thotkeys.toml\tTerminal hotkey selection is readable' <<<"$snapshot"
+grep -Fqx $'role\tterminal\tavailable\tcom.mitchellh.ghostty.desktop\tGhostty\thotkeys.toml\tTerminal hotkey selection is readable' <<<"$snapshot"
 result=$(run_helper set-role terminal kitty.desktop)
 [[ $result == $'defaults-result\t1\t0\tset-role\tterminal\tkitty.desktop\tok' ]]
 grep -Fqx '  terminal = "kitty"  # preserve terminal choice' \
@@ -794,7 +794,7 @@ result=$(run_helper reset-role terminal)
 [[ $(sha256sum "$work/home/.config/lyona/hotkeys.toml") == "$commented_hotkeys_before" ]]
 
 cp "$work/home/.config/lyona/hotkeys.toml" "$work/hotkeys.valid-comment"
-sed -i 's/  terminal = .*/terminal = "alacritty" trailing = "injection" # invalid/' \
+sed -i 's/  terminal = .*/terminal = "ghostty" trailing = "injection" # invalid/' \
 	"$work/home/.config/lyona/hotkeys.toml"
 malformed_hotkeys_before=$(sha256sum "$work/home/.config/lyona/hotkeys.toml")
 snapshot=$(run_helper snapshot)
@@ -802,7 +802,7 @@ grep -Fq $'role\tterminal\trestricted\t\t\thotkeys.toml\t' <<<"$snapshot"
 expect_status 1 run_helper set-role terminal kitty.desktop
 [[ $(sha256sum "$work/home/.config/lyona/hotkeys.toml") == "$malformed_hotkeys_before" ]]
 cp "$work/hotkeys.valid-comment" "$work/home/.config/lyona/hotkeys.toml"
-sed -i 's/  terminal = .*/terminal = "alacritty # unterminated/' \
+sed -i 's/  terminal = .*/terminal = "ghostty # unterminated/' \
 	"$work/home/.config/lyona/hotkeys.toml"
 unterminated_hotkeys_before=$(sha256sum "$work/home/.config/lyona/hotkeys.toml")
 snapshot=$(run_helper snapshot)
@@ -819,11 +819,23 @@ expect_status 1 run_helper set-role terminal kitty.desktop
 [[ $(sha256sum "$work/home/.config/lyona/hotkeys.toml") == "$duplicate_hotkeys_before" ]]
 mv "$work/hotkeys.valid-comment" "$work/home/.config/lyona/hotkeys.toml"
 
-sed -i 's/terminal = "alacritty"/terminal = "st"/' \
+sed -i 's/terminal = "ghostty"/terminal = "st"/' \
 	"$work/home/.config/lyona/hotkeys.toml"
 snapshot=$(run_helper snapshot)
 grep -Fqx $'role\tterminal\trestricted\t\t\thotkeys.toml\tCustom terminal command: st' <<<"$snapshot"
-sed -i 's/terminal = "st"/terminal = "alacritty"/' \
+sed -i 's/terminal = "st"/terminal = "ghostty"/' \
+	"$work/home/.config/lyona/hotkeys.toml"
+
+# The shipped default leaves the choice to dwm-terminal (#552): shown as the
+# terminal it opens now, Ghostty without a display to ask, kitty with OpenGL
+# 3.3.
+sed -i 's/terminal = "ghostty"/terminal = "dwm-terminal"/' \
+	"$work/home/.config/lyona/hotkeys.toml"
+snapshot=$(env -u DISPLAY "${env_common[@]}" "$BASH_BIN" "$HELPER" snapshot)
+grep -Fqx $'role\tterminal\tavailable\tcom.mitchellh.ghostty.desktop\tGhostty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"
+snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL_GL=3.3 "$BASH_BIN" "$HELPER" snapshot)
+grep -Fqx $'role\tterminal\tavailable\tkitty.desktop\tkitty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"
+sed -i 's/terminal = "dwm-terminal"/terminal = "ghostty"/' \
 	"$work/home/.config/lyona/hotkeys.toml"
 
 cp "$work/home/.config/lyona/hotkeys.toml" "$work/hotkeys.target"
@@ -1112,7 +1124,7 @@ if command -v inotifywait >/dev/null 2>&1; then
 	printf 'unrelated\n' >"$absent_config/browser/deep/file"
 	sleep 0.1
 	[[ $(stat -c %s "$work/watch-absent.out") -eq $steady_output_size ]]
-	printf '[vars]\nterminal = "alacritty"\n' >"$absent_config/lyona/hotkeys.toml"
+	printf '[vars]\nterminal = "ghostty"\n' >"$absent_config/lyona/hotkeys.toml"
 	for _ in {1..100}; do
 		grep -Fq hotkeys.toml "$work/watch-absent.out" 2>/dev/null && break
 		sleep 0.02
@@ -1139,7 +1151,7 @@ if command -v inotifywait >/dev/null 2>&1; then
 
 	raced_config=$work/watch-setup-race
 	mkdir -p "$raced_config/lyona"
-	printf '[vars]\nterminal = "alacritty"\n' >"$raced_config/lyona/hotkeys.toml"
+	printf '[vars]\nterminal = "ghostty"\n' >"$raced_config/lyona/hotkeys.toml"
 	setup_marker=$work/watch-setup-race.marker
 	setup_root_pid_file=$work/watch-setup-root.pid
 	env "${env_common[@]}" XDG_CONFIG_HOME="$raced_config" \

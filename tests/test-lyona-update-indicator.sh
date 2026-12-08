@@ -123,7 +123,7 @@ rules=$XDG_CONFIG_HOME/lyona/window-rules.toml
 float_rule() { run status | awk -F '\t' '$2 == "float-rule" { print $3 }'; }
 # Read as dwm reads it, through lyona-toml (Sync Sprint 16 R16-44).
 rules_file() { printf 'rules = [\n%s\n]\n' "$1" >"$rules"; }
-rules_file '  { class="Alacritty", isterminal=1 },'
+rules_file '  { class="kitty", isterminal=1 },'
 [[ $(float_rule) == missing ]] || fail 'a rules file without the rule read as present'
 rules_file '  # { class="lyona-update-float", isfloating=1 },'
 [[ $(float_rule) == missing ]] || fail 'a commented-out rule read as present'

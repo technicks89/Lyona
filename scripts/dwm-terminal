@@ -8,13 +8,16 @@ lyona_lib=${BASH_SOURCE[0]%/*}
 # shellcheck source=scripts/dwm-xdg.sh
 . "$lyona_lib/dwm-xdg.sh"
 
-DEFAULT_TERMINALS=(
-	alacritty
-	kitty
-	st
-	warp-terminal
-	xterm
-)
+# The terminals Lyona installs, best first (#552). Ghostty and kitty draw with
+# the GPU and need desktop OpenGL (Ghostty about 4.3, kitty 3.3); xfce4-terminal
+# draws on the CPU and runs anywhere. Which one this machine gets is decided
+# here, at launch, not at install: the ISO installer has no display to ask, and
+# GPUs change. The others are what a user may have installed instead.
+GPU_TERMINALS=(ghostty kitty)
+CPU_TERMINAL=xfce4-terminal
+OTHER_TERMINALS=(st xterm warp-terminal)
+GHOSTTY_GL=403
+KITTY_GL=303
 
 print_only=0
 if [[ ${1:-} == "--print-command" ]]; then
@@ -22,38 +25,142 @@ if [[ ${1:-} == "--print-command" ]]; then
 	shift
 fi
 
-find_herdr() {
-	local candidate
+# shellcheck disable=SC2034 # lyona_xdg_dirs sets all four
+config_home='' data_home='' state_home='' cache_home=''
+lyona_xdg_dirs lenient
+gl_cache=$cache_home/lyona/terminal-gl
 
-	case ${DWM_HERDR:-0} in
-	1 | true | yes) ;;
-	*) return 1 ;;
+# What changes when the GPU or its driver does: the DRM devices and their
+# drivers, the kernel, and the GL libraries' dates. The cached version is
+# used only while this stays the same.
+gpu_fingerprint() {
+	local device lib
+	{
+		for device in "${DWM_TERMINAL_DRM_ROOT:-/sys/class/drm}"/card[0-9]*/device; do
+			[[ -e $device ]] || continue
+			printf '%s %s %s\n' "$(cat "$device/vendor" 2>/dev/null)" "$(cat "$device/device" 2>/dev/null)" \
+				"$(basename "$(readlink "$device/driver" 2>/dev/null)" 2>/dev/null)"
+		done | sort -u
+		uname -r
+		for lib in ${DWM_TERMINAL_GL_LIBS:-/usr/lib/libGLX_mesa.so.0 /usr/lib/libGLX_nvidia.so.0 /usr/lib/libGL.so.1}; do
+			[[ ! -e $lib ]] || stat -Lc '%n %Y' "$lib" 2>/dev/null
+		done
+	} | cksum | cut -d' ' -f1
+}
+
+# The desktop OpenGL version as MAJOR*100+MINOR, from glxinfo -B: the core
+# profile version where the driver has one, else the plain one. A software
+# renderer (llvmpipe, softpipe) counts as none: a GPU terminal on it is slow.
+# Fails, so nothing is cached, when there is no display or no glxinfo.
+probe_gl() {
+	local out renderer version major minor
+	[[ -n ${DISPLAY:-} ]] && command -v glxinfo >/dev/null 2>&1 || return 1
+	out=$(timeout 5 glxinfo -B 2>/dev/null) || return 1
+	renderer=$(sed -n 's/^[[:space:]]*OpenGL renderer string: //p' <<<"$out")
+	case $renderer in
+	*llvmpipe* | *softpipe* | *SWR*)
+		printf '0\n'
+		return 0
+		;;
 	esac
+	version=$(sed -n 's/^[[:space:]]*OpenGL core profile version string: \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' <<<"$out")
+	[[ -n $version ]] ||
+		version=$(sed -n 's/^[[:space:]]*OpenGL version string: \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' <<<"$out")
+	[[ -n $version ]] || return 1
+	read -r major minor <<<"$version"
+	printf '%d\n' "$((10#$major * 100 + 10#$minor))"
+}
 
-	if [[ -n ${DWM_HERDR_COMMAND:-} ]]; then
-		if command -v "$DWM_HERDR_COMMAND" >/dev/null 2>&1; then
-			command -v "$DWM_HERDR_COMMAND"
-			return
-		fi
-		if [[ -x $DWM_HERDR_COMMAND ]]; then
-			printf '%s\n' "$DWM_HERDR_COMMAND"
-			return
-		fi
-		return 1
+# MAJOR.MINOR as MAJOR*100+MINOR.
+gl_number() {
+	[[ $1 =~ ^([0-9]+)\.([0-9]+)$ ]] || return 1
+	printf '%d\n' "$((10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]}))"
+}
+
+# This machine's OpenGL version: DWM_TERMINAL_GL when set (to try a tier, or
+# to correct a wrong probe), else the cached probe for this GPU and driver,
+# else a new probe, cached.
+machine_gl() {
+	local key cached_key cached_gl value
+	if [[ -n ${DWM_TERMINAL_GL:-} ]]; then
+		gl_number "$DWM_TERMINAL_GL" && return 0
+		printf 'dwm-terminal: DWM_TERMINAL_GL must be MAJOR.MINOR, like 3.3; ignored\n' >&2
 	fi
+	key=$(gpu_fingerprint 2>/dev/null) || key=
+	if [[ -f $gl_cache && ! -L $gl_cache ]] && IFS=$'\t' read -r cached_key cached_gl <"$gl_cache" &&
+		[[ $cached_key == "$key" && $cached_gl =~ ^[0-9]+$ ]]; then
+		printf '%s\n' "$cached_gl"
+		return 0
+	fi
+	value=$(probe_gl) || return 1
+	if mkdir -p "${gl_cache%/*}" 2>/dev/null && [[ ! -L $gl_cache ]]; then
+		if ! { printf '%s\t%s\n' "$key" "$value" >"$gl_cache.$$" && mv -f "$gl_cache.$$" "$gl_cache"; } 2>/dev/null; then
+			rm -f "$gl_cache.$$"
+		fi
+	fi
+	printf '%s\n' "$value"
+}
 
-	if candidate=$(command -v herdr 2>/dev/null); then
-		printf '%s\n' "$candidate"
+# The terminals to try when the user chose none, best for this machine first:
+# from its tier down, then the others, then any GPU terminal above it as a last
+# resort (one that may not start beats none). Unknown OpenGL (no display, no
+# glxinfo) starts at the top: the terminal says so itself if it cannot run.
+automatic_terminals() {
+	local gl
+	if ! gl=$(machine_gl); then
+		printf '%s\n' "${GPU_TERMINALS[@]}" "$CPU_TERMINAL" "${OTHER_TERMINALS[@]}"
 		return
 	fi
-
-	candidate="${HOME:-}/.local/bin/herdr"
-	if [[ -n ${HOME:-} && -x $candidate ]]; then
-		printf '%s\n' "$candidate"
-		return
+	if ((gl >= GHOSTTY_GL)); then
+		printf '%s\n' ghostty kitty "$CPU_TERMINAL" "${OTHER_TERMINALS[@]}"
+	elif ((gl >= KITTY_GL)); then
+		printf '%s\n' kitty "$CPU_TERMINAL" "${OTHER_TERMINALS[@]}" ghostty
+	else
+		printf '%s\n' "$CPU_TERMINAL" "${OTHER_TERMINALS[@]}" kitty ghostty
 	fi
+}
 
+# How TERMINAL runs a command given after it: the option that takes the rest of
+# the command line (xfce4-terminal's -e takes a single string; kitty takes the
+# command itself).
+exec_option() {
+	case ${1##*/} in
+	kitty) ;;
+	xfce4-terminal) printf '%s\n' -x ;;
+	*) printf '%s\n' -e ;;
+	esac
+}
+
+# tmux in every plain terminal, when asked for (DWM_TMUX=1). DWM_HERDR=1, from
+# when this was Herdr, still works for one release (#552).
+tmux_wanted() {
+	case ${DWM_TMUX:-} in
+	1 | true | yes) return 0 ;;
+	0 | false | no) return 1 ;;
+	esac
+	case ${DWM_HERDR:-0} in
+	1 | true | yes)
+		printf 'dwm-terminal: DWM_HERDR is replaced by DWM_TMUX=1 (tmux); it stops working in the next release\n' >&2
+		return 0
+		;;
+	esac
 	return 1
+}
+
+# The tmux command line, one word a line: Lyona's configuration unless the user
+# has their own (~/.tmux.conf or ~/.config/tmux/tmux.conf).
+tmux_command() {
+	local tmux conf
+	tmux=$(command -v tmux 2>/dev/null) || return 1
+	printf '%s\n' "$tmux"
+	if [[ ! -e $config_home/tmux/tmux.conf && ! -e ${HOME:-/nonexistent}/.tmux.conf ]]; then
+		case $lyona_lib in
+		*lib/lyona) conf=$lyona_lib/../../share/lyona/xdg/tmux/tmux.conf ;;
+		*) conf=$lyona_lib/../config/tmux/tmux.conf ;;
+		esac
+		[[ ! -f $conf ]] || printf '%s\n' -f "$conf"
+	fi
+	printf '%s\n' new-session
 }
 
 configured_terminal() {
@@ -84,6 +191,9 @@ configured_terminal() {
 	done <"$config"
 	[[ $count -eq 1 ]] || return 1
 	[[ $value =~ ^[A-Za-z0-9._+-]+$ ]] || return 1
+	# The default hotkeys.toml names this launcher itself (#552): the choice
+	# below, not a terminal to run.
+	[[ $value != dwm-terminal ]] || return 1
 	printf '%s\n' "$value"
 }
 
@@ -97,7 +207,15 @@ if terminal=$(configured_terminal 2>/dev/null); then
 	terminals+=("$terminal")
 fi
 
-terminals+=("${DEFAULT_TERMINALS[@]}")
+# The automatic choice only when it is needed: a chosen terminal that is
+# installed never waits on glxinfo.
+for terminal in "${terminals[@]}"; do
+	command -v "$terminal" >/dev/null 2>&1 && break
+	terminal=
+done
+if [[ -z ${terminal:-} ]]; then
+	mapfile -t terminals < <(automatic_terminals)
+fi
 
 for terminal in "${terminals[@]}"; do
 	if command -v "$terminal" >/dev/null 2>&1; then
@@ -106,8 +224,14 @@ for terminal in "${terminals[@]}"; do
 			exit 0
 		fi
 
-		if (($# == 0)) && herdr=$(find_herdr); then
-			exec "$terminal" -e "$herdr"
+		mapfile -t option < <(exec_option "$terminal")
+		if (($# == 0)) && tmux_wanted && mapfile -t tmux_argv < <(tmux_command) && ((${#tmux_argv[@]} > 0)); then
+			exec "$terminal" "${option[@]}" "${tmux_argv[@]}"
+		fi
+		# -e COMMAND...: the terminal's own way of running a command.
+		if [[ ${1:-} == -e ]]; then
+			shift
+			exec "$terminal" "${option[@]}" "$@"
 		fi
 
 		exec "$terminal" "$@"
@@ -117,7 +241,7 @@ done
 printf '%s\n' \
 	'dwm-terminal: no supported terminal emulator found.' \
 	'' \
-	'Install one of: alacritty, kitty, st, warp-terminal, xterm.' \
+	'Install one of: ghostty, kitty, xfce4-terminal, st, xterm.' \
 	'Or set DWM_TERMINAL to an installed terminal command.' >&2
 
 exit 127

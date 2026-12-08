@@ -196,7 +196,7 @@ Add or change bindings without recompiling. Save the file and they apply instant
 
 ```toml
 [vars]
-terminal = "alacritty"
+terminal = "dwm-terminal"
 webapp   = "webapp-launch"
 
 keys = [
@@ -205,19 +205,28 @@ keys = [
 ]
 ```
 
-The default binding launches Alacritty directly. The `dwm-terminal` helper is
-available to delegated tools that need a terminal selection fallback; it also
-prefers Alacritty and opens the emulator directly by default. Explicit
-arguments such as `dwm-terminal -e command` retain their direct execution
-contract.
+The default binding launches `dwm-terminal`, which opens the best terminal the
+GPU can run: Ghostty with OpenGL 4.3 or later, kitty with OpenGL 3.3,
+xfce4-terminal otherwise (it draws on the CPU, so it suits the Raspberry Pi 4,
+old GPUs and virtual machines). It reads the OpenGL version once with
+`glxinfo -B` and keeps it in `~/.cache/lyona/terminal-gl`; a GPU, driver,
+kernel or Mesa change makes it read it again. Arch Linux ARM has no Ghostty,
+so there the choice starts at kitty.
 
-Thunar's seeded **Open Terminal Here** action launches Alacritty directly in
-the selected directory, matching the normal `Super` + `X` default. Existing
-Thunar custom actions are preserved during installation and upgrades.
+To choose yourself, name a terminal instead of `dwm-terminal` in `[vars]`
+(Settings -> Defaults does this), or set `DWM_TERMINAL` in the session
+environment. `DWM_TERMINAL_GL=3.3` tries a tier without changing anything
+else. `dwm-terminal -e command` runs a command in whichever terminal it opens.
 
-Set `DWM_TERMINAL` to choose another emulator for `dwm-terminal`. Herdr is an
-optional layer: install it explicitly, set `DWM_HERDR=1`, and run
-`dwm-terminal`. Set `DWM_HERDR_COMMAND` to select a different Herdr binary.
+Thunar's seeded **Open Terminal Here** action opens `dwm-terminal` in the
+selected directory. Existing Thunar custom actions are preserved during
+installation and upgrades.
+
+Set `DWM_TMUX=1` in the session environment to open every plain terminal in
+tmux. It uses `~/.config/tmux/tmux.conf` or `~/.tmux.conf` when you have one,
+and Lyona's own (mouse on, splits with `|` and `-`) otherwise. Commands such as
+`dwm-terminal -e htop` never open in tmux. `DWM_HERDR=1`, from the Herdr
+workspace tmux replaced, still works in the 2026.12 releases, with a warning.
 
 Default applications use freedesktop settings. Run `dwm-default-apps browsers`
 to list browser desktop files, `dwm-default-apps set-browser firefox.desktop`

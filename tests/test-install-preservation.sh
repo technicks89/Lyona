@@ -532,7 +532,8 @@ cp -p "$CUSTOM_HOME/.config/lyona/config.h" "$WORK_DIR/user-config.h"
 install_custom
 cmp "$WORK_DIR/user-config.h" "$CUSTOM_HOME/.config/lyona/config.h"
 cp -p "$WORK_DIR/config.h.saved" "$TEST_REPO/config.h"
-grep -Fqx '    <command>alacritty --working-directory %f</command>' \
+# shellcheck disable=SC2016 # the literal action, $1 included
+grep -Fqx '    <command>sh -c '\''cd -- "$1" &amp;&amp; exec dwm-terminal'\'' sh %f</command>' \
 	"$FRESH_CONFIG_HOME/Thunar/uca.xml"
 # S12-13: install-user creates no per-user data directory, so only the
 # directories it does create (config, and .local via the state stamp) are checked.

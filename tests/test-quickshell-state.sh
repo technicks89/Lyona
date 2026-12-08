@@ -75,7 +75,7 @@ case "\$window:\$*" in
 0xaa:*WM_CLASS*)
 	printf '_NET_WM_DESKTOP(CARDINAL) = 3\n'
 	printf '_NET_WM_PID(CARDINAL) = $own_pid\n'
-	printf 'WM_CLASS(STRING) = "alacritty", "Alacritty"\n'
+	printf 'WM_CLASS(STRING) = "kitty", "kitty"\n'
 	# Both present: _NET_WM_NAME must win over the stale WM_NAME, and its
 	# "|" (the windows= field separator) must not survive into the field.
 	# Once title-changed exists, this regular (non-spy) query must also
@@ -110,7 +110,7 @@ case "\$window:\$*" in
 	# crash and not the literal "not found." text.
 	printf '_NET_WM_DESKTOP(CARDINAL) = 0\n'
 	printf '_NET_WM_PID(CARDINAL) = $own_pid\n'
-	printf 'WM_CLASS(STRING) = "alacritty", "Alacritty"\n'
+	printf 'WM_CLASS(STRING) = "kitty", "kitty"\n'
 	printf '_NET_WM_NAME:  not found.\n'
 	printf 'WM_NAME:  not found.\n'
 	;;
@@ -144,7 +144,7 @@ case "\$window:\$*" in
 	printf '_NET_WM_NAME(UTF8_STRING) = "a  title\twith   spaces"\n'
 	;;
 *WM_CLASS*)
-	printf 'WM_CLASS(STRING) = "alacritty", "Alacritty"\n'
+	printf 'WM_CLASS(STRING) = "kitty", "kitty"\n'
 	;;
 esac
 exit 0
@@ -180,7 +180,7 @@ expect 'occupied=0|1|2|3|7'
 
 # apps keeps first-seen order and de-duplicates by class; a window claiming a
 # root-owned pid (0xdd) is listed like any other
-expect 'apps=0xaa:alacritty|0xbb:firefox|0xdd:rootapp|0xee:edge%3Acase%7Cwith%257c'
+expect 'apps=0xaa:kitty|0xbb:firefox|0xdd:rootapp|0xee:edge%3Acase%7Cwith%257c'
 
 # windows= is per-window, never deduplicated by class (0xaa and 0xcc share
 # one): _NET_WM_NAME wins over a stale WM_NAME and drops its "|" (0xaa),
@@ -190,7 +190,7 @@ expect 'apps=0xaa:alacritty|0xbb:firefox|0xdd:rootapp|0xee:edge%3Acase%7Cwith%25
 # ":", "|" and a literal "%" round-trips through percent encoding intact (0xee),
 # and the panel, a dock (0xff), is not a window: not in windows=, apps= or
 # occupied=.
-expect 'windows=0xaa:3:alacritty:Term one|0xbb:1:firefox:Firefox page|0xcc:0:alacritty:|0xdd:7:rootapp:Root App|0xee:2:edge%3Acase%7Cwith%257c:Edge title'
+expect 'windows=0xaa:3:kitty:Term one|0xbb:1:firefox:Firefox page|0xcc:0:kitty:|0xdd:7:rootapp:Root App|0xee:2:edge%3Acase%7Cwith%257c:Edge title'
 
 # fullscreen monitors are de-duplicated and sorted
 expect 'fullscreen_monitors=0|1'
@@ -199,7 +199,7 @@ expect 'fullscreen_monitors=0|1'
 # windows= cannot carry, and its class comes from its windows= entry.
 expect 'active_window=0xaa'
 expect 'title=Term|one'
-expect 'class=alacritty'
+expect 'class=kitty'
 
 # One xprop for every root property, the active window included, then exactly
 # one per client window: the active window's title and class cost nothing more
@@ -233,7 +233,7 @@ expect 'class=application-x-executable'
 state_for 0x99
 expect 'active_window=0x99'
 expect 'title=a title with spaces'
-expect 'class=alacritty'
+expect 'class=kitty'
 
 # Asking for a layout sets the _DWM_SET_LAYOUT root property; a malformed index
 # is refused before anything is sent.
@@ -272,9 +272,9 @@ exec sleep 30
 EOF
 chmod +x "$checkout/dwm-xwatch"
 
-initial='windows=0xaa:3:alacritty:Term one|0xbb:1:firefox:Firefox page|0xcc:0:alacritty:|0xdd:7:rootapp:Root App|0xee:2:edge%3Acase%7Cwith%257c:Edge title'
-updated='windows=0xaa:3:alacritty:Updated title|0xbb:1:firefox:Firefox page|0xcc:0:alacritty:|0xdd:7:rootapp:Root App|0xee:2:edge%3Acase%7Cwith%257c:Edge title'
-fallback_updated='windows=0xaa:3:alacritty:Updated title|0xbb:1:firefox:Firefox Updated|0xcc:0:alacritty:|0xdd:7:rootapp:Root App|0xee:2:edge%3Acase%7Cwith%257c:Edge title'
+initial='windows=0xaa:3:kitty:Term one|0xbb:1:firefox:Firefox page|0xcc:0:kitty:|0xdd:7:rootapp:Root App|0xee:2:edge%3Acase%7Cwith%257c:Edge title'
+updated='windows=0xaa:3:kitty:Updated title|0xbb:1:firefox:Firefox page|0xcc:0:kitty:|0xdd:7:rootapp:Root App|0xee:2:edge%3Acase%7Cwith%257c:Edge title'
+fallback_updated='windows=0xaa:3:kitty:Updated title|0xbb:1:firefox:Firefox Updated|0xcc:0:kitty:|0xdd:7:rootapp:Root App|0xee:2:edge%3Acase%7Cwith%257c:Edge title'
 
 wait_for_line() { # LINE MESSAGE
 	local i=0

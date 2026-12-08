@@ -164,25 +164,22 @@ check_terminal() {
 		return
 	fi
 
-	for cmd in alacritty kitty st warp-terminal xterm; do
+	for cmd in ghostty kitty xfce4-terminal st warp-terminal xterm; do
 		if have_cmd "$cmd"; then
 			ok terminal "terminal ($cmd)" "$cmd is available"
 			return
 		fi
 	done
 
-	required_missing terminal "terminal (alacritty kitty st warp-terminal xterm)" "No supported terminal is available"
+	required_missing terminal "terminal (ghostty kitty xfce4-terminal st warp-terminal xterm)" "No supported terminal is available"
 }
 
-check_herdr() {
-	local path="${HOME:-}/.local/bin/herdr"
-
-	if have_cmd herdr; then
-		ok herdr "Herdr workspace" "Herdr is available on PATH"
-	elif [[ -n ${HOME:-} && -x $path ]]; then
-		ok herdr "Herdr workspace" "$path is available"
+# tmux, the terminal workspace dwm-terminal opens with DWM_TMUX=1 (#552).
+check_tmux() {
+	if have_cmd tmux; then
+		ok tmux "tmux workspace" "tmux is available; DWM_TMUX=1 opens it in every terminal"
 	else
-		optional_missing herdr "Herdr workspace" "Install with install-herdr; dwm-terminal will use the outer terminal directly"
+		optional_missing tmux "tmux workspace" "Install tmux; dwm-terminal uses the terminal directly without it"
 	fi
 }
 
@@ -260,7 +257,7 @@ main() {
 	while IFS= read -r cmd; do
 		check_optional_cmd "$cmd"
 	done < <(dwm_command_tier desktop)
-	check_herdr
+	check_tmux
 	check_any_optional_cmd "XDG autostart runner" dex dex-autostart
 	check_any_optional_cmd "audio control" pactl wpctl amixer
 	check_keyring

@@ -454,7 +454,7 @@ class PicomTests(unittest.TestCase):
             picom.Configuration()
 
     def test_modern_rules_preserve_custom_exceptions(self):
-        custom = "{ match=\"class_g = 'Alacritty'\"; opacity=.8; shadow=false; }"
+        custom = "{ match=\"class_g = 'kitty'\"; opacity=.8; shadow=false; }"
         config = self.write("rules = (" + custom + ');\nbackend="glx";\n')
         self.apply(config)
         self.assertIn(custom, self.path.read_text())

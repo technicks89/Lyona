@@ -56,7 +56,7 @@
 # Define shortcuts here, then use $name in any exec or cmd value below.
 
 [vars]
-terminal = "alacritty"
+terminal = "dwm-terminal"
 webapp   = "webapp-launch"
 
 # ── KEYBINDINGS ───────────────────────────────────────────────────────────────

@@ -1529,19 +1529,26 @@ asset_available() {
 	return 1
 }
 
-alacritty_field_matches() {
-	local file=$1 section=$2 field=$3 color=$4
-	awk -v target_section="$section" -v target_field="$field" -v target_color="$color" '
-		/^\[/ { in_section = ($0 == target_section); next }
-		in_section {
+# Ghostty's theme file: "key = value", and "palette = N=#rrggbb" per colour.
+ghostty_field_matches() {
+	local file=$1 field=$2 color=$3
+	awk -v target_field="$field" -v target_color="$color" '
+		/^[[:space:]]*#/ { next }
+		{
 			equals = index($0, "=")
 			if (!equals) next
 			name = substr($0, 1, equals - 1)
 			value = substr($0, equals + 1)
 			gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
 			gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
-			gsub(/^['\''"]|['\''"]$/, "", value)
-			if (name == target_field) { found = (value == target_color); exit }
+			if (name == "palette") {
+				split(value, part, "=")
+				gsub(/[[:space:]]/, "", part[1])
+				name = "palette" part[1]
+				value = substr(value, index(value, "=") + 1)
+				gsub(/^[[:space:]]+/, "", value)
+			}
+			if (name == target_field) { found = (value == target_color) }
 		}
 		END { exit(found ? 0 : 1) }
 	' "$file"
@@ -1556,9 +1563,8 @@ kitty_field_matches() {
 }
 
 terminal_theme_matches() {
-	local terminal=$1 file=$2 key color field section index
+	local terminal=$1 file=$2 key color field
 	local -a terminal_keys=(term_bg term_fg term_cursor term_color{0..15})
-	local -a color_fields=(black red green yellow blue magenta cyan white)
 
 	[[ -s $file && -n $resolved_theme ]] || return 1
 	for key in "${terminal_keys[@]}"; do
@@ -1574,133 +1580,39 @@ terminal_theme_matches() {
 			kitty_field_matches "$file" "$field" "$color" || return 1
 		else
 			case $key in
-			term_bg)
-				section='[colors.primary]'
-				field=background
-				;;
-			term_fg)
-				section='[colors.primary]'
-				field=foreground
-				;;
-			term_cursor)
-				section='[colors.cursor]'
-				field=cursor
-				;;
-			term_color*)
-				index=${key#term_color}
-				if ((index < 8)); then
-					section='[colors.normal]'
-					field=${color_fields[$index]}
-				else
-					section='[colors.bright]'
-					field=${color_fields[$((index - 8))]}
-				fi
-				;;
+			term_bg) field=background ;;
+			term_fg) field=foreground ;;
+			term_cursor) field='cursor-color' ;;
+			term_color*) field=palette${key#term_color} ;;
 			esac
-			alacritty_field_matches "$file" "$section" "$field" "$color" || return 1
+			ghostty_field_matches "$file" "$field" "$color" || return 1
 			if [[ $key == term_bg ]]; then
-				alacritty_field_matches "$file" '[colors.cursor]' text "$color" || return 1
+				ghostty_field_matches "$file" cursor-text "$color" || return 1
 			fi
 		fi
 	done
 }
 
-alacritty_imports_active_theme() {
-	local primary=$config_home/alacritty/alacritty.toml
-	local active=$config_home/alacritty/active-theme.toml
-	local default_import='~'/.config/alacritty/active-theme.toml
+# Ghostty includes the theme with config-file = active-theme.ghostty (a
+# leading ? makes it optional), relative to its config folder or absolute.
+ghostty_imports_active_theme() {
+	local primary=$config_home/ghostty/config.ghostty
 	[[ -f $primary ]] || return 1
-	if [[ -z ${HOME:-} || $config_home != "$HOME/.config" ]]; then
-		default_import=
-	fi
-	DWM_ALACRITTY_ACTIVE_IMPORT=$active \
-		DWM_ALACRITTY_DEFAULT_IMPORT=$default_import \
-		awk '
-		BEGIN {
-			import_scope = "root"
-			general_key = "(general|\"general\"|\047general\047)"
-			import_key = "(import|\"import\"|\047import\047)"
-			active = ENVIRON["DWM_ALACRITTY_ACTIVE_IMPORT"]
-			default_import = ENVIRON["DWM_ALACRITTY_DEFAULT_IMPORT"]
-		}
+	DWM_GHOSTTY_ACTIVE=$config_home/ghostty/active-theme.ghostty awk '
+		/^[[:space:]]*#/ { next }
 		{
-			line = $0
-			clean = ""
-			quote = ""
-			escaped = 0
-			for (i = 1; i <= length(line); i++) {
-				char = substr(line, i, 1)
-				if (quote != "") {
-					clean = clean char
-					if (quote == "\"" && escaped) {
-						escaped = 0
-						continue
-					}
-					if (quote == "\"" && char == "\\") {
-						escaped = 1
-						continue
-					}
-					if (char == quote) quote = ""
-				} else {
-					if (char == "#") break
-					clean = clean char
-					if (char == "\"" || char == "\047") quote = char
-				}
-			}
-			line = clean
-			trimmed = line
-			gsub(/^[[:space:]]+|[[:space:]]+$/, "", trimmed)
-			if (!in_import && trimmed ~ /^\[/) {
-				import_scope = (trimmed ~ ("^\\[[[:space:]]*" general_key "[[:space:]]*\\]$") ? "general" : "other")
-				next
-			}
-			if (!in_import &&
-			    ((import_scope == "root" &&
-			      trimmed ~ ("^" general_key "[[:space:]]*\\.[[:space:]]*" import_key "[[:space:]]*=[[:space:]]*\\[")) ||
-			     (import_scope != "other" &&
-			      trimmed ~ ("^" import_key "[[:space:]]*=[[:space:]]*\\[")))) in_import = 1
-			if (in_import) {
-				quote = ""
-				escaped = 0
-				item = ""
-				for (i = 1; i <= length(line); i++) {
-					char = substr(line, i, 1)
-					if (quote != "") {
-						if (escaped) {
-							if (char == "n") char = "\n"
-							else if (char == "t") char = "\t"
-							else if (char == "r") char = "\r"
-							item = item char
-							escaped = 0
-							continue
-						}
-						if (quote == "\"" && char == "\\") {
-							escaped = 1
-							continue
-						}
-						if (char == quote) {
-							if (item == active ||
-							    (default_import != "" && item == default_import)) found = 1
-							quote = ""
-							item = ""
-						} else {
-							item = item char
-						}
-					} else if (char == "\"" || char == "\047") {
-						quote = char
-						item = ""
-					} else if (char == "]") {
-						closed = 1
-						break
-					}
-				}
-				if (closed) {
-					valid = found
-					exit
-				}
-			}
+			equals = index($0, "=")
+			if (!equals) next
+			name = substr($0, 1, equals - 1)
+			value = substr($0, equals + 1)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+			if (name != "config-file") next
+			gsub(/^"|"$/, "", value)
+			sub(/^\?/, "", value)
+			if (value == "active-theme.ghostty" || value == ENVIRON["DWM_GHOSTTY_ACTIVE"]) { found = 1; exit }
 		}
-		END { exit(valid ? 0 : 1) }
+		END { exit(found ? 0 : 1) }
 	' "$primary"
 }
 
@@ -1716,7 +1628,7 @@ kitty_imports_active_theme() {
 
 terminal_imports_active_theme() {
 	case $1 in
-	alacritty) alacritty_imports_active_theme ;;
+	ghostty) ghostty_imports_active_theme ;;
 	kitty) kitty_imports_active_theme ;;
 	esac
 }
@@ -1867,15 +1779,16 @@ emit_integrations() {
 		add_error cursor missing-theme "Cursor theme '$cursor' is not installed"
 	fi
 
-	for terminal in alacritty kitty; do
-		if [[ $terminal == alacritty ]]; then
-			terminal_theme_file=$config_home/$terminal/active-theme.toml
+	for terminal in ghostty kitty; do
+		if [[ $terminal == ghostty ]]; then
+			terminal_theme_file=$config_home/$terminal/active-theme.ghostty
 		else
 			terminal_theme_file=$config_home/$terminal/active-theme.conf
 		fi
 		if ! command -v "$terminal" >/dev/null 2>&1; then
+			# Not an error (#552): dwm-terminal opens whichever terminal is
+			# installed, and Ghostty is never installed on aarch64.
 			printf 'integration\t%s\tunavailable\tmissing-application\tTerminal application is not installed\n' "$terminal"
-			add_error "$terminal" missing-application 'Terminal application is not installed'
 		elif terminal_theme_matches "$terminal" "$terminal_theme_file" &&
 			terminal_imports_active_theme "$terminal"; then
 			printf 'integration\t%s\tavailable\tactive-theme\tGenerated terminal theme matches the resolved palette\n' "$terminal"

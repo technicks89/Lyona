@@ -144,9 +144,9 @@ here waits indefinitely on PackageKit.
   rather than silently mis-porting DNF5-specific behavior.
 - **Security severity is always `unknown`.** The alpm sync databases carry no
   CVE/security classification, so every `update` record's severity field
-  reads `unknown` — this is accurate, not a gap. `arch-audit` (shipped as
-  `arch:system-management-optional`) could add this later behind its own
-  capability, but it needs the network, must never block this bounded
+  reads `unknown` — this is accurate, not a gap. `arch-audit` (shipped in
+  `arch:system-management-optional` until 2026.12, when it was removed unused,
+  #552) could add this behind its own capability, but it needs the network, must never block this bounded
   snapshot, and does not cover CachyOS's own packages — out of scope here.
 - **Restart-requirement heuristic (an addition, not an exclusion).** Whether
   the alpm backend populates PackageKit's `RequireRestart` signal at all is
