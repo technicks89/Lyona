@@ -15,6 +15,8 @@ pacman_conf=${LYONA_CACHYOS_PACMAN_CONF:-/etc/pacman.conf}
 packagekit_conf=${LYONA_CACHYOS_PACKAGEKIT_CONF:-/etc/PackageKit/alpm.d/pacman.conf}
 # What PackageKit reads in place of pacman.conf when it would misread it (#541).
 packagekit_copy=${packagekit_conf%/*}/lyona-pacman.conf
+# One sync at a time: PackageKit's start, make uninstall and add-repos can meet.
+packagekit_lock=${LYONA_CACHYOS_PACKAGEKIT_LOCK:-/run/lock/lyona-cachyos-packagekit.lock}
 boot_dir=${LYONA_CACHYOS_BOOT_DIR:-/boot}
 grub_defaults=${LYONA_CACHYOS_GRUB_DEFAULTS:-/etc/default/grub}
 ldso=${LYONA_CACHYOS_LDSO:-/lib/ld-linux-x86-64.so.2}
@@ -194,8 +196,41 @@ PACKAGEKIT_MARK='# Lyona: the architectures pacman uses (lyona-cachyos sync-pack
 # shellcheck disable=SC2016 # a literal $arch, as pacman.conf spells it
 PACKAGEKIT_COPY_MARK='# Lyona: pacman.conf with $arch as pacman expands it (lyona-cachyos sync-packagekit, #541)'
 
-# Whether PackageKit would misread pacman.conf's Architecture: anything but a
-# single line with a single word ("auto" or one architecture).
+# pacman.conf with every Include met in [options] replaced by what it includes,
+# as pacman reads it: a glob's files in order, nested up to pacman's ten levels,
+# and a section a file opens lasting after it. Repositories' Includes (their
+# mirrorlists) stay as they are. Fails if a file cannot be read.
+flat_section=''
+pacman_conf_flat_options() { # FILE [DEPTH]
+	local file=$1 depth=${2:-0} line value match
+	local -a matches
+	((depth <= 10)) || {
+		warn "$pacman_conf nests Include more than ten levels deep."
+		return 1
+	}
+	[[ -f $file && -r $file ]] || {
+		warn "Could not read $file."
+		return 1
+	}
+	while IFS= read -r line || [[ -n $line ]]; do
+		if [[ $line =~ ^[[:space:]]*\[([^]]*)\] ]]; then
+			flat_section=${BASH_REMATCH[1]}
+		elif [[ $flat_section == options && $line =~ ^[[:space:]]*Include[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
+			value=${BASH_REMATCH[1]}
+			mapfile -t matches < <(compgen -G "$value" || true)
+			for match in "${matches[@]}"; do
+				[[ -d $match ]] && continue
+				pacman_conf_flat_options "$match" $((depth + 1)) || return 1
+			done
+			continue
+		fi
+		printf '%s\n' "$line"
+	done <"$file"
+}
+
+# Whether PackageKit would misread pacman's Architecture (in pacman.conf, as
+# pacman_conf_flat_options gives it on stdin): anything but a single line with a
+# single word ("auto" or one architecture), wherever pacman.conf sets it.
 packagekit_misreads_arch() {
 	awk '
 		/^[[:space:]]*\[/ { section = $0; gsub(/[[:space:]]/, "", section); next }
@@ -207,14 +242,16 @@ packagekit_misreads_arch() {
 			if (value !~ /^[A-Za-z0-9_]+$/) odd = 1
 		}
 		END { exit !(lines > 1 || odd) }
-	' "$pacman_conf"
+	'
 }
 
-# pacman.conf as PackageKit should read it, with one Architecture: $1.
+# pacman.conf as PackageKit should read it (flattened, on stdin), with one
+# Architecture: $1.
 packagekit_pacman_conf_copy() {
 	printf '%s\n' "# Generated from $pacman_conf by lyona-cachyos sync-packagekit (#541) each time" \
-		'# PackageKit starts. PackageKit reads it in place of pacman.conf, whose written-out' \
-		'# Architecture it would put whole into the server URLs. Edit pacman.conf, not this.'
+		'# PackageKit starts, with the files its [options] include written in. PackageKit' \
+		'# reads it in place of pacman.conf, whose Architecture it would misread.' \
+		'# Edit pacman.conf, not this.'
 	awk -v arch="$1" '
 		/^[[:space:]]*\[/ { section = $0; gsub(/[[:space:]]/, "", section) }
 		section == "[options]" && /^[[:space:]]*Architecture[[:space:]]*=/ {
@@ -223,14 +260,36 @@ packagekit_pacman_conf_copy() {
 			next
 		}
 		{ print }
-	' "$pacman_conf"
+	'
 }
 
+# The whole sync under one lock, so two at once (PackageKit starting while make
+# uninstall or add-repos runs) never leave PackageKit's file naming a copy the
+# other removed. Read-only is enough for flock, so a user's run opens root's file.
 sync_packagekit() {
-	local remove=false listed arch wanted='' include=/etc/pacman.conf tmp status=0 changed=false
+	local lock_fd status=0
+	[[ -f $packagekit_conf ]] || return 0
+	if [[ ! -e $packagekit_lock ]]; then
+		run_root touch "$packagekit_lock" 2>/dev/null || :
+	fi
+	if ! exec {lock_fd}<"$packagekit_lock" 2>/dev/null; then
+		warn "Could not open $packagekit_lock; PackageKit's architectures were left as they are."
+		return 0
+	fi
+	if ! flock -w 60 "$lock_fd"; then
+		exec {lock_fd}<&-
+		warn "Another lyona-cachyos sync-packagekit held $packagekit_lock for a minute; PackageKit's architectures were left as they are."
+		return 0
+	fi
+	sync_packagekit_locked "$@" || status=$?
+	exec {lock_fd}<&-
+	return "$status"
+}
+
+sync_packagekit_locked() {
+	local remove=false listed arch wanted='' include=/etc/pacman.conf tmp status=0 changed=false flat=''
 	local -a arches=()
 	[[ ${1:-} != --remove ]] || remove=true
-	[[ -f $packagekit_conf ]] || return 0
 
 	if [[ $remove == false ]]; then
 		if ! listed=$(pacman-conf --config "$pacman_conf" Architecture 2>/dev/null); then
@@ -256,7 +315,14 @@ sync_packagekit() {
 				printf '%s' "${arches[*]}"
 			)"
 		fi
-		! packagekit_misreads_arch || include=$packagekit_copy
+		flat_section=''
+		if ! flat=$(pacman_conf_flat_options "$pacman_conf"); then
+			warn "PackageKit's architectures were left as they are."
+			return 0
+		fi
+		# An Architecture in a file [options] includes counts too, and the copy
+		# has that file written in, so its Architecture is replaced as well.
+		! packagekit_misreads_arch <<<"$flat" || include=$packagekit_copy
 	fi
 
 	tmp=$(mktemp)
@@ -303,7 +369,11 @@ sync_packagekit() {
 	if [[ $include == "$packagekit_copy" ]]; then
 		local copy_tmp
 		copy_tmp=$(mktemp)
-		packagekit_pacman_conf_copy "${arches[0]}" >"$copy_tmp"
+		if ! packagekit_pacman_conf_copy "${arches[0]}" <<<"$flat" >"$copy_tmp"; then
+			rm -f "$copy_tmp" "$tmp"
+			err "Could not write a copy of $pacman_conf for PackageKit."
+			return 1
+		fi
 		if ! cmp -s "$copy_tmp" "$packagekit_copy"; then
 			if ! run_root install -m 0644 "$copy_tmp" "$packagekit_copy"; then
 				rm -f "$copy_tmp" "$tmp"

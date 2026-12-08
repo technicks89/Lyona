@@ -1121,13 +1121,14 @@ class PackageKitBackend:
                 "malformed", "PackageKit rejected the transaction input"
             )
         if code == 45:
-            # The CachyOS level repositories' x86_64_v3/v4 packages, when
-            # PackageKit was not given pacman's architectures (#541).
+            # Any package built for an architecture PackageKit does not accept;
+            # on CachyOS, its x86_64_v3/v4 packages when PackageKit was not
+            # given pacman's architectures (#541).
             return shared.SnapshotFailure(
                 "unsupported",
-                "PackageKit does not accept packages built for this CPU's"
-                " optimized architecture; use Update packages, or run"
-                " 'sudo lyona-cachyos sync-packagekit'",
+                "PackageKit rejected a package built for an architecture it"
+                " does not accept; use Update packages. With the CachyOS"
+                " repositories, 'sudo lyona-cachyos sync-packagekit' may fix it",
             )
         if code in {
             7,

@@ -624,18 +624,23 @@ pacman's list: an `Architecture` line in `/etc/PackageKit/alpm.d/pacman.conf`,
 after its `Include`, marked as lyona's. PackageKit also puts a written-out list
 (`Architecture = x86_64 x86_64_v3`), or several `Architecture` lines, whole
 into the repositories' addresses, so every download fails; with one of those,
-it reads `/etc/PackageKit/alpm.d/lyona-pacman.conf` instead, a copy of
-`pacman.conf` whose `Architecture` is the first one, as pacman uses it. With
-`auto`, what lyona's setup writes, there is no copy.
+in `pacman.conf` or in a file its `[options]` include, it reads
+`/etc/PackageKit/alpm.d/lyona-pacman.conf` instead: a copy of `pacman.conf`,
+with those included files written in, whose `Architecture` is the first one,
+as pacman uses it. With `auto`, what lyona's setup writes, there is no copy.
 
 PackageKit reads all this only when it starts, so a drop-in for its service
 (`/etc/systemd/system/packagekit.service.d/lyona-architectures.conf`) runs
 `lyona-cachyos sync-packagekit` first: a change to `pacman.conf`, by hand or
 by a package, is picked up the next time PackageKit starts. `lyona-cachyos
 add-repos` and `raise-level` run it too, and so does installing or updating
-lyona. `sudo lyona-cachyos sync-packagekit` does it by hand, and asks a running
-PackageKit to restart once it is idle; `make uninstall` puts PackageKit's file
-back. Because PackageKit's file is locally modified, a PackageKit upgrade that
+lyona. `sudo lyona-cachyos sync-packagekit` does it by hand. When it changes
+something, it asks a running PackageKit to quit once its transaction is done,
+so the next request starts it with the change; when nothing changed, it asks
+nothing. If PackageKit still behaves as before, restart it yourself while
+nothing is installing: `sudo systemctl restart packagekit`. `lyona-update
+rollback` restores the drop-in as it was before the update it undoes, and
+`make uninstall` puts PackageKit's file back. Because PackageKit's file is locally modified, a PackageKit upgrade that
 changes it leaves a `.pacnew` beside it, which pacman reports.
 
 **Qt part way through an update.** The CachyOS repositories come before Arch's,

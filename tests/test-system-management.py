@@ -10475,9 +10475,9 @@ class SnapshotValidationTests(unittest.TestCase):
 
         self.assertEqual(failure.code, "unsupported")
         self.assertEqual(failure.status, "partial")
-        self.assertIn("optimized architecture", failure.detail)
+        self.assertIn("architecture it does not accept", failure.detail)
         self.assertIn("Update packages", failure.detail)
-        self.assertIn("lyona-cachyos sync-packagekit", failure.detail)
+        self.assertIn("With the CachyOS repositories, 'sudo lyona-cachyos sync-packagekit'", failure.detail)
 
     def test_blocked_updates_are_not_simulated(self):
         backend = FixtureBackend(

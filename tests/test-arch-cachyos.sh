@@ -156,6 +156,7 @@ run_helper() {
 		LYONA_TEST_PACMAN_CONF_FAIL="${pacman_conf_fail:-0}" \
 		LYONA_CACHYOS_PACMAN_CONF="$case_dir/pacman.conf" \
 		LYONA_CACHYOS_PACKAGEKIT_CONF="$case_dir/packagekit-pacman.conf" \
+		LYONA_CACHYOS_PACKAGEKIT_LOCK="$case_dir/packagekit.lock" \
 		LYONA_CACHYOS_BOOT_DIR="$case_dir/boot" \
 		LYONA_CACHYOS_GRUB_DEFAULTS="$case_dir/etc-default-grub" \
 		LYONA_CACHYOS_LDSO="$case_dir/ldso" \
@@ -788,6 +789,68 @@ run_helper "$case_dir" sync-packagekit --remove >/dev/null 2>&1 || fail 'sync-pa
 cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/clean" ||
 	fail '--remove did not put the packaged file back' "$case_dir/packagekit-pacman.conf"
 [[ ! -e $case_dir/lyona-pacman.conf ]] || fail '--remove left the copy'
+
+# An Architecture set in a file pacman.conf's [options] includes: pacman reads
+# it as its own, so PackageKit gets the copy, with that file written in.
+case_dir=$(new_case packagekit-included-arch)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+mkdir -p "$case_dir/options.d"
+printf '%s\n' 'ParallelDownloads = 5' 'Architecture = x86_64 x86_64_v3' >"$case_dir/options.d/10-arch.conf"
+printf '%s\n' 'Color' >"$case_dir/options.d/20-color.conf"
+sed -i "s|^Architecture = x86_64\$|Include = $case_dir/options.d/*.conf|" "$case_dir/pacman.conf"
+arches='x86_64 x86_64_v3' run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+	fail 'sync-packagekit failed on an included Architecture' "$case_dir/out"
+copy="$case_dir/lyona-pacman.conf"
+grep -Fxq "Include = $copy" "$case_dir/packagekit-pacman.conf" ||
+	fail 'an included Architecture did not use the copy' "$case_dir/packagekit-pacman.conf"
+grep -Fq "$case_dir/options.d" "$copy" && fail 'the copy still includes the [options] files' "$copy"
+for want in 'ParallelDownloads = 5' 'Color' 'Architecture = x86_64'; do
+	grep -Fxq "$want" "$copy" || fail "the copy lacks '$want' from the included files" "$copy"
+done
+[[ $(grep -c '^Architecture' "$copy") -eq 1 ]] || fail 'the copy has more than one Architecture' "$copy"
+grep -Fxq '[core]' "$copy" || fail 'the copy lost the repositories after the Include' "$copy"
+
+# Included options with one word, or none: PackageKit reads pacman.conf itself.
+case_dir=$(new_case packagekit-included-plain)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+printf '%s\n' 'Architecture = auto' 'ParallelDownloads = 5' >"$case_dir/options.conf"
+sed -i "s|^Architecture = x86_64\$|Include = $case_dir/options.conf|" "$case_dir/pacman.conf"
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >/dev/null 2>&1 ||
+	fail 'sync-packagekit failed on included plain options'
+grep -Fxq 'Include = /etc/pacman.conf' "$case_dir/packagekit-pacman.conf" ||
+	fail 'included plain options used the copy' "$case_dir/packagekit-pacman.conf"
+[[ ! -e $case_dir/lyona-pacman.conf ]] || fail 'included plain options wrote a copy'
+
+# A file pacman.conf includes that cannot be read: nothing changes, nothing
+# half-written is left for PackageKit.
+case_dir=$(new_case packagekit-included-unreadable)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+fixture_packagekit_conf "$case_dir/clean"
+printf '%s\n' 'Architecture = x86_64 x86_64_v3' >"$case_dir/options.conf"
+chmod 000 "$case_dir/options.conf"
+sed -i "s|^Architecture = x86_64\$|Include = $case_dir/options.conf|" "$case_dir/pacman.conf"
+if [[ ! -r $case_dir/options.conf ]]; then
+	arches='x86_64 x86_64_v3' run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+		fail 'an unreadable included file failed sync-packagekit' "$case_dir/out"
+	grep -Fq 'left as they are' "$case_dir/out" || fail 'an unreadable included file was not reported' "$case_dir/out"
+	cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/clean" ||
+		fail 'an unreadable included file changed PackageKit' "$case_dir/packagekit-pacman.conf"
+	[[ ! -e $case_dir/lyona-pacman.conf ]] || fail 'an unreadable included file left a copy'
+fi
+chmod 644 "$case_dir/options.conf"
+
+# One sync at a time: a second waits for the lock the first holds.
+case_dir=$(new_case packagekit-lock)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+: >"$case_dir/packagekit.lock"
+flock "$case_dir/packagekit.lock" sh -c 'sleep 2; echo released >"$1"' sh "$case_dir/released" &
+holder=$!
+sleep 0.5
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >/dev/null 2>&1 || fail 'sync-packagekit failed behind the lock'
+[[ -e $case_dir/released ]] || fail 'sync-packagekit did not wait for the lock'
+grep -Fq "$packagekit_mark" "$case_dir/packagekit-pacman.conf" ||
+	fail 'sync-packagekit did not sync once the lock was free' "$case_dir/packagekit-pacman.conf"
+wait "$holder"
 
 # The drop-in: PackageKit's service syncs before it starts, never failing it.
 dropin="$repo/config/systemd/packagekit-lyona-architectures.conf"

@@ -15,6 +15,8 @@ case $install_prefix in
 esac
 install_xsessionsdir=/usr/share/xsessions
 install_stamp=/etc/lyona-release
+# PackageKit's service drop-in (#541): outside PREFIX, as systemd reads it there.
+packagekit_dropin_rel=etc/systemd/system/packagekit.service.d/lyona-architectures.conf
 
 die() {
 	printf 'lyona-update-root: %s\n' "$*" >&2
@@ -358,6 +360,7 @@ backup_system_files() {
 		printf '%s\n' "${install_manprefix#/}/man1/dwm.1" \
 			"${install_xsessionsdir#/}/dwm.desktop" \
 			"${install_datadir#/}/licenses/lyona" \
+			"$packagekit_dropin_rel" \
 			etc/lyona-release
 	} | while IFS= read -r path; do
 		[[ $path != */../* && $path != ../* && -n ${path##*/} ]] || continue
@@ -661,7 +664,7 @@ restore-system)
 			"$icons_dir_rel/"?* | "$licenses_dir_rel" | "$lib_dir_rel" | "$share_dir_rel") ;;
 			"$polkit_dir_rel/com.lyona."*.policy) ;;
 			"$gtk_themes_rel/Lyona-"?*) ;;
-			etc/lyona-release) ;;
+			etc/lyona-release | "$packagekit_dropin_rel") ;;
 			*) die "the added-paths list of $backup_id names a path outside the managed install locations: $added_path" ;;
 			esac
 			! in_manifest "$added_path" ||
@@ -712,7 +715,7 @@ restore-system)
 		"$polkit_dir_rel/"*/*) die "backup archive contains a nested path under a flat directory: $member_path" ;;
 		"$polkit_dir_rel/com.lyona."*.policy) ;;
 		"$gtk_themes_rel/Lyona-"?*) ;;
-		etc/lyona-release) ;;
+		etc/lyona-release | "$packagekit_dropin_rel") ;;
 		*) die "backup archive contains a path outside the managed install locations: $member_path" ;;
 		esac
 		in_manifest "$member_path" ||
@@ -759,7 +762,18 @@ restore-system)
 			rm -f -- "/$added_path"
 		fi
 		printf 'removed /%s, which the release rolled back had added\n' "$added_path"
+		# Its folder too, once empty: nothing else of lyona's is in it.
+		[[ $added_path != "$packagekit_dropin_rel" ]] || rmdir -- "/${added_path%/*}" 2>/dev/null || :
 	done
+	# systemd reads a drop-in that was restored or removed only once reloaded.
+	dropin_touched=false
+	in_manifest "$packagekit_dropin_rel" && dropin_touched=true
+	for added_path in "${added_paths[@]}"; do
+		[[ $added_path != "$packagekit_dropin_rel" ]] || dropin_touched=true
+	done
+	if [[ $dropin_touched == true && -d /run/systemd/system ]]; then
+		systemctl daemon-reload || printf 'lyona-update-root: systemd was not reloaded; run systemctl daemon-reload\n' >&2
+	fi
 	log_outcome restore-system unknown "$backup_id" succeeded
 	;;
 *)
