@@ -22,6 +22,44 @@ import lyona_tmp  # noqa: F401  (workspaces under the test root, not /tmp)
 REPO = Path(__file__).resolve().parents[1]
 
 
+def unreadable_ancestor():
+    """The first same-user ancestor of this process whose executable cannot be
+    read, as "PID (name)", or None. The observer refuses an owner whose
+    same-user parents include one (#543), and every fixture owner is a child of
+    this process, so when there is one no owner can ever be admitted. Started
+    over SSH (sshd-session) or from a systemd user unit (systemd --user), there
+    is; from a desktop terminal the walk ends at a root parent or PID 1.
+    Orphaning the owners does not help: under systemd --user they are
+    reparented to it."""
+    pid = os.getpid()
+    for _ in range(64):
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != os.getuid():
+                return None
+            os.readlink(f"/proc/{pid}/exe")
+            parent = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            name = Path(f"/proc/{pid}/comm").read_text().strip()
+            return f"{pid} ({name})"
+        if parent <= 1:
+            return None
+        pid = parent
+    return None
+
+
+BLOCKING_ANCESTOR = unreadable_ancestor()
+# Cases whose owners the observer judges by their parents. Under a blocking
+# ancestor the admitted ones would fail and the refused ones pass for the wrong
+# reason, so both are skipped; the cases with no owner still run.
+needs_owner_ancestry = unittest.skipIf(
+    BLOCKING_ANCESTOR is not None,
+    f"this test's own parent {BLOCKING_ANCESTOR} is a same-user process whose "
+    "executable cannot be read, so the observer refuses every owner it starts; "
+    "run from a desktop terminal, not over SSH or from a systemd user unit (#543)")
+
+
 class Observer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -153,12 +191,14 @@ class Observer(unittest.TestCase):
             server.wait(timeout=5)
             server.stdout.close()
 
+    @needs_owner_ancestry
     def test_eligible_text(self):
         text = 'normal text "quoted"\nsecond line λ'
         events, requests = self.capture(self.owner, "plain", text)
         self.assertIn({"event": "text", "text": text}, events)
         self.assertIn("TEXT", requests)
 
+    @needs_owner_ancestry
     def test_browser_and_terminal_copies_remain_available(self):
         for name in ("firefox", "alacritty"):
             with self.subTest(application=name):
@@ -171,6 +211,7 @@ class Observer(unittest.TestCase):
                 self.assertNotIn("TEXT", requests)
                 self.assertFalse(any(event.get("event") == "text" for event in events))
 
+    @needs_owner_ancestry
     def test_xclip_kept_by_default_and_skipped_with_the_option(self):
         """#535: pass -c and gopass copy through xclip or xsel, which detach
         from them. Kept by default, as any copy; refused with --skip-xclip,
@@ -200,11 +241,13 @@ class Observer(unittest.TestCase):
         events, _ = self.capture(launcher, "plain", "launcher copy")
         self.assertIn({"event": "text", "text": "launcher copy"}, events)
 
+    @needs_owner_ancestry
     def test_helper_spawned_by_manager_is_rejected(self):
         events, requests = self.capture(self.other, "spawn", "NEVER-EMIT-MANAGER-HELPER", child=self.owner)
         self.assertEqual(requests, [])
         self.assertFalse(any(event.get("event") == "text" for event in events))
 
+    @needs_owner_ancestry
     def test_interpreter_hosted_keepass_is_rejected(self):
         mono = self.base / "mono"
         shutil.copy2(self.owner, mono)
@@ -216,6 +259,7 @@ class Observer(unittest.TestCase):
                 self.assertIsNone(self.line(self.observer, 1.5))
                 self.assertFalse(log.exists(), "Interpreter-hosted manager was queried")
 
+    @needs_owner_ancestry
     def test_option_operand_and_perl_managers_are_rejected(self):
         for name, args in (("mono", ["--config", "/tmp/mono.config", "KeePass.exe"]),
                            ("perl", ["/usr/bin/kpcli"]),
@@ -229,17 +273,20 @@ class Observer(unittest.TestCase):
                 self.assertIsNone(self.line(self.observer, 1.5))
                 self.assertFalse(log.exists(), "Interpreter manager was queried")
 
+    @needs_owner_ancestry
     def test_invalid_utf8_is_not_retained(self):
         events, requests = self.capture(self.owner, "invalid-utf8", "unused")
         self.assertIn("TEXT", requests)
         self.assertFalse(any(event.get("event") == "text" for event in events))
 
+    @needs_owner_ancestry
     def test_excess_targets_are_rejected_before_text(self):
         events, requests = self.capture(self.owner, "many-targets", "unused")
         self.assertIn("TARGETS", requests)
         self.assertNotIn("TEXT", requests)
         self.assertFalse(any(event.get("event") == "text" for event in events))
 
+    @needs_owner_ancestry
     def test_startup_does_not_import_owned_clipboard(self):
         self.observer.terminate()
         self.observer.wait(timeout=5)
@@ -251,6 +298,7 @@ class Observer(unittest.TestCase):
         self.assertIsNone(self.line(self.observer, 1.5))
         self.assertFalse(log.exists(), "Observer imported existing ownership on startup")
 
+    @needs_owner_ancestry
     def test_idle_does_not_poll_selection_or_consume_cpu(self):
         events, requests = self.capture(self.owner, "plain", "ordinary idle clipboard")
         self.assertIn({"event": "text", "text": "ordinary idle clipboard"}, events)
@@ -266,6 +314,7 @@ class Observer(unittest.TestCase):
         self.assertLessEqual(consumed, max(1, int(os.sysconf("SC_CLK_TCK") * .01)))
         print(f"Observer idle: {consumed} CPU ticks in 1s; selection requests unchanged", flush=True)
 
+    @needs_owner_ancestry
     def test_sensitive_marker_blocks_before_text(self):
         secret = "NEVER-EMIT-MARKED-SECRET"
         events, requests = self.capture(self.owner, "secret", secret)
@@ -274,21 +323,25 @@ class Observer(unittest.TestCase):
         self.assertNotIn(secret, json.dumps(events))
         self.assertFalse(any(event.get("event") == "text" for event in events))
 
+    @needs_owner_ancestry
     def test_incremental_transfer_is_not_retained(self):
         events, requests = self.capture(self.owner, "incr", "NEVER-EMIT-INCR")
         self.assertIn("TEXT", requests)
         self.assertFalse(any(event.get("event") == "text" for event in events))
 
+    @needs_owner_ancestry
     def test_oversize_is_not_retained(self):
         events, requests = self.capture(self.owner, "oversize", "unused")
         self.assertIn("TEXT", requests)
         self.assertFalse(any(event.get("event") == "text" for event in events))
 
+    @needs_owner_ancestry
     def test_same_owner_recopied_secret_invalidates_read(self):
         events, requests = self.capture(self.owner, "race", "NEVER-EMIT-STALE-RACE")
         self.assertIn("TEXT", requests)
         self.assertFalse(any(event.get("event") == "text" for event in events))
 
+    @needs_owner_ancestry
     def test_unresponsive_owner_times_out_and_recovers(self):
         events, requests = self.capture(self.owner, "timeout", "unused")
         self.assertIn("TARGETS", requests)
@@ -296,6 +349,7 @@ class Observer(unittest.TestCase):
         events, requests = self.capture(self.owner, "plain", "recovered")
         self.assertIn({"event": "text", "text": "recovered"}, events)
 
+    @needs_owner_ancestry
     def test_manager_cannot_forge_class_and_pid(self):
         secret = "NEVER-EMIT-UNKNOWN-BROWSER"
         self.capture(self.owner, "secret", "marked preliminary owner")
@@ -307,4 +361,7 @@ class Observer(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if BLOCKING_ANCESTOR is not None:
+        print(f"check-clipboard-observer: SKIP the owner cases: parent {BLOCKING_ANCESTOR} "
+              "has an unreadable executable (#543)", flush=True)
     unittest.main()

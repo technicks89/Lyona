@@ -49,6 +49,62 @@ stage_helpers checkout "$data_home/checkout/scripts" dwm-system-health dwm-diagn
 	dwm-quickshell-controlcenter dwm-quickshell-controls dwm-quickshell-launcher \
 	dwm-quickshell-network dwm-quickshell-pointer
 
+# A fake nmcli ahead of the host's on Quickshell's PATH, so the Network popup
+# and the Health checks never reach the host's NetworkManager: no Wi-Fi rescan,
+# and no bounded query left running after the test (#542). Every call is
+# logged; one it does not know is logged as unexpected and fails.
+nmcli_log=$work/nmcli.log
+cat >"$data_home/checkout/scripts/nmcli" <<SH
+#!/bin/sh
+set -eu
+log='$nmcli_log'
+unexpected='$work/nmcli-unexpected.log'
+printf '%s\n' "\$*" >>"\$log"
+SH
+cat >>"$data_home/checkout/scripts/nmcli" <<'SH'
+fields=
+while [ "$#" -gt 0 ]; do
+	case $1 in
+	-t | --terse) shift ;;
+	--escape) shift 2 ;;
+	-f)
+		fields=$2
+		shift 2
+		;;
+	*) break ;;
+	esac
+done
+case $* in
+general)
+	case $fields in
+	STATE) printf 'connected\n' ;;
+	*) printf 'connected:full\n' ;;
+	esac
+	;;
+'device status')
+	case $fields in
+	DEVICE,TYPE,STATE) printf 'enp0s1:ethernet:connected\n' ;;
+	*) printf 'enp0s1:ethernet:connected:Wired fixture\n' ;;
+	esac
+	;;
+'connection show --active')
+	printf 'Wired fixture:uuid-wired:802-3-ethernet:enp0s1\n'
+	;;
+'connection show')
+	printf 'Wired fixture:uuid-wired:802-3-ethernet\n'
+	;;
+'device wifi list'*) ;;
+monitor)
+	exec sleep infinity
+	;;
+*)
+	printf '%s fields=%s\n' "$*" "$fields" >>"$unexpected"
+	exit 2
+	;;
+esac
+SH
+chmod +x "$data_home/checkout/scripts/nmcli"
+
 # The staged Health backend reports the login keyring (Sync Sprint 15 S15-01):
 # dwm-diagnostics found the package map beside it. ok or warn, by this host.
 HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home XDG_RUNTIME_DIR=$runtime \
@@ -636,6 +692,13 @@ if ! awk -v delta="$((ticks_after - ticks_before))" -v hz="$ticks_per_second" \
 	'BEGIN { exit !((delta * 100 / (hz * 2)) <= 5) }'; then
 	printf 'Quickshell exceeded 5%% CPU while the dashboard was closed\n' >&2
 	exit 1
+fi
+
+# The network calls went to the fake nmcli, and only ones it knows (#542).
+[ -s "$nmcli_log" ] || fail "Quickshell never ran the fake nmcli"
+if [ -e "$work/nmcli-unexpected.log" ]; then
+	cat "$work/nmcli-unexpected.log" >&2
+	fail "Quickshell ran nmcli calls the fake does not answer"
 fi
 
 printf 'Quickshell System Health Xvfb: PASS\n'
