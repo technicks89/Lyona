@@ -94,7 +94,7 @@ machine_gl() {
 	fi
 	value=$(probe_gl) || return 1
 	if mkdir -p "${gl_cache%/*}" 2>/dev/null && [[ ! -L $gl_cache ]]; then
-		if ! { printf '%s\t%s\n' "$key" "$value" >"$gl_cache.$$" && mv -f "$gl_cache.$$" "$gl_cache"; } 2>/dev/null; then
+		if ! { printf '%s\t%s\n' "$key" "$value" >"$gl_cache.$$" && mv -fT "$gl_cache.$$" "$gl_cache"; } 2>/dev/null; then
 			rm -f "$gl_cache.$$"
 		fi
 	fi

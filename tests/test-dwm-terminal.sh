@@ -236,9 +236,8 @@ expect ghostty
 
 # The installed layout finds the shared copy, PREFIX/share/lyona/xdg.
 prefix=$work/prefix
-mkdir -p "$prefix/bin" "$prefix/lib/lyona" "$prefix/share/lyona/xdg/tmux"
-cp "$HELPER" "$prefix/bin/dwm-terminal"
-cp "$repo/scripts/dwm-xdg.sh" "$prefix/lib/lyona/"
+stage_helpers prefix "$prefix" dwm-terminal
+mkdir -p "$prefix/share/lyona/xdg/tmux"
 cp "$repo/config/tmux/tmux.conf" "$prefix/share/lyona/xdg/tmux/"
 printf '#!/bin/sh\nexit 0\n' >"$bin/tmux"
 chmod +x "$bin/tmux"
