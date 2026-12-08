@@ -22,6 +22,8 @@ struct Command {
 	bool read_only = false;
 	// Its failure does not fail the step (Arch news); Ctrl-C still does.
 	bool may_fail = false;
+	// Set in its environment only (CARGO_INSTALL_OPTS and the like).
+	std::vector<std::pair<std::string, std::string>> env = {};
 };
 
 // The outcome of one command.
@@ -44,12 +46,15 @@ public:
 
 	RunType run_type() const { return run_type_; }
 	bool dry() const { return run_type_ == RunType::Dry; }
+	// Whether run() prints "running: ..." first (damp, or -v).
+	bool shows_commands() const { return run_type_ == RunType::Damp || verbose_ >= 1; }
 	bool is_root() const { return root_; }
 
 	// Runs COMMAND with the terminal as its own, and waits.
 	Exit run(const Command &command) const;
 	// Runs COMMAND and returns its standard output (always runs: read-only).
-	Captured capture(const std::vector<std::string> &argv) const;
+	// WITH_STDERR: its error output too, in the same string.
+	Captured capture(const std::vector<std::string> &argv, bool with_stderr = false) const;
 
 	// The sudo command as argv, or empty when running as root.
 	std::vector<std::string> sudo_prefix() const;

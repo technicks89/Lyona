@@ -12,7 +12,7 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | Phase | Issue | Steps | Done |
 | --- | --- | --- | --- |
 | 2: core, config, `lyona`, `system` | #563 | 4 | 4 |
-| 3a: language toolchains | #564 | 50 | 0 |
+| 3a: language toolchains | #564 | 50 | 50 |
 | 3b: editors and IDEs (and `config_update`, which needs Vim) | #565 | 33 | 0 |
 | 3c: containers, VMs, other package managers | #566 | 29 | 0 |
 | 3d: shells, plugins, dotfiles, CLI extensions | #567 | 27 | 0 |
@@ -27,6 +27,56 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | `system` | `topgrade --config-reference` ([linux] key names); pacman(8); paru(8); yay(8); pikaur(1); trizen(1); aura(8); pamac(8); garuda-update; pacdiff(8); Pi-hole's docs (`pihole -up`) | `src/steps/system.cpp` | `tests/test-lyona-upgrade-all.sh`, "system" |
 | `custom_commands` | `topgrade --config-reference` ([commands], [pre_commands], [post_commands], `-i`) | `src/steps/custom.cpp`, `src/main.cpp` | `tests/test-lyona-upgrade-all.sh`, "custom commands" |
 | `self_update` | none needed: skipped until #569, since Lyona does not install this tool yet (it is rebuilt by hand after a Lyona update); after #569 the `lyona` step updates it with Lyona | `src/steps/lyona.cpp` | `tests/test-lyona-upgrade-all.sh`, "lyona" |
+| `aqua` | aquaproj.github.io; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `asdf` | asdf-vm.com; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `bob` | github.com/MordechaiHadad/bob; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `bun` | bun.sh/docs/installation (`bun upgrade`); `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `bun_packages` | bun.sh/docs/cli/update (`bun update -g`); `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `cargo` | github.com/nabijaczleweli/cargo-update; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `choosenim` | github.com/nim-lang/choosenim; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `composer` | getcomposer.org/doc/03-cli.md; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `conda` | docs.conda.io (conda update); `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `deno` | docs.deno.com/runtime/reference/cli/upgrade; `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `dotnet` | learn.microsoft.com (dotnet tool update); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `elan` | elan's CLI definition (src/elan-cli/elan_mode.rs): `self update` only; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `flutter` | docs.flutter.dev/release/upgrade (no `--force`, so `[flutter] force` is not read); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `gem` | guides.rubygems.org command reference; RubyGems update_command.rb; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `ghcup` | haskell.org/ghcup/guide; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `go` | github.com/nao1215/gup; go-global-update; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `haxelib` | lib.haxe.org/documentation/using-haxelib; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `julia` | docs.julialang.org (Pkg); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `juliaup` | github.com/JuliaLang/juliaup; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `mamba` | conda update's options, which mamba takes; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `miktex` | docs.miktex.org/manual/miktex-packages; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `mise` | mise.jdx.dev/cli/upgrade, /cli/self-update, /cli/plugins/update, /cli/doctor; mise's doctor/mod.rs and self_update.rs (`self_update_available`); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `node` | npm-update(1), npm-root(1); `topgrade -n --only node` (skips a global folder of another user); `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `opam` | opam.ocaml.org/doc/Usage; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pip3` | pip.pypa.io; PEP 668; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pip_review` | github.com/jgonggrijp/pip-review; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pip_review_local` | github.com/jgonggrijp/pip-review; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pipupgrade` | github.com/achillesrasquinha/pipupgrade; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pipx` | pipx.pypa.io; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pipxu` | github.com/bulletmark/pipxu; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pixi` | pixi.sh reference/cli (self-update, global update), misc/packaging (self-update is a build feature); `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `platformio_core` | docs.platformio.org (cmd_upgrade); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pnpm` | pnpm.io/cli/update, /cli/self-update; `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `poetry` | python-poetry.org/docs/cli; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `pyenv` | github.com/pyenv/pyenv, pyenv-update; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `raco` | docs.racket-lang.org/pkg/cmdline; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `ruby_gems` | guides.rubygems.org command reference (`--system`); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `rustup` | rust-lang.github.io/rustup; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `rye` | rye.astral.sh/guide/installation; `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `sdkman` | sdkman.io/usage; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `stack` | docs.haskellstack.org; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `tlmgr` | tlmgr(1), TeX Live's POD (manpages.debian.org); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `typst` | github.com/typst/typst; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `uv` | docs.astral.sh/uv (installation, tools, cache); uv's self_update.rs (the refusal message); `topgrade --config-reference` key names where it has them | `src/steps/python.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `vcpkg` | learn.microsoft.com (vcpkg upgrade); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `vite_plus` | viteplus.dev/guide/upgrade, /guide/package-management/global-packages; `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `volta_packages` | docs.volta.sh/reference/list, /reference/install; Volta's src/command/list/plain.rs (line format); `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `yarn` | classic.yarnpkg.com/en/docs/cli/global; `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `zigup` | github.com/marler8997/zigup (no `--install-dir`/`--path-link`, so those keys are not read); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `zvm` | github.com/tristanisham/zvm; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
 
 The core (flags, configuration, retry, Ctrl-C, summary) was written from
 `topgrade --help` and `topgrade --config-reference` (18.0.0) only.

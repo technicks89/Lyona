@@ -122,12 +122,15 @@ Exit Executor::run(const Command &command) const
 	if (argv.empty())
 		return {};
 
+	std::string env_text;
+	for (const auto &[name, value] : command.env)
+		env_text += name + "=" + display({value}) + " ";
 	if (run_type_ == RunType::Dry && !command.read_only) {
-		std::cout << "would run: " << display(argv) << '\n';
+		std::cout << "would run: " << env_text << display(argv) << '\n';
 		return {};
 	}
-	if (run_type_ == RunType::Damp || verbose_ >= 1)
-		std::cout << "running: " << display(argv) << '\n';
+	if (shows_commands())
+		std::cout << "running: " << env_text << display(argv) << '\n';
 	std::cout.flush();
 
 	InterruptGuard guard;
@@ -136,12 +139,15 @@ Exit Executor::run(const Command &command) const
 		std::cerr << "lyona-upgrade-all: cannot start " << argv[0] << ": " << std::strerror(errno) << '\n';
 		return {127, false};
 	}
-	if (pid == 0)
+	if (pid == 0) {
+		for (const auto &[name, value] : command.env)
+			setenv(name.c_str(), value.c_str(), 1);
 		exec_child(argv);
+	}
 	return wait_child(pid);
 }
 
-Captured Executor::capture(const std::vector<std::string> &argv) const
+Captured Executor::capture(const std::vector<std::string> &argv, bool with_stderr) const
 {
 	Captured result;
 	result.exit.status = 127;
@@ -161,6 +167,8 @@ Captured Executor::capture(const std::vector<std::string> &argv) const
 	}
 	if (pid == 0) {
 		dup2(pipe_fds[1], STDOUT_FILENO);
+		if (with_stderr)
+			dup2(pipe_fds[1], STDERR_FILENO);
 		int null_fd = open("/dev/null", O_RDONLY);
 		if (null_fd >= 0)
 			dup2(null_fd, STDIN_FILENO);

@@ -286,7 +286,7 @@ CLIPBOARD_LIBS = $(shell ${PKG_CONFIG} --libs ${CLIPBOARD_MODULES})
 # cli11) are needed only to build it.
 UPGRADE_ALL = lyona-upgrade-all/build/lyona-upgrade-all
 UPGRADE_ALL_SRC = $(sort $(wildcard lyona-upgrade-all/src/*.cpp lyona-upgrade-all/src/steps/*.cpp))
-UPGRADE_ALL_HDR = $(sort $(wildcard lyona-upgrade-all/src/*.hpp))
+UPGRADE_ALL_HDR = $(sort $(wildcard lyona-upgrade-all/src/*.hpp lyona-upgrade-all/src/steps/*.hpp))
 UPGRADE_ALL_MAN = lyona-upgrade-all/lyona-upgrade-all.1
 UPGRADE_ALL_CXXFLAGS ?= ${OPTIMISATIONS} -std=c++20 -Wall -Wextra -pedantic \
 	-Wformat -Wformat-security -fstack-protector-strong -fPIE
@@ -1109,6 +1109,7 @@ uninstall-upgrade-all:
 
 check-lyona-upgrade-all: ${UPGRADE_ALL}
 	@$(call run_managed_test,tests/test-lyona-upgrade-all.sh)
+	@$(call run_managed_test,tests/test-lyona-upgrade-all-toolchains.sh)
 
 .PHONY: check-tomlparser
 check-tomlparser:

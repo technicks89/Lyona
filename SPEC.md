@@ -934,6 +934,18 @@ package group yet.
   used. paru's and yay's news check never stops the upgrade. Pi-hole is
   updated with `sudo pihole -up` when installed, and `pacdiff -o` lists files
   to merge.
+- **Language toolchains (#564):** 50 steps (aqua to zvm, `--list-steps`),
+  after `system`, by name. Each runs the tool's own update commands, read from
+  its documentation, and is skipped when the tool is not installed. A tool
+  updates itself only when the user can write the folder it is in; one in a
+  system folder (pacman's or the AUR's) is left to `system`, while what it
+  manages is still updated. mise and pixi are also asked (`mise doctor
+  --json`'s `self_update_available`; `pixi --help` listing `self-update`),
+  and uv's refusal outside its standalone install is a note, not a failure. npm's global packages are updated only when its
+  global folder is the user's, or with `npm.use_sudo`; pip only outside a
+  system-managed Python (PEP 668); `pip_review`, `pip_review_local`,
+  `pipupgrade` and `tlmgr` only when switched on. Their Topgrade keys are
+  type-checked when the configuration loads.
 - **`self_update`:** skipped until #569, since Lyona does not install
   `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,
@@ -954,8 +966,9 @@ package group yet.
   Ctrl-C stops the command, then it asks whether to retry, continue or stop;
   with no terminal it stops. Exit status: 0, 1 when a step failed (not one in
   `misc.ignore_failures`), 2 for a bad flag or configuration, 130 when stopped.
-- **Tests:** `tests/test-lyona-upgrade-all.sh` (`make check-lyona-upgrade-all`)
-  runs it against fake tools on `PATH`; the step names are pinned in
+- **Tests:** `tests/test-lyona-upgrade-all.sh` and one file per phase
+  (`tests/test-lyona-upgrade-all-toolchains.sh`), all under
+  `make check-lyona-upgrade-all`, run it against fake tools on `PATH`; the step names are pinned in
   `tests/fixtures/topgrade-18.0.0-steps.txt`, and when `topgrade` is installed
   every step it lists must be in `--list-steps`. Tests are not installed.
 

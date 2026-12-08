@@ -26,62 +26,8 @@ if [[ $(id -u) -eq 0 ]]; then
 	exit 77
 fi
 
-log=$work/log
-out=$work/out
-fake=$work/fake
-mkdir -p "$fake" "$work/home"
-
-# A fresh set of fake tools and config for each case.
-reset() {
-	rm -rf "$fake" "$work/xdg" "$log" "$out"
-	mkdir -p "$fake" "$work/xdg/lyona"
-	: >"$log"
-	# sudo records itself, then runs the command with the fake PATH.
-	tool sudo 'case $1 in -v) exit 0 ;; esac; exec "$@"'
-}
-
-# tool NAME [BODY]: a fake that logs "NAME ARGS" and then runs BODY.
-tool() {
-	{
-		printf '#!/bin/sh\n'
-		printf 'printf "%%s\\n" "${0##*/}${*:+ $*}" >>"%s"\n' "$log"
-		printf '%s\n' "${2:-}"
-	} >"$fake/$1"
-	chmod +x "$fake/$1"
-}
-
-config() {
-	cat >"$work/xdg/lyona/upgrade-all.toml"
-}
-
-# run ARGS...: the program, in a clean environment; sets $status.
-run() {
-	status=0
-	/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
-		"$bin" --no-ask-retry --notify-end never "$@" </dev/null >"$out" 2>&1 || status=$?
-}
-
-expect_status() {
-	[[ $status -eq $1 ]] && return 0
-	printf '%s: expected exit %s, got %s\n' "$test_name" "$1" "$status" >&2
-	lyona_show_file "$out"
-	exit 1
-}
-
-# expect_log LINE...: the log is exactly these lines, in order.
-expect_log() {
-	local expected
-	expected=$(printf '%s\n' "$@")
-	[[ $(cat "$log") == "$expected" ]] && return 0
-	printf '%s: commands differ\n  expected:\n%s\n  actual:\n%s\n' "$test_name" \
-		"$(printf '%s\n' "$@" | sed 's/^/    /')" "$(sed 's/^/    /' "$log")" >&2
-	lyona_show_file "$out"
-	exit 1
-}
-
-check_json() {
-	tool lyona-update "case \$1 in check) printf '%s\\n' '$1' ;; esac"
-}
+# shellcheck source=tests/lib-upgrade-all.sh
+. "$tests_dir/lib-upgrade-all.sh"
 
 # ── The step list (D-37 decision 10) ─────────────────────────────────────
 

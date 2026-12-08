@@ -247,6 +247,61 @@ void read_commands(const toml::table *table, const char *section, std::vector<st
 
 } // namespace
 
+namespace {
+
+const toml::node *step_key(const Config &config, const char *section, const char *key)
+{
+	const auto *table = config.document.get(section);
+	if (!table || !table->is_table())
+		return nullptr;
+	return table->as_table()->get(key);
+}
+
+} // namespace
+
+bool config_bool(const Config &config, const char *section, const char *key, bool fallback)
+{
+	const auto *node = step_key(config, section, key);
+	return node ? node->value<bool>().value_or(fallback) : fallback;
+}
+
+int config_int(const Config &config, const char *section, const char *key, int fallback)
+{
+	const auto *node = step_key(config, section, key);
+	return node ? static_cast<int>(node->value<int64_t>().value_or(fallback)) : fallback;
+}
+
+std::string config_string(const Config &config, const char *section, const char *key, const std::string &fallback)
+{
+	const auto *node = step_key(config, section, key);
+	return node ? node->value<std::string>().value_or(fallback) : fallback;
+}
+
+std::vector<std::string> config_strings(const Config &config, const char *section, const char *key,
+	const std::vector<std::string> &fallback)
+{
+	const auto *node = step_key(config, section, key);
+	if (!node || !node->is_array())
+		return fallback;
+	std::vector<std::string> out;
+	for (const auto &entry : *node->as_array())
+		out.push_back(entry.value<std::string>().value_or(""));
+	return out;
+}
+
+std::vector<std::string> config_arguments(const Config &config, const char *section, const char *key,
+	const std::vector<std::string> &fallback)
+{
+	const auto *node = step_key(config, section, key);
+	if (!node)
+		return fallback;
+	if (node->is_string())
+		return split_words(*node->value<std::string>());
+	return config_strings(config, section, key, fallback);
+}
+
+std::string expand_user_path(const std::string &path) { return expand_home(path); }
+
 std::string config_path(const std::optional<std::string> &override_path)
 {
 	if (override_path)
@@ -305,8 +360,80 @@ Config load_config(const std::string &path)
 
 namespace {
 
+// The keys the steps of later phases read (#564 onward), with their types:
+// b true/false, i whole number from 0, s string, a array of strings, w
+// arguments (a string or an array of strings). Names from `topgrade --config-reference`.
+struct KeySpec {
+	const char *section;
+	const char *key;
+	char type;
+};
+constexpr KeySpec kStepKeys[] = {
+	{"python", "enable_pip_review", 'b'},
+	{"python", "enable_pip_review_local", 'b'},
+	{"python", "enable_pipupgrade", 'b'},
+	{"python", "pipupgrade_arguments", 'w'},
+	{"python", "poetry_force_self_update", 'b'},
+	{"conda", "env_names", 'a'},
+	{"conda", "env_paths", 'a'},
+	{"composer", "self_update", 'b'},
+	{"go", "gup_exclude", 'a'},
+	{"npm", "use_sudo", 'b'},
+	{"yarn", "use_sudo", 'b'},
+	{"deno", "version", 's'},
+	{"deno", "no_delta", 'b'},
+	{"viteplus", "use_sudo", 'b'},
+	{"julia", "startup_file", 'b'},
+	{"zigup", "target_versions", 'a'},
+	{"zigup", "cleanup", 'b'},
+	{"pixi", "include_release_notes", 'b'},
+	{"cargo", "git", 'b'},
+	{"cargo", "quiet", 'b'},
+	{"cargo", "locked", 'b'},
+	{"rustup", "channels", 'a'},
+	{"uv", "cache_force", 'b'},
+	{"mise", "bump", 'b'},
+	{"mise", "jobs", 'i'},
+	{"mise", "interactive", 'b'},
+	{"mise", "quiet", 'b'},
+	{"mise", "silent", 'b'},
+	{"mise", "verbose", 'b'},
+	{"linux", "enable_tlmgr", 'b'},
+};
+
+void check_step_keys(const toml::table &document)
+{
+	for (const auto &spec : kStepKeys) {
+		const toml::table *section = table_at(document, spec.section);
+		if (!section)
+			continue;
+		bool flag = false;
+		int number = 0;
+		std::string text;
+		std::vector<std::string> list;
+		switch (spec.type) {
+		case 'b':
+			read_bool(section, spec.section, spec.key, flag);
+			break;
+		case 'i':
+			read_int(section, spec.section, spec.key, number, 0);
+			break;
+		case 's':
+			read_string(section, spec.section, spec.key, text);
+			break;
+		case 'a':
+			read_strings(section, spec.section, spec.key, list);
+			break;
+		default:
+			read_arguments(section, spec.section, spec.key, list);
+			break;
+		}
+	}
+}
+
 void apply_document(const toml::table &document, Config &config)
 {
+	check_step_keys(document);
 	const toml::table *misc = table_at(document, "misc");
 	read_bool(misc, "misc", "allow_root", config.allow_root);
 	read_bool(misc, "misc", "pre_sudo", config.pre_sudo);
@@ -568,6 +695,68 @@ std::string config_reference_text()
 # aura_pacman_arguments = ""    # aura's repository upgrade (-Syu)
 # aura_aur_arguments = ""       # aura's AUR upgrade (-Au)
 # garuda_update_arguments = ""
+# enable_tlmgr = false          # the tlmgr step (TeX Live), with sudo if needed
+
+# The language toolchain steps (lyona-upgrade-all --list-steps):
+
+[python]
+# enable_pip_review = false     # the pip_review step: pip-review --auto
+# enable_pip_review_local = false  # the pip_review_local step: --local --auto
+# enable_pipupgrade = false     # the pipupgrade step
+# pipupgrade_arguments = "-y -u --pip-path pip"
+# poetry_force_self_update = false  # update a Poetry not from its own installer
+
+[conda]
+# env_names = []                # more environments to update, by name
+# env_paths = []                # and by path
+
+[composer]
+# self_update = true            # composer self-update, when the user can
+
+[go]
+# gup_exclude = []              # binaries gup update leaves alone
+
+[npm]
+# use_sudo = false              # update a global folder that is not yours
+
+[yarn]
+# use_sudo = false              # yarn global upgrade with sudo
+
+[deno]
+# version = ""                  # stable, rc, canary or a version number
+# no_delta = false              # download the whole binary
+
+[viteplus]
+# use_sudo = false              # vp update -g with sudo
+
+[julia]
+# startup_file = true           # false: julia --startup-file=no
+
+[zigup]
+# target_versions = ["master"]  # each fetched
+# cleanup = false               # keep those versions, clean the rest
+
+[pixi]
+# include_release_notes = false
+
+[cargo]
+# git = true                    # cargo install-update -g
+# quiet = false                 # -q
+# locked = false                # --locked
+
+[rustup]
+# channels = []                 # rustup update CHANNEL...; empty: all
+
+[uv]
+# cache_force = false           # uv cache prune --force (with -c)
+
+[mise]
+# bump = false
+# jobs = 0                      # 0: mise's own default
+# interactive = false
+# quiet = false
+# silent = false
+# verbose = false
 )";
 }
 

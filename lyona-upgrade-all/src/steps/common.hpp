@@ -1,0 +1,95 @@
+// lyona-upgrade-all: what the steps share (#564).
+//
+// Clean-room: see executor.hpp.
+#pragma once
+
+#include "../steps.hpp"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace upgrade_all {
+
+// The tool's own skip: not on PATH.
+StepResult not_installed(const std::string &name);
+
+// Whether the user can replace PROGRAM: the folder of the file it resolves to
+// is writable by them. A tool that updates itself only does so then; one in
+// a system folder (/usr/bin, from pacman or the AUR) is the system step's.
+bool user_can_replace(const std::string &program);
+StepResult installed_by_system(const std::string &name, const std::string &program);
+
+// The first line of OUTPUT, without its newline.
+std::string first_line(const std::string &output);
+
+// Runs ARGV to read it (also in a dry run): its output, or a failed step
+// result for a Ctrl-C or a failure, in RESULT.
+std::optional<std::string> read_output(const StepContext &context, const std::vector<std::string> &argv,
+	StepResult &result);
+
+// Runs ARGV (printed only in a dry run) with its output read, then shown.
+// When it fails and its output has REFUSAL, the tool's own message that it
+// cannot do this here, that is not a failure: NOTE is set instead and the
+// step goes on. Ctrl-C or any other failure fails the step, in RESULT.
+bool run_refusable(const StepContext &context, const std::vector<std::string> &argv, const std::string &refusal,
+	const std::string &note_text, std::string &note, StepResult &result);
+
+// The user's home, or an empty string.
+std::string home();
+
+// Steps by group, in their files.
+StepResult step_node(const StepContext &context);
+StepResult step_pnpm(const StepContext &context);
+StepResult step_yarn(const StepContext &context);
+StepResult step_bun(const StepContext &context);
+StepResult step_bun_packages(const StepContext &context);
+StepResult step_deno(const StepContext &context);
+StepResult step_volta_packages(const StepContext &context);
+StepResult step_vite_plus(const StepContext &context);
+
+StepResult step_pip3(const StepContext &context);
+StepResult step_pip_review(const StepContext &context);
+StepResult step_pip_review_local(const StepContext &context);
+StepResult step_pipupgrade(const StepContext &context);
+StepResult step_pipx(const StepContext &context);
+StepResult step_pipxu(const StepContext &context);
+StepResult step_poetry(const StepContext &context);
+StepResult step_pyenv(const StepContext &context);
+StepResult step_uv(const StepContext &context);
+StepResult step_rye(const StepContext &context);
+StepResult step_conda(const StepContext &context);
+StepResult step_mamba(const StepContext &context);
+StepResult step_pixi(const StepContext &context);
+
+StepResult step_aqua(const StepContext &context);
+StepResult step_asdf(const StepContext &context);
+StepResult step_bob(const StepContext &context);
+StepResult step_cargo(const StepContext &context);
+StepResult step_choosenim(const StepContext &context);
+StepResult step_composer(const StepContext &context);
+StepResult step_dotnet(const StepContext &context);
+StepResult step_elan(const StepContext &context);
+StepResult step_flutter(const StepContext &context);
+StepResult step_gem(const StepContext &context);
+StepResult step_ghcup(const StepContext &context);
+StepResult step_go(const StepContext &context);
+StepResult step_haxelib(const StepContext &context);
+StepResult step_julia(const StepContext &context);
+StepResult step_juliaup(const StepContext &context);
+StepResult step_miktex(const StepContext &context);
+StepResult step_mise(const StepContext &context);
+StepResult step_opam(const StepContext &context);
+StepResult step_platformio_core(const StepContext &context);
+StepResult step_raco(const StepContext &context);
+StepResult step_ruby_gems(const StepContext &context);
+StepResult step_rustup(const StepContext &context);
+StepResult step_sdkman(const StepContext &context);
+StepResult step_stack(const StepContext &context);
+StepResult step_tlmgr(const StepContext &context);
+StepResult step_typst(const StepContext &context);
+StepResult step_vcpkg(const StepContext &context);
+StepResult step_zigup(const StepContext &context);
+StepResult step_zvm(const StepContext &context);
+
+} // namespace upgrade_all
