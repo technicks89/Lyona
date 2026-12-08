@@ -53,9 +53,14 @@ add the rest.
 
 ### 2. Language and build
 
-C++20, in a top-level `lyona-upgrade-all/` directory. It gets its own Makefile
-target, and the `install`, `uninstall` and install-manifest rules list it the
-way every other command is listed.
+C++20, in a top-level `lyona-upgrade-all/` directory. Until the switch (8.3)
+it stays out of the default install: it is **not** in `INSTALL_COMMANDS`, so
+`make install`, `make uninstall`, the install manifest and `install.sh` leave
+it alone. It gets its own Makefile targets instead: `make lyona-upgrade-all`
+builds it, and `make install-upgrade-all` / `make uninstall-upgrade-all` add
+or remove it under the same `PREFIX`, for testers who choose to. The switch
+moves it into `INSTALL_COMMANDS` and the default `install`, `uninstall` and
+install-manifest rules, and drops the separate targets.
 
 - **Libraries:** `tomlplusplus` (MIT) and `cli11` (BSD-3-Clause), both from
   Arch's `extra`. Both are header-only, so the installed program depends on
@@ -108,10 +113,15 @@ This deliberately differs from Settings > System, which uses `yay`, else
 `sudo pacman` (D-26). The new tool's section in SPEC says so.
 `lyona-update-terminal` cannot be reused: it opens a new terminal window.
 
-**The `lyona` step** runs `lyona-update apply` to update Lyona itself (a
-signed release, backed up first, with rollback). `-y` passes `--yes`, `-n`
-passes `--dry-run`. It runs before `system`, and can be turned off with
-`--disable lyona`.
+**The `lyona` step** updates Lyona itself (a signed release, backed up first,
+with rollback). It runs `lyona-update check --json` first, and runs
+`lyona-update apply` only when the check's `state` is `behind`. Every other
+state skips apply and the summary shows the check's message: `current`
+(nothing to do), `ahead` (a development checkout, which apply would
+overwrite), `downgrade-offered` (an older release than the installed one),
+`offline` and `unknown`. When apply runs, `-y` passes `--yes` and `-n` passes
+`--dry-run`; `-n` still runs the check. It runs before `system`, and can be
+turned off with `--disable lyona`.
 
 **Rejected:** the D-26 rule (yay, else pacman) for `system`, with or without
 a config override.
@@ -163,7 +173,21 @@ existing `scripts/run-tests` limits.
 3. Once every step is done and checked on x86_64 and on the aarch64 machines
    SPEC section 4 supports, the install uses `lyona-upgrade-all`.
    `scripts/install-topgrade`, the `topgrade-bin` pin and `--skip-topgrade`
-   are removed, and the CHANGELOG and release notes say so.
+   are removed, and the CHANGELOG and release notes say so. The same change
+   updates both image workflows that use them today:
+   - the live installer, `archiso/airootfs/root/lyona-postinstall.sh`: drop
+     `install_topgrade` (`install-topgrade --build-only`, the
+     `/var/tmp/lyona-topgrade` build) and `--skip-topgrade` from its
+     `install.sh` call, and its "run install-topgrade" warning;
+   - the Raspberry Pi image builder, `scripts/build-lyona-rpi-image.sh`: drop
+     `build_aur_package install-topgrade topgrade`, `--skip-topgrade` from its
+     `install.sh` call, and `/var/tmp/lyona-topgrade` from its cleanup.
+
+   Both then get `lyona-upgrade-all` the way they get every other command,
+   from `install.sh`'s default install, which builds it with the rest of
+   Lyona. Their tests (`tests/test-iso-install-warnings.sh`,
+   `tests/test-arch-iso-builder.sh`, `tests/test-rpi-image-builder.sh`)
+   change with them.
 
 **Rejected:** an opt-in install flag before every step is done; replacing
 `topgrade-bin` as soon as the core ships.
