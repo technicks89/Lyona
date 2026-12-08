@@ -162,7 +162,8 @@ explicitly exclude and document that target from the parallel set before merge.
 ## Change Guidelines
 
 - Preserve the C99 style and avoid new mandatory dependencies unless they are
-  available on supported Arch releases.
+  available on supported Arch releases. `lyona-upgrade-all/` is the one C++20
+  exception (D-37, #551).
 - Keep POSIX scripts under `#!/bin/sh`; use Bash only for scripts that need Bash
   features.
 - Preserve existing `config.h`, XDG user configuration, and `.xinitrc` files.
@@ -183,6 +184,44 @@ explicitly exclude and document that target from the parallel set before merge.
 - Update user documentation, migration notes, and `CHANGELOG.md` when behavior,
   commands, dependencies, or defaults change.
 - Add focused regression coverage for bug fixes.
+
+## lyona-upgrade-all: the clean-room rule
+
+`lyona-upgrade-all` (`lyona-upgrade-all/`, #551, decision D-37 in
+`docs/plans/551/README.md`) does what Topgrade does. Topgrade is GPL-3.0 and
+Lyona is MIT/X. A port of Topgrade's code would have to be GPL-3.0 too, so
+`lyona-upgrade-all` is a clean-room rewrite. Everything in that directory
+follows this rule:
+
+- **Do not read Topgrade's source code.** That means any file in
+  `topgrade-rs/topgrade`, including its tests and build files, and any copy,
+  fork, excerpt, diff or summary of that code. It applies to people and to AI
+  assistants alike. Do not paste it into an assistant, and do not ask an
+  assistant what it says.
+- **Allowed sources:**
+  - Topgrade's README and other published documentation;
+  - the output of `topgrade --help` and `topgrade --config-reference`;
+  - the commands that `topgrade -n` (dry run) or `topgrade -r damp` print on
+    a machine where the tool is installed;
+  - the updated tool's own documentation, man page and `--help`. This is
+    the main source.
+- **Facts only.** Command lines, flag names, config key names and step names
+  are facts. Do not copy Topgrade's wording (help text, config comments,
+  messages) into Lyona.
+- **Cite your sources.** Each step's source file starts with a comment
+  listing what was used (for example `rustup --help`, a docs URL, a `topgrade
+  -n` run with its Topgrade version). Its entry in the coverage list says the
+  same.
+- **If you have read part of Topgrade's code, don't write that part.** Say so
+  in the pull request, and someone else takes it.
+
+A pull request that touches `lyona-upgrade-all/` must include this line in
+its description and mean it:
+
+> I followed the clean-room rule in CONTRIBUTING.md: no Topgrade source was
+> read for this change.
+
+A pull request without it is not merged.
 
 ## Pull Requests
 
