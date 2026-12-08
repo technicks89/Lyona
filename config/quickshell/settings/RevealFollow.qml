@@ -10,9 +10,12 @@ import QtQuick
 // So reveals move the view only while the user is following focus:
 // - scrolling the pane by hand (wheel, drag, keys) stops following;
 // - focus moving to a different item (Tab, a prompt's button taking focus, a
-//   control taking focus back after a confirmation) follows again;
+//   control taking focus back after a confirmation) follows again, whether
+//   or not that item asks for a reveal itself;
 // - focus returning to the same item (re-enabled or rebuilt by a refresh)
-//   and layout changes follow only if the user had not scrolled away;
+//   and layout changes follow only if the user had not scrolled away. While a
+//   focused control is disabled, focus falls back to an ancestor (its scope,
+//   or the window's content item); that is not a move to another control.
 // - a card the user just opened (revealOpened) is always shown.
 QtObject {
     id: root
@@ -25,12 +28,23 @@ QtObject {
     // taken for the user's.
     property bool scrolling: false
 
+    // Focus is tracked as it moves, not only when a reveal is asked for: a
+    // control that never asks (such as a section's reload button) still counts
+    // as somewhere else, so coming back to the first control follows again.
+    readonly property Item focusedItem: root.flickable.Window.activeFocusItem
+    onFocusedItemChanged: root.noteFocus(root.focusedItem)
+
+    function noteFocus(focused) {
+        if (focused === null || focused === root.lastFocusedItem) return;
+        for (let item = root.lastFocusedItem; item !== null; item = item.parent)
+            if (item === focused) return;
+        root.lastFocusedItem = focused;
+        root.following = true;
+    }
+
     function reveal(target) {
-        const focused = root.flickable.Window.activeFocusItem;
-        if (focused !== null && focused !== root.lastFocusedItem) {
-            root.lastFocusedItem = focused;
-            root.following = true;
-        }
+        // A control's own focus handler can run before focusedItem updates.
+        root.noteFocus(root.flickable.Window.activeFocusItem);
         if (root.following) root.scrollTo(target);
     }
 

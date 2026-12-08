@@ -161,14 +161,17 @@ ColumnLayout {
     component StateText: PlainText {
         required property string identifier
         required property string label
-        // Names the detail line when it is data rather than a message: the
+        // Names the read's detail when it is data rather than a message: the
         // locale's is its LANGUAGE/LC_* overrides, "none" when there are none
-        // (#545). A failure's detail is its own message, so it stays bare.
+        // (#545). A failed read's detail and the live monitor's message are
+        // their own text, so they stay bare.
         property string detailLabel: ""
         readonly property var reported: root.model.nativeStateView(identifier)
         text: label + ": " + reported.value + " / " + reported.status + "\n"
-            + (detailLabel.length > 0 && reported.status === "available" ? detailLabel + ": " : "")
-            + reported.detail
+            + (detailLabel.length > 0 && reported.readStatus === "available"
+                ? [detailLabel + ": " + reported.readDetail, reported.monitorDetail]
+                    .filter(value => value.length > 0).join(" ")
+                : reported.detail)
         color: reported.status === "available" ? Theme.menuMutedText : Theme.warning
     }
 

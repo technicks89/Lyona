@@ -179,9 +179,14 @@ Scope {
     function nativeStateView(identifier) {
         const state = root.nativeStates[identifier] || root.stateFallback("This state is unavailable");
         const monitor = root.stateDiscovery(identifier);
-        if (!root.settingsVisible || monitor === null) return state;
+        // readStatus/readDetail are the read alone, monitorDetail the live
+        // monitor's message, so a caller can label the read's data (#545)
+        // without labeling the monitor's text.
+        if (!root.settingsVisible || monitor === null)
+            return Object.assign({}, state, { "readStatus": state.status, "readDetail": state.detail, "monitorDetail": "" });
         return { "status": state.status === "available" && (monitor.failed || monitor.unresolved || monitor.externalUnresolved) ? "partial" : state.status,
-            "value": state.value, "detail": [state.detail, monitor.detail].filter(value => value.length > 0).join(" ") };
+            "value": state.value, "detail": [state.detail, monitor.detail].filter(value => value.length > 0).join(" "),
+            "readStatus": state.status, "readDetail": state.detail, "monitorDetail": monitor.detail };
     }
 
     function nativeProviderView(owner) {

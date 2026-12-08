@@ -27,6 +27,8 @@ Item {
             Probe { id: second; objectName: "second" }
             Item { width: 1; height: 280 }
             Probe { id: third; objectName: "third" }
+            // A control that never asks for a reveal, as a reload button.
+            Rectangle { id: silent; width: 100; height: 20; activeFocusOnTab: true }
             Item { width: 1; height: 280 }
             Rectangle { id: card; width: 100; height: 20 }
         }
@@ -99,6 +101,29 @@ Item {
             verify(third.activeFocus, "Tab moved focus on");
             verify(follow.following, "focus moving to a different item follows again");
             verify(top.inView(third));
+        }
+
+        function test_coming_back_from_a_control_that_asks_no_reveal_follows() {
+            second.forceActiveFocus();
+            silent.forceActiveFocus(); // records the move, asks for no reveal
+            pane.contentY = 0; // the user scrolls away
+            verify(!follow.following);
+            second.forceActiveFocus();
+            verify(follow.following, "coming back to the first control is a move");
+            verify(top.inView(second), "the off-screen control is revealed");
+        }
+
+        function test_focus_falling_back_while_disabled_is_not_a_move() {
+            second.forceActiveFocus();
+            pane.contentY = 0;
+            verify(!follow.following);
+            second.enabled = false;
+            verify(!second.activeFocus, "the disabled control lost active focus");
+            verify(!follow.following, "focus falling back to an ancestor does not follow");
+            second.enabled = true;
+            verify(second.activeFocus);
+            verify(!follow.following, "nor does the same control getting it back");
+            compare(pane.contentY, 0, "the view stays where the user scrolled");
         }
 
         function test_a_card_the_user_opened_is_always_shown() {
