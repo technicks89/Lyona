@@ -89,7 +89,9 @@ including its tests, and any copy, fork or excerpt of it. Allowed sources:
 
 Each step's file names its sources in a comment, and its PR says it follows
 the rule. Anyone who has read a part of Topgrade's code does not write that
-part. `CONTRIBUTING.md` gets a section on the rule.
+part. `CONTRIBUTING.md` ("lyona-upgrade-all: the clean-room rule") sets out
+the rule, and every PR touching `lyona-upgrade-all/` must include its
+statement.
 
 **Rejected:** a translation of Topgrade's code, licensed GPL-3.0 in its own
 directory.
