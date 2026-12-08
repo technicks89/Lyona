@@ -6468,7 +6468,7 @@ montagowner(unsigned int tags)
 static unsigned int
 computemontagmask(int monnum)
 {
-	int tagspermon, start, end, i;
+	int tagspermon, extra, start, end, i;
 	unsigned int mask = 0;
 	Monitor *m;
 	int logicalindex;
@@ -6490,14 +6490,16 @@ computemontagmask(int monnum)
 	if (monitorcount <= 1)
 		return TAGMASK;
 
+	/* An even split, with the leftover tags going to the first monitors in
+	 * logical order, so the main monitor (index 0) never has fewer than
+	 * another: 2 monitors are 1-5 / 6-9 (#550). DwmStateWindows.js's
+	 * workspaceIndexesForMonitor() applies the same rule for the bar and
+	 * the overview. */
 	tagspermon = LENGTH(tags) / monitorcount;
-	if (tagspermon == 0) tagspermon = 1;
+	extra = LENGTH(tags) % monitorcount;
 
-	start = logicalindex * tagspermon;
-	end = start + tagspermon;
-
-	if (logicalindex == monitorcount - 1)
-		end = LENGTH(tags);
+	start = logicalindex * tagspermon + MIN(logicalindex, extra);
+	end = start + tagspermon + (logicalindex < extra);
 
 	if (start >= LENGTH(tags)) start = LENGTH(tags) - 1;
 	if (end > LENGTH(tags)) end = LENGTH(tags);

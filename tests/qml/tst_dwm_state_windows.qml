@@ -88,19 +88,62 @@ TestCase {
         // number, not screen geometry.
         return [
             { "x": 0, "y": 0, "width": 1920, "height": 1080, "desktop": 0 },
-            { "x": 1920, "y": 0, "width": 1920, "height": 1080, "desktop": 4 }
+            { "x": 1920, "y": 0, "width": 1920, "height": 1080, "desktop": 5 }
         ];
     }
 
-    function test_resolveWindowLocation_splits_workspaces_across_monitors_with_last_taking_remainder() {
-        // 9 workspaces / 2 monitors = 4 per monitor, remainder on the last:
-        // monitor 0 owns tags 0-3, monitor 1 owns tags 4-8.
+    // The owning monitor of workspaces 1-9 for 1 to 4 monitors (#550): the
+    // same table tests/test-workspace-split-xvfb.sh checks against dwm.
+    readonly property var splitTable: ({
+        "1": "000000000",
+        "2": "000001111",
+        "3": "000111222",
+        "4": "000112233"
+    })
+
+    function test_workspaceIndexesForMonitor_gives_leftovers_to_the_main_monitor_first() {
+        for (let screens = 1; screens <= 4; screens++) {
+            let owners = "";
+            for (let workspace = 0; workspace < 9; workspace++) {
+                for (let monitor = 0; monitor < screens; monitor++) {
+                    if (WindowsLib.workspaceIndexesForMonitor(monitor, screens, 9).indexOf(workspace) !== -1) {
+                        owners += monitor;
+                    }
+                }
+            }
+            compare(owners, splitTable[String(screens)], screens + " monitors: each workspace has exactly one owner");
+        }
+    }
+
+    function test_workspaceIndexesForMonitor_two_monitors_are_one_to_five_and_six_to_nine() {
+        compare(WindowsLib.workspaceIndexesForMonitor(0, 2, 9), [0, 1, 2, 3, 4]);
+        compare(WindowsLib.workspaceIndexesForMonitor(1, 2, 9), [5, 6, 7, 8]);
+    }
+
+    function test_workspaceIndexesForMonitor_main_monitor_never_has_fewer() {
+        for (let screens = 1; screens <= 9; screens++) {
+            const main = WindowsLib.workspaceIndexesForMonitor(0, screens, 9).length;
+            for (let monitor = 1; monitor < screens; monitor++) {
+                verify(WindowsLib.workspaceIndexesForMonitor(monitor, screens, 9).length <= main,
+                    screens + " monitors: monitor " + monitor + " has more than the main monitor");
+            }
+        }
+    }
+
+    function test_workspaceIndexesForMonitor_empty_inputs_are_empty() {
+        compare(WindowsLib.workspaceIndexesForMonitor(0, 2, 0), []);
+        compare(WindowsLib.workspaceIndexesForMonitor(0, 0, 9), []);
+    }
+
+    function test_resolveWindowLocation_splits_workspaces_with_the_leftover_on_the_main_monitor() {
+        // 9 workspaces / 2 monitors: monitor 0 owns tags 0-4, monitor 1 owns
+        // tags 5-8 (#550).
         compare(WindowsLib.resolveWindowLocation(0, twoMonitorRows(), 9),
             { "tagIndex": 0, "monitorIndex": 0 });
-        compare(WindowsLib.resolveWindowLocation(3, twoMonitorRows(), 9),
-            { "tagIndex": 3, "monitorIndex": 0 });
         compare(WindowsLib.resolveWindowLocation(4, twoMonitorRows(), 9),
-            { "tagIndex": 4, "monitorIndex": 1 });
+            { "tagIndex": 4, "monitorIndex": 0 });
+        compare(WindowsLib.resolveWindowLocation(5, twoMonitorRows(), 9),
+            { "tagIndex": 5, "monitorIndex": 1 });
         compare(WindowsLib.resolveWindowLocation(8, twoMonitorRows(), 9),
             { "tagIndex": 8, "monitorIndex": 1 });
     }
@@ -119,7 +162,9 @@ TestCase {
         compare(WindowsLib.resolveWindowLocation(3, [], 9, 2),
             { "tagIndex": 3, "monitorIndex": 0 });
         compare(WindowsLib.resolveWindowLocation(4, [], 9, 2),
-            { "tagIndex": 4, "monitorIndex": 1 });
+            { "tagIndex": 4, "monitorIndex": 0 });
+        compare(WindowsLib.resolveWindowLocation(5, [], 9, 2),
+            { "tagIndex": 5, "monitorIndex": 1 });
         compare(WindowsLib.resolveWindowLocation(8, twoMonitorRows(), 9, 3),
             { "tagIndex": 8, "monitorIndex": 1 }, "Reported rows override the fallback screen count");
     }
@@ -192,11 +237,12 @@ TestCase {
     }
 
     function test_groupByTag_honours_the_fallback_screen_count_like_windowsByTag_does() {
-        const windows = WindowsLib.parseWindows("0xaa:4:alacritty:Term");
+        // Tag 5 (workspace 6) is the second monitor's first with 2 monitors.
+        const windows = WindowsLib.parseWindows("0xaa:5:alacritty:Term");
         const groups = WindowsLib.groupByTag(windows, [], nineNames, 2);
 
         compare(groups.length, 1);
-        compare(groups[0].tagIndex, 4);
+        compare(groups[0].tagIndex, 5);
         compare(groups[0].windows[0].monitorIndex, 1);
     }
 

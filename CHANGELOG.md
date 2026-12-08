@@ -8,6 +8,14 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Changed
+
+- Multi-monitor: when the 9 workspaces don't split evenly, the leftover ones
+  now go to the main monitor first, so it never has fewer than another
+  monitor. 2 monitors are now 1-5 / 6-9 (was 1-4 / 5-9), and 4 monitors
+  1-3 / 4-5 / 6-7 / 8-9; 1 and 3 monitors are unchanged. dwm, the bar and the
+  overview agree (#550).
+
 ## [2026.11.0-beta.3] - 2026-11-16
 
 Eleventh beta of the Arch Linux line, and the third for aarch64. It works
