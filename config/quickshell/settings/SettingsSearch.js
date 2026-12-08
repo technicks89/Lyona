@@ -7,7 +7,7 @@
 var sections = [
     { "id": "displays", "label": "Displays", "description": "Resolution, refresh rate, and layouts",
         "keywords": ["monitor", "screen", "resolution", "refresh rate", "scaling", "dpi", "rotation",
-            "arrangement", "layout", "profile", "multi-monitor", "dock"] },
+            "arrangement", "layout", "profile", "multi-monitor", "dock", "lid", "laptop", "built-in display"] },
     { "id": "input", "label": "Input", "description": "Keyboard, pointer, and touchpad",
         "keywords": ["keyboard", "layout", "mouse", "pointer", "touchpad", "trackpad", "speed",
             "acceleration", "scroll", "tap"] },

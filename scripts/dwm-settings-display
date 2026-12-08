@@ -57,9 +57,13 @@ usage: dwm-settings-display discover|watch OWNER_PID OWNER_START
        dwm-settings-display dpi-set VALUE
        dwm-settings-display dpi-reset
        dwm-settings-display dpi-apply-saved
+       dwm-settings-display lid-sync
+       dwm-settings-display lid-set on|off
 
 SPEC is output|enabled|mode|rate|x|y|rotation|primary.
 VALUE is an integer Xft DPI between 72 and 384.
+lid-sync applies the lid rules now (dwm-lid-watch runs it); lid-set turns
+them on or off (follow_lid in display.conf).
 EOF
 }
 
@@ -507,6 +511,14 @@ discover() {
 		printf 'persistence\tabsent\t%s\n' "$(clean_field "$managed_config")"
 	fi
 	emit_dpi "$query"
+	# Whether the lid rules are on, and whether this machine has a built-in
+	# display for them to act on (#549).
+	local internal=0 follow=true output
+	while IFS= read -r output; do
+		! is_internal_output "$output" || internal=1
+	done < <(awk '$2 == "connected" { print $1 }' "$query")
+	lid_follow_enabled || follow=false
+	printf 'lid\t%s\t%s\n' "$follow" "$internal"
 }
 
 watch_events() {
@@ -564,12 +576,22 @@ reserve_preview() {
 # fails a flip that is still queued, and the driver's flip-abort path then
 # crashes Xorg, taking the session with it. Stop the compositor for the change
 # and start it again afterwards; a Picom that was not running stays stopped.
+# STALE...: outputs that are unplugged but still on, turned off in the same
+# window (lid-sync, #549); dwm-display-setup takes connected outputs only.
 apply_layout() {
-	local layout=$1 paused=0 status=0
+	local layout=$1 paused=0 status=0 output
+	local -a stale_args=()
+	shift
+	for output in "$@"; do
+		stale_args+=(--output "$output" --off)
+	done
 	if [[ -x $picom_helper && $("$picom_helper" status 2>/dev/null) == *'"running": true'* ]]; then
 		"$picom_helper" stop >/dev/null && paused=1
 	fi
-	"$setup_helper" apply "$layout" --tearfree off || status=$?
+	if ((${#stale_args[@]} > 0)); then
+		xrandr "${stale_args[@]}" >/dev/null 2>&1 || status=$?
+	fi
+	((status != 0)) || "$setup_helper" apply "$layout" --tearfree off || status=$?
 	if ((paused)) && ! "$picom_helper" start >/dev/null; then
 		warn "Picom did not restart after the display change; start it from Settings > Appearance > Compositor"
 	fi
@@ -666,6 +688,7 @@ cleanup_preview() {
 		[[ $current_token != "$token" ]] || rm -f "$state_dir/current"
 	fi
 	rmdir "$(token_path "$token" claim)" 2>/dev/null || true
+	[[ -e $state_dir/current ]] || lid_resume_pending
 }
 
 # A preview belongs to the X server it was made on and to the watchdog that
@@ -921,6 +944,392 @@ preview_status() {
 	fi
 }
 
+# --- The laptop lid and the built-in display (#549) ---
+#
+# dwm-lid-watch runs lid-sync whenever logind says the lid opened or closed, or
+# an output was plugged in or out. lid-sync reads the whole state each time and
+# applies these rules, so a missed or repeated event does no harm:
+# - lid closed, an external monitor connected: the built-in display goes off
+#   (logind does not suspend: HandleLidSwitchDocked=ignore); the externals stay
+#   as they are, or come on side by side if none is on (plugged in with the lid
+#   closed), and one of them is the primary;
+# - lid closed, no external monitor: logind suspends; a built-in display left
+#   off is enabled again, so the machine never wakes to no display;
+# - lid open: a built-in display this turned off comes back where it was when
+#   the same monitors are connected, else as the kept layout has it when that
+#   matches, else centred below the primary; one turned off by hand stays off
+#   while monitors are connected, and comes back when none is left.
+# A saved autorandr profile that matches (autorandr leaves out a closed lid's
+# display) takes over instead. follow_lid=false in display.conf turns it off.
+display_config="${DWM_DISPLAY_CONFIG:-$config_dir/display.conf}"
+# The built-in display this turned off: the outputs connected then, and its
+# line in the layout, so lid open puts it back where it was.
+lid_marker="$state_dir/lid-off"
+# The outputs connected at the last lid-sync that went through: with the lid
+# closed, an external not among them was just plugged in and comes on.
+lid_seen="$state_dir/lid-seen"
+# lid-set on while a preview held the display: lid-sync once it ends.
+lid_pending="$state_dir/lid-pending"
+
+# After a preview ends (cleanup_preview, which runs under the mutation lock):
+# a lid-sync that waits for the lock, in the background, so this one is not
+# held up.
+lid_resume_pending() {
+	[[ -e $lid_pending ]] || return 0
+	rm -f -- "$lid_pending"
+	("$self" lid-sync >/dev/null 2>&1 7>&- &)
+}
+
+lid_follow_enabled() {
+	local value
+	[[ -f $display_config ]] || return 0
+	value=$(awk -F= '
+		{ key = $1; gsub(/[[:space:]]/, "", key) }
+		key == "follow_lid" { value = $2; gsub(/^[[:space:]]+|[[:space:]]+$/, "", value) }
+		END { print value }
+	' "$display_config" 2>/dev/null) || return 0
+	case ${value,,} in false | off | no | 0) return 1 ;; esac
+	return 0
+}
+
+set_lid_follow() { # on|off
+	local value temporary dir=${display_config%/*}
+	case $1 in
+	on) value=true ;;
+	off) value=false ;;
+	*) die "lid-set requires on or off" ;;
+	esac
+	mkdir -p "$dir" || die "could not create $dir"
+	temporary=$(mktemp "$dir/.display.conf.XXXXXX") || die "could not write $display_config"
+	if ! {
+		if [[ -f $display_config ]]; then
+			awk -F= '{ key = $1; gsub(/[[:space:]]/, "", key) } key != "follow_lid"' "$display_config"
+		fi
+		printf 'follow_lid=%s\n' "$value"
+	} >"$temporary" || ! chmod 644 "$temporary" || ! mv -fT "$temporary" "$display_config"; then
+		rm -f "$temporary"
+		die "could not write $display_config"
+	fi
+	# Turned on: the rules apply now, not at the next lid or monitor change; a
+	# preview holding the display (75) has them run when it ends.
+	if [[ $value == true ]]; then
+		local status=0
+		lid_sync >/dev/null || status=$?
+		if ((status == 75)) && [[ -e $state_dir/current ]]; then
+			: >"$lid_pending" && chmod 600 "$lid_pending"
+			printf 'lid\t%s\tdeferred\n' "$value"
+			return 0
+		fi
+	fi
+	printf 'lid\t%s\n' "$value"
+}
+
+# eDP, LVDS and DSI are the connectors a laptop's own panel uses.
+is_internal_output() {
+	[[ $1 =~ ^(eDP|LVDS|DSI)([^A-Za-z]|$) ]]
+}
+
+lid_is_closed() {
+	local reply
+	reply=$(busctl --system get-property org.freedesktop.login1 /org/freedesktop/login1 \
+		org.freedesktop.login1.Manager LidClosed 2>/dev/null) || return 1
+	[[ $reply == "b true" ]]
+}
+
+lid_note() {
+	if command -v logger >/dev/null 2>&1; then
+		logger -t lyona-display -- "$*" 2>/dev/null || :
+	fi
+}
+
+# OUTPUT QUERY: "mode rate" for OUTPUT's preferred mode, else its first one.
+lid_preferred_mode() {
+	awk -v output="$1" '
+		$1 == output && $2 == "connected" { in_output = 1; next }
+		/^[^[:space:]]/ { in_output = 0 }
+		in_output && $1 ~ /^[0-9]+x[0-9]+/ {
+			for (i = 2; i <= NF; i++) {
+				rate = $i; marked = index(rate, "+") > 0 || (i < NF && index($(i + 1), "+") > 0)
+				gsub(/[+*]/, "", rate)
+				if (rate !~ /^[0-9]+([.][0-9]+)?$/) continue
+				if (first == "") first = $1 " " rate
+				if (marked) { print $1 " " rate; found = 1; exit }
+			}
+		}
+		END { if (!found && first != "") print first }
+	' "$2"
+}
+
+# MODE: its width, from a WIDTHxHEIGHT name (0 when it has none).
+lid_mode_width() {
+	[[ $1 =~ ^([0-9]+)x([0-9]+) ]] && printf '%s\n' "${BASH_REMATCH[1]}" || printf '0\n'
+}
+
+# OUTPUT QUERY: "width height x y" of an enabled output, as X shows it.
+lid_geometry() {
+	awk -v output="$1" '$1 == output && $2 == "connected" {
+		for (i = 3; i <= NF; i++)
+			if ($i ~ /^[0-9]+x[0-9]+[+-][0-9]+[+-][0-9]+$/) {
+				split($i, size, /[x+-]/); geometry = $i
+				sub(/^[0-9]+x[0-9]+/, "", geometry); split(geometry, offset, /[+]/)
+				print size[1], size[2], offset[2] + 0, offset[3] + 0; exit
+			}
+	}' "$2"
+}
+
+lid_sync() {
+	local work status=0
+	lid_follow_enabled || {
+		printf 'lid-sync\tdisabled\n'
+		return 0
+	}
+	[[ -n ${DISPLAY:-} ]] && command -v xrandr >/dev/null 2>&1 || return 0
+	ensure_state_dir
+	work=$(mktemp -d) || return 1
+	lid_sync_in "$work" || status=$?
+	rm -rf -- "$work"
+	return "$status"
+}
+
+lid_sync_in() {
+	local work=$1 output line connected_key primary_line mode rate width x y px py pw ph
+	local closed=0 internal_on=0 external_on=0 has_primary=0 clear_marker=0 seen=
+	local -a connected=() internals=() externals=() marked=() stale=()
+	local -A lines=()
+	# The lock every display change holds (#369); a running preview is left
+	# alone, and the watcher tries again once it is done (75: busy).
+	if ! preview_lock "$state_dir/display-mutation.lock" 7 30; then
+		printf 'lid-sync\tbusy\n'
+		return 75
+	fi
+	if [[ -e $state_dir/current ]]; then
+		printf 'lid-sync\tbusy\n'
+		return 75
+	fi
+	rm -f -- "$lid_pending"
+	xrandr --query >"$work/query" 2>/dev/null || return 1
+	mapfile -t connected < <(awk '$2 == "connected" { print $1 }' "$work/query")
+	# Unplugged, but X still has them on: turned off with the next change.
+	mapfile -t stale < <(awk '$2 == "disconnected" { for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+[+-]/) { print $1; break } }' "$work/query")
+	for output in "${connected[@]}"; do
+		if is_internal_output "$output"; then internals+=("$output"); else externals+=("$output"); fi
+	done
+	if ((${#internals[@]} == 0)); then
+		rm -f -- "$lid_marker" "$lid_seen"
+		printf 'lid-sync\tno-built-in\n'
+		return 0
+	fi
+	[[ ! -f $lid_seen ]] || seen=$(head -n 1 "$lid_seen")
+	! lid_is_closed || closed=1
+	"$setup_helper" capture >"$work/current" 2>/dev/null || return 1
+	while IFS= read -r line; do
+		[[ -n $line ]] && lines[${line%% *}]=$line
+	done <"$work/current"
+	connected_key=$(printf '%s\n' "${connected[@]}" | sort | tr '\n' ' ')
+	for output in "${internals[@]}"; do
+		[[ ${lines[$output]:-} == *" --off" ]] || internal_on=1
+	done
+	for output in "${externals[@]}"; do
+		[[ ${lines[$output]:-} == *" --off" ]] || external_on=1
+	done
+
+	# The built-in display about to go off, recorded first.
+	record_lid_off() {
+		{
+			printf '%s\n' "$connected_key"
+			for output in "${internals[@]}"; do
+				[[ ${lines[$output]} == *" --off" ]] || printf '%s\n' "${lines[$output]}"
+			done
+		} >"$lid_marker" && chmod 600 "$lid_marker"
+	}
+
+	if command -v autorandr >/dev/null 2>&1 &&
+		[[ -n $(timeout 15 autorandr --detected 2>/dev/null) ]]; then
+		((closed && internal_on && ${#externals[@]} > 0)) && record_lid_off
+		timeout 60 autorandr --change >/dev/null 2>&1 || :
+		lid_seen_update
+		apply_saved_dpi >/dev/null 2>&1 || :
+		lid_note "the lid or the monitors changed: applied the matching autorandr profile"
+		printf 'lid-sync\tautorandr\n'
+		return 0
+	fi
+
+	if ((closed && ${#externals[@]} > 0)); then
+		((internal_on)) && record_lid_off
+		for output in "${internals[@]}"; do
+			lines[$output]="$output --off"
+		done
+		if ((! external_on)); then
+			x=0
+			for output in "${externals[@]}"; do
+				read -r mode rate < <(lid_preferred_mode "$output" "$work/query") || continue
+				lines[$output]="$output --mode $mode --rate $rate --pos ${x}x0 --rotate normal"
+				x=$((x + $(lid_mode_width "$mode")))
+			done
+		elif [[ -n $seen ]]; then
+			# Plugged in since the last sync, and off: on, right of the others.
+			# One that was there and is off was turned off by hand and stays so.
+			x=$(lid_right_edge)
+			for output in "${externals[@]}"; do
+				[[ ${lines[$output]:-} == *" --off" && " $seen " != *" $output "* ]] || continue
+				read -r mode rate < <(lid_preferred_mode "$output" "$work/query") || continue
+				lines[$output]="$output --mode $mode --rate $rate --pos ${x}x0 --rotate normal"
+				x=$((x + $(lid_mode_width "$mode")))
+			done
+		fi
+	elif ((closed)); then
+		if ((! internal_on)); then
+			lid_enable_internals alone
+		fi
+		clear_marker=1
+	elif ((! internal_on)); then
+		if ((${#externals[@]} == 0)); then
+			lid_enable_internals alone
+			clear_marker=1
+		elif [[ -f $lid_marker ]]; then
+			if [[ $(head -n 1 "$lid_marker") == "$connected_key" ]]; then
+				mapfile -t marked < <(tail -n +2 "$lid_marker")
+				for line in "${marked[@]}"; do
+					is_internal_output "${line%% *}" || continue
+					if [[ $line == *" --primary"* ]]; then
+						for output in "${connected[@]}"; do lines[$output]=${lines[$output]/ --primary/}; done
+					fi
+					lines[${line%% *}]=$line
+				done
+			elif lid_kept_layout_fits "${connected[@]}"; then
+				# The record goes once the layout is on, so a failure leaves it
+				# for the next lid-sync.
+				lid_apply "$kept_layout" kept "${stale[@]}" || return
+				rm -f -- "$lid_marker"
+				return 0
+			else
+				lid_enable_internals below
+			fi
+			clear_marker=1
+		fi
+	else
+		clear_marker=1
+	fi
+
+	# One primary, on an enabled output: the panel follows it.
+	for output in "${connected[@]}"; do
+		if [[ ${lines[$output]} == *" --off" ]]; then
+			lines[$output]=${lines[$output]/ --primary/}
+		elif [[ ${lines[$output]} == *" --primary"* ]]; then
+			has_primary=1
+		fi
+	done
+	if ((! has_primary)); then
+		for output in "${externals[@]}" "${internals[@]}"; do
+			[[ ${lines[$output]} == *" --off" ]] && continue
+			lines[$output]="${lines[$output]} --primary"
+			break
+		done
+	fi
+	for output in "${connected[@]}"; do
+		printf '%s\n' "${lines[$output]}"
+	done >"$work/target"
+	# Never a layout with nothing on.
+	grep -qv -- ' --off$' "$work/target" || return 1
+	# Unchanged, unless an unplugged output is still on and has to go.
+	if ((${#stale[@]} == 0)) && cmp -s <(lid_normalized "$work/current") <(lid_normalized "$work/target"); then
+		((! clear_marker)) || rm -f -- "$lid_marker"
+		lid_seen_update
+		printf 'lid-sync\tunchanged\n'
+		return 0
+	fi
+	lid_apply "$work/target" rules "${stale[@]}" || return
+	((! clear_marker)) || rm -f -- "$lid_marker"
+}
+
+# The connected outputs, for the next lid-sync to tell a new one by.
+lid_seen_update() {
+	printf '%s\n' "$connected_key" >"$lid_seen" && chmod 600 "$lid_seen"
+}
+
+# The x just right of every enabled output in lines (rotated left or right,
+# an output is as wide as its mode is high).
+lid_right_edge() {
+	local edge=0 right line
+	for output in "${connected[@]}"; do
+		line=${lines[$output]:-}
+		[[ $line =~ --mode\ ([0-9]+)x([0-9]+)[^\ ]*\ .*--pos\ (-?[0-9]+)x ]] || continue
+		right=$((BASH_REMATCH[3] + BASH_REMATCH[1]))
+		[[ $line != *" --rotate left"* && $line != *" --rotate right"* ]] ||
+			right=$((BASH_REMATCH[3] + BASH_REMATCH[2]))
+		((right <= edge)) || edge=$right
+	done
+	printf '%s\n' "$edge"
+}
+
+# A layout with --primary moved to the end of its line, sorted: two that differ
+# only in where the capture puts --primary compare equal.
+lid_normalized() {
+	awk '{ primary = sub(/ --primary/, ""); print $0 (primary ? " --primary" : "") }' "$1" | sort
+}
+
+# alone: each built-in display at its preferred mode (or as recorded) at 0x0;
+# below: centred below the primary.
+lid_enable_internals() {
+	local where=$1 recorded
+	for output in "${internals[@]}"; do
+		recorded=$([[ -f $lid_marker ]] && awk -v output="$output" '$1 == output' "$lid_marker" | head -n 1)
+		if [[ -n $recorded && $recorded =~ --mode\ ([^ ]+)\ --rate\ ([^ ]+) ]]; then
+			mode=${BASH_REMATCH[1]} rate=${BASH_REMATCH[2]}
+		else
+			read -r mode rate < <(lid_preferred_mode "$output" "$work/query") || continue
+		fi
+		x=0 y=0
+		if [[ $where == below ]]; then
+			primary_line=
+			for line in "${externals[@]}"; do
+				[[ ${lines[$line]} == *" --primary"* ]] && primary_line=$line && break
+			done
+			[[ -n $primary_line ]] || for line in "${externals[@]}"; do
+				[[ ${lines[$line]} == *" --off" ]] || {
+					primary_line=$line
+					break
+				}
+			done
+			if [[ -n $primary_line ]] && read -r pw ph px py < <(lid_geometry "$primary_line" "$work/query"); then
+				width=$(lid_mode_width "$mode")
+				x=$((px + (pw - width) / 2))
+				((x >= 0)) || x=0
+				y=$((py + ph))
+			fi
+		fi
+		lines[$output]="$output --mode $mode --rate $rate --pos ${x}x${y} --rotate normal"
+	done
+}
+
+# The kept layout, when it names exactly the connected outputs and has a
+# built-in display on.
+lid_kept_layout_fits() {
+	local kept connected_set
+	[[ -f $kept_layout && ! -L $kept_layout ]] || return 1
+	kept=$(awk '{ sub(/#.*/, "") } NF { print $1 }' "$kept_layout" | sort -u)
+	connected_set=$(printf '%s\n' "$@" | sort -u)
+	[[ -n $kept && $kept == "$connected_set" ]] || return 1
+	awk '{ sub(/#.*/, "") } NF && $2 != "--off" { print $1 }' "$kept_layout" |
+		while IFS= read -r output; do is_internal_output "$output" && exit 0; done
+}
+
+# LAYOUT WHY [STALE...]: through apply_layout (Picom stopped around it, #386),
+# then the DPI again, as at login.
+lid_apply() {
+	local layout=$1 why=$2
+	shift 2
+	if ! apply_layout "$layout" "$@" >/dev/null; then
+		lid_note "the lid or the monitors changed: the display layout could not be applied"
+		printf 'lid-sync\tfailed\n'
+		return 1
+	fi
+	lid_seen_update
+	apply_saved_dpi >/dev/null 2>&1 || :
+	lid_note "the lid or the monitors changed: applied the $why layout"
+	printf 'lid-sync\tapplied\t%s\n' "$why"
+}
+
 command=${1:-}
 case $command in
 discover)
@@ -991,6 +1400,14 @@ dpi-reset)
 dpi-apply-saved)
 	[[ $# == 1 ]] || die "dpi-apply-saved takes no arguments"
 	apply_saved_dpi
+	;;
+lid-sync)
+	[[ $# == 1 ]] || die "lid-sync takes no arguments"
+	lid_sync
+	;;
+lid-set)
+	[[ $# == 2 ]] || die "lid-set requires on or off"
+	set_lid_follow "$2"
 	;;
 _watch)
 	[[ $# == 3 ]] || exit 2
