@@ -139,7 +139,8 @@ TestCase {
 
     function test_preview_round_trip_across_every_utf8_split() {
         for (const request of [["timezone-set", "Etc/UTC", "America/Chicago"],
-                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"]]) {
+                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"],
+                ["hostname-set", "new-host", "(none set; currently localhost)"]]) {
             const action = request[0], argument = request[1];
             const good = previewStream(action, argument, request[2], wideDetail());
             const all = bytes(good);
@@ -154,7 +155,8 @@ TestCase {
 
     function test_preview_rejects_malformed_streams() {
         for (const request of [["timezone-set", "Etc/UTC", "America/Chicago"],
-                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"]]) {
+                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"],
+                ["hostname-set", "new-host", "(none set; currently localhost)"]]) {
             const action = request[0], argument = request[1];
             const good = previewStream(action, argument, request[2], wideDetail());
             for (const text of [good.replace(generation, "A".repeat(64)), good.replace(generation, "a".repeat(63)),
@@ -168,7 +170,8 @@ TestCase {
 
     function test_preview_rejects_wrong_exit_code() {
         for (const request of [["timezone-set", "Etc/UTC", "America/Chicago"],
-                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"]]) {
+                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"],
+                ["hostname-set", "new-host", "(none set; currently localhost)"]]) {
             const action = request[0], argument = request[1];
             const good = previewStream(action, argument, request[2], "detail");
             for (const code of [1, 2, -1]) verify(!parse("regional-preview", action, argument, good, code), action + " preview exit mismatch: " + code);
@@ -182,7 +185,8 @@ TestCase {
             String.fromCharCode(0x7f), String.fromCharCode(0x85), String.fromCharCode(0x202e),
             String.fromCharCode(0x2028), String.fromCharCode(0xa0)];
         for (const request of [["timezone-set", "Etc/UTC", "America/Chicago"],
-                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"]]) {
+                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"],
+                ["hostname-set", "new-host", "(none set; currently localhost)"]]) {
             const action = request[0], argument = request[1];
             for (const detail of unsafe)
                 verify(!parse("regional-preview", action, argument, previewStream(action, argument, request[2], detail), 0),
@@ -193,11 +197,26 @@ TestCase {
     function test_preview_accepts_detail_at_byte_limit() {
         const atLimit = String.fromCodePoint(0x20ac).repeat(170) + "ab";
         for (const request of [["timezone-set", "Etc/UTC", "America/Chicago"],
-                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"]]) {
+                ["ntp-set", "enabled", "disabled"], ["locale-set", "LANG=en_US.utf8", "C"],
+                ["hostname-set", "new-host", "(none set; currently localhost)"]]) {
             const action = request[0], argument = request[1];
             verify(parse("regional-preview", action, argument,
                 previewStream(action, argument, request[2], atLimit), 0), action + " 512 UTF-8 bytes");
         }
+    }
+
+    // #544: the host name rule shared with the helper's validate_hostname().
+    function test_hostname_rule_and_preview_argument() {
+        for (const name of ["a", "Office-PC1", "my-pc.lan", "a".repeat(63), "a".repeat(31) + "." + "b".repeat(32)])
+            verify(Protocol.hostname(name), "valid host name: " + name);
+        for (const name of ["", "-a", "a-", "a..b", ".a", "a.", "a_b", "a b", "a".repeat(64),
+                "a".repeat(31) + "." + "b".repeat(33), String.fromCharCode(233), 1, null])
+            verify(!Protocol.hostname(name), "invalid host name: " + name);
+        verify(!parse("regional-preview", "hostname-set", "-bad",
+            previewStream("hostname-set", "-bad", "old", "Static host name"), 0), "invalid argument");
+        verify(!parse("regional-preview", "hostname-set", "new",
+            previewStream("hostname-set", "new", "old" + String.fromCharCode(9) + "x", "Static host name"), 0),
+            "current with a control character");
     }
 
     function test_preview_typed_error_codes() {

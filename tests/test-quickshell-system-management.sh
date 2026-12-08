@@ -250,7 +250,9 @@ if grep -Fq 'Commands.systemManagementCommand(selected.action' "$provider_discov
 	printf 'A Settings > System domain starts its own watcher process again.\n' >&2
 	exit 1
 fi
-[ "$(grep -c 'hub: systemWatchHub' "$repo/config/quickshell/systemmanagement/SystemManagementModel.qml")" -eq 7 ]
+# Every domain uses the one hub: updates, time, locale, host name (#544),
+# accounts, printers, storage and security.
+[ "$(grep -c 'hub: systemWatchHub' "$repo/config/quickshell/systemmanagement/SystemManagementModel.qml")" -eq 8 ]
 
 # Any event line that is not exactly "<prefix>\tready" or "<prefix>\tchanged"
 # fails the monitor -- unlike the snapshot protocol, unknown records here

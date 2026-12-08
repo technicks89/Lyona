@@ -1,4 +1,4 @@
-"""Time zones, locales, NTP and the regional preview: validation, reads, and the regional mutation client."""
+"""Time zones, locales, NTP, the host name and the regional preview: validation, reads, and the regional mutation client."""
 
 from __future__ import annotations
 
@@ -41,6 +41,11 @@ REGIONAL_LOCALE_KEYS = (
 
 REGIONAL_MUTATION_SECONDS = 60
 REGIONAL_CALLBACK_LIMIT = 64
+# HOST_NAME_MAX on Linux, and so hostnamed's limit for a static host name.
+REGIONAL_HOSTNAME_MAX = 64
+# One RFC 1123 label: letters, digits and hyphens, not starting or ending with
+# a hyphen, at most 63 characters.
+REGIONAL_HOSTNAME_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
 
 # Sync Phase 8 (92ec6e2:docs/SYNC-P8-REGIONAL-READERS.md): five bounded, read-only
@@ -206,6 +211,42 @@ def require_locale_service_arguments(configuration: LocaleConfiguration) -> None
             raise shared.SnapshotFailure("unsupported", "The locale service cannot accept the complete preserved assignment set; review locale configuration without dropping overrides", "unsupported")
 
 
+def validate_hostname(value: object) -> str:
+    """A host name Settings may set (#544): RFC 1123 labels joined by dots.
+
+    A strict subset of what hostnamed accepts, so a name that passes is never
+    rejected after the confirmation. Not empty: an empty static host name
+    would clear it rather than name the machine."""
+    if (not isinstance(value, str) or not value.isascii() or not value
+            or len(value) > REGIONAL_HOSTNAME_MAX
+            or any(REGIONAL_HOSTNAME_LABEL.fullmatch(label) is None for label in value.split("."))):
+        raise shared.SnapshotFailure("malformed", "A host name is letters, digits and hyphens, in dot-separated "
+            "parts that don't start or end with a hyphen, at most 64 characters")
+    return value
+
+
+def reported_hostname(value: object, *, empty: bool) -> str:
+    """A host name hostnamed reports, which another tool may have set more
+    loosely than validate_hostname allows: printable ASCII without spaces."""
+    if (not isinstance(value, str) or len(value) > REGIONAL_HOSTNAME_MAX
+            or re.fullmatch(r"[!-~]*" if empty else r"[!-~]+", value) is None):
+        raise shared.SnapshotFailure("malformed", "Malformed host name reported by hostname1")
+    return value
+
+
+@dataclass(frozen=True)
+class HostnameState:
+    """The static host name (empty when none is set) and the current one."""
+
+    static: str
+    current: str
+
+    def display(self) -> tuple[str, str]:
+        if self.static:
+            return self.static, "Static host name"
+        return self.current, "No static host name is set; this is the current host name"
+
+
 @dataclass(frozen=True)
 class RegionalTimeState:
     """Typed timedate1 state, independent of locale and mutation availability."""
@@ -248,15 +289,25 @@ def decode_regional_reply(kind: str, reply: object) -> object:
         return parse_locale_configuration(regional_string_array(values,
             len(REGIONAL_LOCALE_KEYS), shared.MAX_TEXT_BYTES, REGIONAL_LOCALE_ARRAY_BYTES,
             separators=True))
+    service = "hostname1" if kind == "hostname-state" else "timedate1"
     properties = reply.get_child_value(0)
     if properties.n_children() > shared.REGIONAL_TIME_PROPERTY_COUNT:
-        raise shared.SnapshotFailure("malformed", "Too many timedate1 properties")
+        raise shared.SnapshotFailure("malformed", f"Too many {service} properties")
     keys = set()
     for index in range(properties.n_children()):
         key = properties.get_child_value(index).get_child_value(0)
         if key.get_size() > shared.MAX_TEXT_BYTES + 1 or key.unpack() in keys:
-            raise shared.SnapshotFailure("malformed", "Duplicate or oversized timedate1 property name")
+            raise shared.SnapshotFailure("malformed", f"Duplicate or oversized {service} property name")
         keys.add(key.unpack())
+    if kind == "hostname-state":
+        names = []
+        for name in ("StaticHostname", "Hostname"):
+            value = properties.lookup_value(name, None)
+            if (value is None or value.get_type_string() != "s"
+                    or value.get_size() > REGIONAL_HOSTNAME_MAX + 1):
+                raise shared.SnapshotFailure("malformed", "Missing or malformed hostname1 property")
+            names.append(value.unpack())
+        return HostnameState(reported_hostname(names[0], empty=True), reported_hostname(names[1], empty=False))
     values = []
     for name, signature in (("Timezone", "s"), ("CanNTP", "b"),
                             ("NTP", "b"), ("NTPSynchronized", "b")):
@@ -282,8 +333,15 @@ class RegionalPreview:
                 self.current, self.target, self.detail)
 
 
+def regional_state_kind(action: str) -> str:
+    """The fixed read (REGIONAL_READ_REQUESTS) one regional action changes."""
+    return {"locale-set": "locale-state", "hostname-set": "hostname-state"}.get(action, "time-state")
+
+
 def validate_regional_argument(action: str, argument: object) -> str:
     """Validate one fixed action's selection before starting any preflight I/O."""
+    if action == "hostname-set":
+        return validate_hostname(argument)
     if action == "timezone-set":
         return validate_timezone_name(argument)
     if action == "ntp-set" and isinstance(argument, str) and argument in ("enabled", "disabled"):
@@ -305,6 +363,12 @@ def make_regional_preview(action: str, argument: object, state: object, choices=
                                          ("\n".join(catalog) + ("\n" if catalog else "")).encode("ascii"))
         current_value, target, detail = current.lang, expected.lang, expected.detail
         source_fields = current.assignments
+    elif action == "hostname-set":
+        if not isinstance(state, HostnameState):
+            raise shared.SnapshotFailure("malformed", "Invalid regional host name state")
+        current_value = state.static or "(none set; currently " + state.current + ")"
+        target, detail = argument, "Static host name"
+        source_fields = (state.static,)
     else:
         if (not isinstance(state, RegionalTimeState)
                 or any(type(value) is not bool for value in
@@ -347,8 +411,9 @@ def regional_choices(kind: str) -> tuple[str, ...]:
 
 def read_regional_preview(action: str, argument: object) -> RegionalPreview:
     argument = validate_regional_argument(action, argument)
-    state = RegionalRead("locale-state" if action == "locale-set" else "time-state").run()
-    choices = regional_choices("locale" if action == "locale-set" else "timezone") if action != "ntp-set" else ()
+    state = RegionalRead(regional_state_kind(action)).run()
+    choices = (regional_choices("locale" if action == "locale-set" else "timezone")
+               if action in ("timezone-set", "locale-set") else ())
     return make_regional_preview(action, argument, state, choices)
 
 
@@ -357,7 +422,7 @@ def regional_preflight_output(command: str, arguments: Sequence[str]) -> tuple[s
     choices = command == "regional-choices"
     if (choices and (len(arguments) != 1 or arguments[0] not in REGIONAL_CHOICE_STREAM_BYTES)
             or not choices and (command != "regional-preview" or len(arguments) != 2
-                or arguments[0] not in {"timezone-set", "ntp-set", "locale-set"})):
+                or arguments[0] not in shared.REGIONAL_ACTIONS)):
         raise ValueError("invalid regional preflight command")
     header = f"{command}-protocol\t1\t0" + ("\t" + arguments[0] if choices else "")
     completion = "complete\t" + command
@@ -587,7 +652,7 @@ class RegionalMutation(shared.ServiceRead):
             raise ValueError("Regional operation requires durable lifecycle hooks")
         self.generation = generation
         self.before_send, self.after_reply = before_send, after_reply
-        self.kind = "locale-state" if action == "locale-set" else "time-state"
+        self.kind = regional_state_kind(action)
         self.name, self.path = shared.REGIONAL_READ_REQUESTS[self.kind][:2]
         self.owner = ""
         self.sent = self.acknowledged = False
@@ -783,6 +848,7 @@ class RegionalMutation(shared.ServiceRead):
         self.expected = (parse_locale_configuration((self.argument, *(value for value in state.assignments
             if not value.startswith("LANG=")))) if self.action == "locale-set" else
             replace(state, timezone=self.argument) if self.action == "timezone-set" else
+            replace(state, static=self.argument) if self.action == "hostname-set" else
             replace(state, ntp_enabled=self.argument == "enabled"))
         if self.action == "locale-set":
             require_locale_service_arguments(self.expected)
@@ -799,6 +865,7 @@ class RegionalMutation(shared.ServiceRead):
             "timezone-set": ("SetTimezone", lambda: self.GLib.Variant("(sb)", (self.argument, True))),
             "ntp-set": ("SetNTP", lambda: self.GLib.Variant("(bb)", (self.argument == "enabled", True))),
             "locale-set": ("SetLocale", lambda: self.GLib.Variant("(asb)", (self.expected.assignments, True))),
+            "hostname-set": ("SetStaticHostname", lambda: self.GLib.Variant("(sb)", (self.argument, True))),
         }[self.action]
         arguments = parameters()
         self.GLib.source_remove(self.deadline_source)
@@ -820,6 +887,8 @@ class RegionalMutation(shared.ServiceRead):
             return locale_change_matches(self.expected.assignments, state.assignments)
         if self.action == "timezone-set":
             return state.timezone == self.expected.timezone
+        if self.action == "hostname-set":
+            return state.static == self.expected.static
         return state.can_ntp and state.ntp_enabled == self.expected.ntp_enabled
 
     def verified(self, reply):
@@ -861,7 +930,8 @@ class RegionalMutation(shared.ServiceRead):
                     raise shared.SnapshotFailure("malformed", "Invalid regional notification key")
                 keys.add(key.unpack())
             relevant = ({"Locale"} if self.action == "locale-set" else
-                        {"Timezone"} if self.action == "timezone-set" else {"NTP", "CanNTP"})
+                        {"Timezone"} if self.action == "timezone-set" else
+                        {"StaticHostname"} if self.action == "hostname-set" else {"NTP", "CanNTP"})
             if not relevant.intersection(keys.union(invalidated)):
                 return
             if not self.sent or relevant.intersection(invalidated):
@@ -876,6 +946,9 @@ class RegionalMutation(shared.ServiceRead):
                 elif key == "Timezone":
                     equivalent = (value.get_type_string() == "s" and value.get_size() <= REGIONAL_TIMEZONE_MAX + 1
                                   and value.unpack() == self.expected.timezone)
+                elif key == "StaticHostname":
+                    equivalent = (value.get_type_string() == "s" and value.get_size() <= REGIONAL_HOSTNAME_MAX + 1
+                                  and value.unpack() == self.expected.static)
                 else:
                     equivalent = (value.get_type_string() == "b" and value.unpack()
                                   == (True if key == "CanNTP" else self.expected.ntp_enabled))

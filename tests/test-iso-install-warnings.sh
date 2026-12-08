@@ -33,7 +33,7 @@ out=$(note_warning 'The CachyOS kernels could not be installed.')
 for message in 'CachyOS repository setup failed' 'The CachyOS kernel could not be installed' \
 	'No packaged NVIDIA driver supports GPU' 'could not be built; the open-source nouveau driver' \
 	'No pinned AUR source for the NVIDIA' 'Topgrade was not installed'; do
-	grep -F "$message" "$postinstall" | grep -q 'note_warning' || fail "not recorded for the closing screen: $message"
+	grep -F "$message" "$postinstall" | grep 'note_warning' >/dev/null || fail "not recorded for the closing screen: $message"
 done
 # Steps run in fresh shells: note_warning must reach them.
 grep -Eq '^export -f note_warning ' "$postinstall" || fail 'note_warning is not exported to the steps'
@@ -70,7 +70,7 @@ aarch64_declared=$(sed -n 's/^\[\[ \$MACHINE_ARCH != aarch64 \]\] || set_total_s
 	fail "on aarch64 the progress bar counts $aarch64_declared steps, but there are $((steps + aarch64_steps))"
 
 # R16-30: every cancel goes through cancelled, which names the command.
-if grep -n 'fail "aborted' "$wizard" | grep -q .; then
+if grep -n 'fail "aborted' "$wizard" | grep . >/dev/null; then
 	fail "a cancel without the hint: $(grep -n 'fail "aborted' "$wizard")"
 fi
 sed -n '/^err() /p; /^cancelled() {$/,/^}$/p' "$wizard" >"$work/cancel.sh"
@@ -82,7 +82,7 @@ out=$( (. "$work/cancel.sh" && cancelled 'no internet connection') 2>&1) && fail
 # R16-54: the new user's checkout is a source directory, never lyona's data
 # directory (~/.local/share/lyona), which updates back up.
 grep -Fqx 'checkout_rel=.local/src/lyona' "$postinstall" || fail 'the checkout is not under ~/.local/src'
-if grep -n 'local/share/lyona' "$postinstall" | grep -v '^[0-9]*:#' | grep -q .; then
+if grep -n 'local/share/lyona' "$postinstall" | grep -v '^[0-9]*:#' | grep . >/dev/null; then
 	fail "the postinstall still uses ~/.local/share/lyona: $(grep -n 'local/share/lyona' "$postinstall")"
 fi
 
@@ -112,7 +112,7 @@ if tz >/dev/null; then fail 'detection succeeded with every provider failing'; f
 # The answer is a yes or no; tzselect's menus are gone.
 grep -Fq 'gum confirm --affirmative "Yes" --negative "No" "Detected timezone:' "$wizard" ||
 	fail 'the detected timezone is not a yes/no question'
-if grep -n 'tzselect' "$wizard" | grep -v '^[0-9]*:#' | grep -q .; then fail 'tzselect is still used'; fi
+if grep -n 'tzselect' "$wizard" | grep -v '^[0-9]*:#' | grep . >/dev/null; then fail 'tzselect is still used'; fi
 
 # The CachyOS step, which trusts the CachyOS key on the new system, comes before
 # the first sync: the new system already lists those repositories (Sync Sprint

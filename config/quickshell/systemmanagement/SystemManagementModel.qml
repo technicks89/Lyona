@@ -108,6 +108,7 @@ Scope {
     // discoveryModel/SystemUpdateDiscovery, these four via the generic form).
     readonly property alias timeDiscovery: timeDiscoveryModel
     readonly property alias localeDiscovery: localeDiscoveryModel
+    readonly property alias hostnameDiscovery: hostnameDiscoveryModel
     readonly property alias accountDiscovery: accountDiscoveryModel
     readonly property alias printerDiscovery: printerDiscoveryModel
     readonly property alias storageDiscovery: storageDiscoveryModel
@@ -132,7 +133,7 @@ Scope {
     // #261: every open discovery model, updates first (its own alias stays
     // the "primary" one existing callers keep using directly).
     function discoveryModels() {
-        return [discoveryModel, timeDiscoveryModel, localeDiscoveryModel,
+        return [discoveryModel, timeDiscoveryModel, localeDiscoveryModel, hostnameDiscoveryModel,
             accountDiscoveryModel, printerDiscoveryModel, storageDiscoveryModel, securityDiscoveryModel];
     }
 
@@ -152,6 +153,7 @@ Scope {
     function invalidateActionDiscovery(action) {
         if (action === "timezone-set" || action === "ntp-set") timeDiscoveryModel.invalidate();
         else if (action === "locale-set") localeDiscoveryModel.invalidate();
+        else if (action === "hostname-set") hostnameDiscoveryModel.invalidate();
         else if (action === "accounts-open" || action === "password-open") accountDiscoveryModel.invalidate();
         else if (action === "printers-open") printerDiscoveryModel.invalidate();
         else if (action === "sources-open" || action === "updates-refresh" || action === "updates-install-all")
@@ -165,6 +167,7 @@ Scope {
         if (identifier === "timezone" || identifier === "ntp-enabled" || identifier === "ntp-synchronized")
             return timeDiscoveryModel;
         if (identifier === "locale") return localeDiscoveryModel;
+        if (identifier === "hostname") return hostnameDiscoveryModel;
         if (identifier === "accounts-count") return accountDiscoveryModel;
         if (identifier === "cups-service") return printerDiscoveryModel;
         if (identifier === "filesystem-summary") return storageDiscoveryModel;
@@ -191,7 +194,7 @@ Scope {
 
     function nativeProviderView(owner) {
         const provider = root.nativeProviders[owner] || root.providerFallback("This provider is unavailable");
-        const monitors = owner === "regional" ? [timeDiscoveryModel, localeDiscoveryModel]
+        const monitors = owner === "regional" ? [timeDiscoveryModel, localeDiscoveryModel, hostnameDiscoveryModel]
             : owner === "accounts" ? [accountDiscoveryModel] : owner === "printers" ? [printerDiscoveryModel]
             : owner === "sources" ? [discoveryModel] : owner === "storage" ? [storageDiscoveryModel]
             : owner === "security" ? [securityDiscoveryModel] : [];
@@ -218,13 +221,14 @@ Scope {
     // snapshot() isolation.
     readonly property var validNativeOwners: ["regional", "accounts", "printers", "sources"]
     readonly property var validNativeStateIds: ["timezone", "ntp-enabled", "ntp-synchronized",
-        "locale", "accounts-count", "cups-service"]
-    readonly property var validNativeActionIds: ["timezone-set", "ntp-set", "locale-set",
+        "locale", "hostname", "accounts-count", "cups-service"]
+    readonly property var validNativeActionIds: ["timezone-set", "ntp-set", "locale-set", "hostname-set",
         "accounts-open", "password-open", "printers-open", "sources-open"]
 
     function nativeStateOwner(identifier) {
         if (identifier === "timezone" || identifier === "ntp-enabled"
-                || identifier === "ntp-synchronized" || identifier === "locale") return "regional";
+                || identifier === "ntp-synchronized" || identifier === "locale"
+                || identifier === "hostname") return "regional";
         if (identifier === "accounts-count") return "accounts";
         if (identifier === "cups-service") return "printers";
         return Information.owner(identifier);
@@ -282,6 +286,7 @@ Scope {
         if (actionId === "timezone-set") return "timezone";
         if (actionId === "ntp-set") return "ntp";
         if (actionId === "locale-set") return "locale";
+        if (actionId === "hostname-set") return "hostname";
         return "";
     }
 
@@ -1180,6 +1185,15 @@ Scope {
         domain: "locale"
         onSnapshotRequested: root.requestSnapshot(false)
         onInvalidated: regionalModel.invalidate("locale")
+    }
+    // #544: a host name change made outside Settings (hostnamectl) retires a
+    // host name preview prepared against the old name.
+    SystemProviderDiscovery {
+        id: hostnameDiscoveryModel
+        hub: systemWatchHub
+        domain: "hostname"
+        onSnapshotRequested: root.requestSnapshot(false)
+        onInvalidated: regionalModel.invalidate("hostname")
     }
     SystemProviderDiscovery {
         id: accountDiscoveryModel

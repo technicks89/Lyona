@@ -168,7 +168,7 @@ Scope {
     // (SystemRegionalSettingsModel.confirm() and confirmDelegate(), Sync
     // Sprint 1 S1-05), so the wrappers themselves are removed.
     function startNative(action, value, generation) {
-        if (["timezone-set", "ntp-set", "locale-set", "accounts-open", "password-open",
+        if (["timezone-set", "ntp-set", "locale-set", "hostname-set", "accounts-open", "password-open",
                 "printers-open", "sources-open"].indexOf(action) < 0) return false;
         return root.startOperation(action, value, generation);
     }
@@ -190,6 +190,10 @@ Scope {
         if (action === "timezone-set" && value.length > 0 && value.length <= 255 && !/[^\x20-\x7e]/.test(value)
                 && value.split("/").every(part => part !== "" && part !== "." && part !== "..")) return [value, generation];
         if (action === "ntp-set" && (value === "enabled" || value === "disabled")) return [value, generation];
+        // validate_hostname(): RFC 1123 labels joined by dots, at most 64.
+        if (action === "hostname-set" && value.length > 0 && value.length <= 64
+                && value.split(".").every(label => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)))
+            return [value, generation];
         // Readable locale aliases are broader; never claim an origin for a
         // selection that the fixed locale service cannot accept.
         const locale = value.slice(5);

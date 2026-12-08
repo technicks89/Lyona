@@ -116,7 +116,7 @@ fi
 official=()
 # alarm: Arch Linux ARM's own official repository (ARM1-02).
 for candidate in core extra multilib alarm; do
-	if pacman-conf --repo-list 2>/dev/null | grep -Fxq "$candidate" &&
+	if pacman-conf --repo-list 2>/dev/null | grep -Fx "$candidate" >/dev/null &&
 		[[ -n $(pacman -Sl "$candidate" 2>/dev/null | head -n 1) ]]; then
 		official+=("$candidate")
 	fi

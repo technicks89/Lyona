@@ -8,6 +8,16 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Added
+
+- Settings > System shows the computer's host name, in the information
+  section and in a new **Host name** card under "Timezone, system locale and
+  host name". Type a new name and **Review change...**: the same preview,
+  confirmation and administrator prompt as a timezone change, and Settings
+  reads the name back. Only valid host names are accepted (letters, digits
+  and hyphens in dot-separated parts, at most 64 characters), and a change
+  made with `hostnamectl` while Settings is open shows up there (#544).
+
 ### Changed
 
 - Multi-monitor: when the 9 workspaces don't split evenly, the leftover ones
@@ -29,6 +39,12 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 - Settings > System: the locale's overrides line is labeled ("Overrides:
   none") in the status and in the change preview, instead of a bare "none"
   (#545).
+- `make check-shell` passes again with shellcheck 0.12.0. The 95 `grep -q`
+  checks at the end of a pipe now read all of their input, so the command
+  before them can't be cut off and make a match look like a failure under
+  `pipefail`; that race was real in the root helpers' trust checks and the
+  NVIDIA suspend check, not only in tests. The clipboard observer launch is
+  restructured so its "not installed" error is reachable (#554).
 
 ## [2026.11.0-beta.3] - 2026-11-16
 

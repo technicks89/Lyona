@@ -162,13 +162,13 @@ done
 header "Service Dependency Wiring"
 
 SUSPEND_DEPS=$(systemctl list-dependencies systemd-suspend.service 2>/dev/null || echo "")
-if echo "$SUSPEND_DEPS" | grep -q "nvidia-suspend"; then
+if grep -q "nvidia-suspend" <<<"$SUSPEND_DEPS"; then
 	pass "nvidia-suspend.service wired to systemd-suspend.service"
 else
 	fail "nvidia-suspend.service NOT a dependency of systemd-suspend.service"
 fi
 
-if echo "$SUSPEND_DEPS" | grep -q "nvidia-resume"; then
+if grep -q "nvidia-resume" <<<"$SUSPEND_DEPS"; then
 	pass "nvidia-resume.service wired to systemd-suspend.service"
 else
 	fail "nvidia-resume.service NOT a dependency of systemd-suspend.service"
@@ -199,7 +199,7 @@ if [[ -f /etc/mkinitcpio.conf ]]; then
 
 	MISSING_MODS=()
 	for mod in nvidia nvidia_modeset nvidia_uvm nvidia_drm; do
-		if echo "$MODULES_LINE" | grep -qw "$mod"; then
+		if grep -qw "$mod" <<<"$MODULES_LINE"; then
 			pass "$mod in MODULES array"
 		else
 			MISSING_MODS+=("$mod")
@@ -212,7 +212,7 @@ if [[ -f /etc/mkinitcpio.conf ]]; then
 	fi
 
 	HOOKS_LINE=$(grep "^HOOKS=" /etc/mkinitcpio.conf 2>/dev/null | head -1)
-	if echo "$HOOKS_LINE" | grep -qw "kms"; then
+	if grep -qw "kms" <<<"$HOOKS_LINE"; then
 		pass "kms hook present in HOOKS"
 	else
 		warn "kms hook not in HOOKS — early KMS won't start for in-tree drivers"
@@ -267,7 +267,7 @@ header "System Sleep Configuration"
 if [[ -f /sys/power/state ]]; then
 	STATES=$(cat /sys/power/state 2>/dev/null)
 	info "Available sleep states: ${STATES}"
-	if echo "$STATES" | grep -qw "mem"; then
+	if grep -qw "mem" <<<"$STATES"; then
 		pass "S3 (mem) sleep supported"
 	else
 		warn "S3 (mem) sleep not available — only: ${STATES}"
@@ -277,9 +277,9 @@ fi
 if [[ -f /sys/power/mem_sleep ]]; then
 	MEM_SLEEP=$(cat /sys/power/mem_sleep 2>/dev/null)
 	info "mem_sleep modes: ${MEM_SLEEP}"
-	if echo "$MEM_SLEEP" | grep -q "\[deep\]"; then
+	if grep -q "\[deep\]" <<<"$MEM_SLEEP"; then
 		pass "Deep sleep (S3) is the active mode"
-	elif echo "$MEM_SLEEP" | grep -q "\[s2idle\]"; then
+	elif grep -q "\[s2idle\]" <<<"$MEM_SLEEP"; then
 		warn "s2idle is active — S3 deep sleep is preferred for NVIDIA. Check BIOS settings."
 	fi
 fi
@@ -289,7 +289,7 @@ header "S0ix / Modern Standby"
 if [[ -f /proc/driver/nvidia/params ]]; then
 	S0IX_VAL=$(grep "EnableS0ixPowerManagement:" /proc/driver/nvidia/params 2>/dev/null | awk '{print $2}')
 	MEM_SLEEP_ACTIVE=$(cat /sys/power/mem_sleep 2>/dev/null || echo "")
-	if echo "$MEM_SLEEP_ACTIVE" | grep -q "\[s2idle\]"; then
+	if grep -q "\[s2idle\]" <<<"$MEM_SLEEP_ACTIVE"; then
 		if [[ "$S0IX_VAL" == "1" ]]; then
 			pass "EnableS0ixPowerManagement=1 (correct for s2idle systems)"
 		else
@@ -344,9 +344,9 @@ if command -v dkms &>/dev/null; then
 	DKMS_OUT=$(dkms status 2>/dev/null || echo "")
 	if [[ -n "$DKMS_OUT" ]]; then
 		while IFS= read -r line; do
-			if echo "$line" | grep -q "installed"; then
+			if grep -q "installed" <<<"$line"; then
 				info "DKMS: ${line}"
-			elif echo "$line" | grep -q "broken\|error"; then
+			elif grep -q "broken\|error" <<<"$line"; then
 				fail "DKMS issue: ${line}"
 			fi
 		done <<<"$DKMS_OUT"

@@ -653,7 +653,7 @@ class MountEventMonitor:
 
 
 # The domains watch-domains serves, each the stream its watch-* command gives.
-WATCH_DOMAINS = ("updates", "time", "locale", "accounts", "printers", "security", "storage")
+WATCH_DOMAINS = ("updates", "time", "locale", "hostname", "accounts", "printers", "security", "storage")
 
 
 def watch_domains() -> int:
@@ -740,7 +740,7 @@ def watch_domains() -> int:
             elif domain in shared.WATCH_UNIT_SETS:
                 monitor = event_monitors.UnitEventMonitor(domain, Gio, GLib, GLibUnix, emit)
             else:
-                monitor = event_monitors.RegionalEventMonitor("locale", Gio, GLib, GLibUnix, emit)
+                monitor = event_monitors.RegionalEventMonitor(domain, Gio, GLib, GLibUnix, emit)
             monitor.loop = loop
             # Retired from an idle callback, never inside the monitor's own.
             monitor.on_stop = lambda stopped: GLib.idle_add(retire, domain, stopped)

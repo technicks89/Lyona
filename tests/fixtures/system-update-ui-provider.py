@@ -96,7 +96,7 @@ def main():
         # behind it.
         adapter = str(Path(sys.argv[0]).resolve().parent / "watch-domains-adapter.py")
         os.execv("/usr/bin/python3", ["/usr/bin/python3", adapter, sys.argv[0]])
-    if tuple(sys.argv[1:]) in (("watch-time",), ("watch-regional", "locale"),
+    if tuple(sys.argv[1:]) in (("watch-time",), ("watch-regional", "locale"), ("watch-regional", "hostname"),
                               ("watch-accounts",), ("watch-units", "printers"),
                               ("watch-units", "security")):
         prefix = "time-event" if sys.argv[1] == "watch-time" else "regional-event" if sys.argv[1] == "watch-regional" else (

@@ -418,7 +418,7 @@ watch_child_for_path() {
 	while IFS= read -r pid; do
 		[[ -n $pid ]] || continue
 		if [[ $(cat "/proc/$pid/comm" 2>/dev/null || true) == inotifywait ]] &&
-			tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -Fqx -- "$path"; then
+			tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -Fx -- "$path" >/dev/null; then
 			printf '%s\n' "$pid"
 			return 0
 		fi
@@ -428,7 +428,7 @@ watch_child_for_path() {
 
 watch_child_has_argument() {
 	local pid=$1 argument=$2
-	tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -Fqx -- "$argument"
+	tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -Fx -- "$argument" >/dev/null
 }
 
 process_identity() {
@@ -718,7 +718,7 @@ expect_status 1 env DWM_TEST_FAIL_AT=2 "${env_common[@]}" "$BASH_BIN" "$HELPER" 
 [[ $(sha256sum "$work/home/.config/mimeapps.list") == "$before" ]]
 [[ $(stat -c %a "$work/home/.config/mimeapps.list") == 640 ]]
 if find "$work/home/.config" -maxdepth 1 -name '.mimeapps.list.dwm-defaults.*' \
-	-print -quit | grep -q .; then
+	-print -quit | grep . >/dev/null; then
 	printf 'Defaults mutation left a temporary MIME file\n' >&2
 	exit 1
 fi

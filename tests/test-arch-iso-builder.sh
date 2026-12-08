@@ -126,7 +126,7 @@ grep -Fxq 'export CACHYOS_KERNEL=linux-cachyos' "$postinstall" || {
 	printf 'lyona-postinstall.sh does not name linux-cachyos as its one kernel.\n' >&2
 	exit 1
 }
-if grep -nE 'linux-cachyos-lts|install_microcode|grub-mkconfig' "$postinstall" | grep -v ':[[:space:]]*#' | grep -q .; then
+if grep -nE 'linux-cachyos-lts|install_microcode|grub-mkconfig' "$postinstall" | grep -v ':[[:space:]]*#' | grep . >/dev/null; then
 	printf 'lyona-postinstall.sh still installs the LTS kernel or microcode, or runs grub-mkconfig:\n%s\n' \
 		"$(grep -nE 'linux-cachyos-lts|install_microcode|grub-mkconfig' "$postinstall" | grep -v ':[[:space:]]*#')" >&2
 	exit 1

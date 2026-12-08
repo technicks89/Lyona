@@ -61,6 +61,7 @@ delegated to an existing trusted tool or is reported `unsupported`.
 | Update interruption and history | PackageKit active transaction list, transaction signals, and transaction history | None | Read-only | An operation journal identifies incomplete local operations; PackageKit remains the source of truth for transaction completion. | Planned |
 | Date, timezone, and NTP | `org.freedesktop.timedate1` properties | `SetTimezone` and `SetNTP`, interactive authorization | Read-only and delegated | A pending confirmation can be canceled before the D-Bus call; a sent one cannot. Denial preserves properties and reports no change. Manual clock setting is not exposed. | Planned |
 | System locale | `org.freedesktop.locale1` properties | `SetLocale`, interactive authorization | Read-only and delegated | Same cancellation/denial shape as timezone. Success includes new-login guidance. Keyboard layout stays owned by Input Settings, not this subsystem. | Planned |
+| Host name (#544) | `org.freedesktop.hostname1` `StaticHostname`/`Hostname` | `SetStaticHostname`, interactive authorization | Read-only and delegated | Same cancellation/denial shape as timezone. Only RFC 1123 names (at most 64 characters) are accepted; the pretty host name is not exposed. | Implemented |
 | User accounts | `org.freedesktop.Accounts` object and user properties | Delegated tool — **Arch target open, see D-3** | Read-only and delegated | Settings never accepts usernames, passwords, group names, or arbitrary account commands. Missing tools leave the account summary readable. The current user's own password change opens `passwd` in the configured terminal, transporting nothing through QML. | Planned, D-3 open |
 | Printers | `cups.service`/`cups.socket` systemd unit state | `system-config-printer` (Arch `extra`, unchanged from upstream) | Read-only and delegated | The trusted tool and CUPS own discovery, authentication, cancellation, and device policy. Missing CUPS or tool state is capability-scoped. | Planned |
 | Software sources | PackageKit repository records (`GetRepoList`) | Delegated tool — **Arch target open, see D-3** | Read-only and delegated | Settings does not accept repository identifiers for mutation; the delegated tool owns confirmation and authorization. | Planned, D-3 open |
@@ -158,12 +159,13 @@ here waits indefinitely on PackageKit.
   fabricated `none`) whenever a transaction succeeds with pending updates but
   zero `RequireRestart` signals were seen.
 
-### Regional state (timezone, NTP, locale)
+### Regional state (timezone, NTP, locale, host name)
 
-`org.freedesktop.timedate1` and `org.freedesktop.locale1` are the stable
-systemd D-Bus owners, unchanged from upstream — these are core systemd
-interfaces, not distro-specific. Settings reads their properties directly
-and calls only the fixed `SetTimezone`, `SetNTP`, or `SetLocale` methods
+`org.freedesktop.timedate1`, `org.freedesktop.locale1` and
+`org.freedesktop.hostname1` are the stable systemd D-Bus owners, unchanged
+from upstream — these are core systemd interfaces, not distro-specific.
+Settings reads their properties directly and calls only the fixed
+`SetTimezone`, `SetNTP`, `SetLocale`, or `SetStaticHostname` methods
 after a visible confirmation, with interactive authorization enabled so
 systemd/polkit own the decision. No arbitrary environment variable, keymap,
 NTP server, RTC mode, or manual timestamp is accepted.
@@ -174,6 +176,7 @@ Command grammar:
 dwm-system-management timezone-set ZONE GENERATION
 dwm-system-management ntp-set enabled|disabled GENERATION
 dwm-system-management locale-set LANG=LOCALE GENERATION
+dwm-system-management hostname-set NAME GENERATION
 dwm-system-management accounts-open
 dwm-system-management password-open
 dwm-system-management printers-open
@@ -190,7 +193,13 @@ no enumeration method of its own. Locale mutation preserves every existing
 `LANGUAGE`/`LC_*` override it can validate and only replaces `LANG` —
 `locale1` merges omitted keys itself and applies its own fallback policy
 (see the systemd reference below), so the provider's job is validating and
-re-reading, not constructing a full replacement array.
+re-reading, not constructing a full replacement array. `NAME` (#544) is
+typed, not chosen from a catalog: RFC 1123 labels of letters, digits and
+hyphens, none starting or ending with a hyphen, joined by dots, at most 64
+characters. That is a strict subset of what `hostname1` accepts, so a
+confirmed name is never rejected for its form. Its `GENERATION` covers the
+static host name only; `watch-regional hostname` (`StaticHostname`,
+`Hostname`) retires a preview when another tool changes the name.
 
 `GENERATION` here is a separate SHA-256 freshness token over the specific
 regional action, its argument, and the current source state at preflight
@@ -413,7 +422,7 @@ never advertises a later planned ID as `unsupported`:
 | Minor | Providers | States | Actions | Lists | Lyona phase |
 | --- | --- | --- | --- | --- | --- |
 | `0` | `updates`, `recovery` | `update-summary`, `update-last-refresh`, `update-restart` | `updates-refresh`, `updates-install-all`, `updates-cancel` | `update`, `package-change` | `SYNC-P2` through `SYNC-P7` |
-| `1` | `regional`, `accounts`, `printers`, `sources` | `timezone`, `ntp-enabled`, `ntp-synchronized`, `locale`, `accounts-count`, `cups-service` | `timezone-set`, `ntp-set`, `locale-set`, `accounts-open`, `password-open`, `printers-open`, `sources-open` | `account`, `repository` | `SYNC-P8` and `SYNC-P9` |
+| `1` | `regional`, `accounts`, `printers`, `sources` | `timezone`, `ntp-enabled`, `ntp-synchronized`, `locale`, `hostname` (#544), `accounts-count`, `cups-service` | `timezone-set`, `ntp-set`, `locale-set`, `hostname-set` (#544), `accounts-open`, `password-open`, `printers-open`, `sources-open` | `account`, `repository` | `SYNC-P8` and `SYNC-P9` |
 | `2` | `information`, `storage`, `security`, `diagnostics` | filesystem-summary/SELinux/secure-boot/firewalld/ufw/nftables/encryption/lock states | `health-open` | `filesystem` | `SYNC-SPRINT-2` (readers ported S2-01–S2-04; wired into the snapshot and QML consumer at S2-05; visible Settings card and Health navigation at S2-06) |
 
 The `recovery` provider is intentionally status-only from minor `0`: it owns

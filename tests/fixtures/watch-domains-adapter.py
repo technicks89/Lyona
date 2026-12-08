@@ -18,6 +18,7 @@ COMMANDS = {
     "updates": ["watch-updates"],
     "time": ["watch-time"],
     "locale": ["watch-regional", "locale"],
+    "hostname": ["watch-regional", "hostname"],
     "accounts": ["watch-accounts"],
     "printers": ["watch-units", "printers"],
     "security": ["watch-units", "security"],

@@ -764,7 +764,7 @@ preview_369 recorded 30
 grep -Eq $'^:77\tsocket::77:[0-9]+:[0-9]+:[0-9]+$' "$state/recorded.session"
 recorded_watchdog=$(watchdog_369 recorded)
 # The recorded PID is the watchdog itself, not a subshell around it.
-tr '\0' ' ' <"/proc/${recorded_watchdog%% *}/cmdline" | grep -Fq ' _watch recorded 30' || {
+tr '\0' ' ' <"/proc/${recorded_watchdog%% *}/cmdline" | grep -F ' _watch recorded 30' >/dev/null || {
 	printf 'the recorded PID is not the watchdog: %s\n' "$(tr '\0' ' ' <"/proc/${recorded_watchdog%% *}/cmdline")" >&2
 	exit 1
 }

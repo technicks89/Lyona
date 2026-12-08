@@ -121,7 +121,7 @@ if ((after != before + 1)); then
 	exit 1
 fi
 # An app that is already installed never depends on the remote being healthy.
-if tail -n +"$((before + 1))" "$log" | grep -Eq '^(remotes|remote-add) '; then
+if tail -n +"$((before + 1))" "$log" | grep -E '^(remotes|remote-add) ' >/dev/null; then
 	printf 'An installed Gear Lever still consulted the Flathub remote.\n' >&2
 	exit 1
 fi

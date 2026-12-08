@@ -126,7 +126,7 @@ sleep 0.1
 if grep -Eq '^changed\t' "$work/watch.out" 2>/dev/null; then
 	fail 'the mutation-readiness probe leaked a policy change event'
 fi
-if find "$config/lyona" -maxdepth 1 -name '.accessibility-exchange-*' -print -quit | grep -q .; then
+if find "$config/lyona" -maxdepth 1 -name '.accessibility-exchange-*' -print -quit | grep . >/dev/null; then
 	fail 'the mutation-readiness probe left temporary files behind'
 fi
 
@@ -220,7 +220,7 @@ exchange_unavailable_status=$(HOME="$home" XDG_CONFIG_HOME="$config" XDG_RUNTIME
 	PATH="$no_exchange_bin:$PATH" "$helper" status)
 assert_string_contains "$exchange_unavailable_status" \
 	$'mutation\tunavailable\tAtomic accessibility state exchange is unavailable on the configuration filesystem'
-if find "$config/lyona" -maxdepth 1 -name '.accessibility-exchange-*' -print -quit | grep -q .; then
+if find "$config/lyona" -maxdepth 1 -name '.accessibility-exchange-*' -print -quit | grep . >/dev/null; then
 	fail 'the mutation-readiness probe left temporary files behind after a failed exchange'
 fi
 

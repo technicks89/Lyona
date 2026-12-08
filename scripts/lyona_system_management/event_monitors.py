@@ -328,7 +328,7 @@ class AuthenticatedEventMonitor(UpdateEventMonitor):
             return
         self.owner_epoch += 1
         self.owner = new
-        # timedated/localed normally exit after 30 idle seconds. Departure is
+        # timedated/localed/hostnamed normally exit after 30 idle seconds. Departure is
         # not a configuration change: rereading here would reactivate forever.
         # Arrival or replacement reconciles state; mutations still fresh-read.
         if new:
@@ -387,11 +387,12 @@ class RegionalEventMonitor(AuthenticatedEventMonitor):
     record_prefix = "regional-event"
 
     def __init__(self, kind, Gio, GLib, GLibUnix, emit):
-        if not isinstance(kind, str) or kind not in ("time", "locale"):
+        if not isinstance(kind, str) or kind not in ("time", "locale", "hostname"):
             raise ValueError("Unknown regional monitor")
         super().__init__(Gio, GLib, GLibUnix, emit)
         self.name, self.path = shared.REGIONAL_READ_REQUESTS[kind + "-state"][:2]
-        self.relevant = {"Locale"} if kind == "locale" else {"Timezone", "CanNTP", "NTP", "NTPSynchronized"}
+        self.relevant = {"locale": {"Locale"}, "hostname": {"StaticHostname", "Hostname"},
+                         "time": {"Timezone", "CanNTP", "NTP", "NTPSynchronized"}}[kind]
 
     def service_specs(self):
         return [(None, shared.PROPERTIES_INTERFACE, "PropertiesChanged", self.path, self.name, self.properties_changed,

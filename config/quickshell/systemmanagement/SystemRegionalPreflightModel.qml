@@ -29,11 +29,13 @@ Scope {
         if (command !== "regional-preview" || typeof argument !== "string") return null;
         if (selection === "timezone-set" && Protocol.timezone(argument)) return [selection, argument];
         if (selection === "ntp-set" && ["enabled", "disabled"].indexOf(argument) >= 0) return [selection, argument];
+        if (selection === "hostname-set" && Protocol.hostname(argument)) return [selection, argument];
         if (selection === "locale-set" && argument.slice(0, 5) === "LANG=" && Protocol.locale(argument.slice(5)))
             return [selection, argument];
         return null;
     }
 
+    function validHostname(value) { return Protocol.hostname(value); }
     function requestChoices(kind) { return root.start("regional-choices", kind, ""); }
     function requestPreview(action, argument) { return root.start("regional-preview", action, argument); }
     function requestTimeStatus() { return root.start("time-status", "", ""); }

@@ -214,7 +214,7 @@ including how to roll back from a bare TTY if a session will not start —
 Settings has no way to help with that case, since there is no UI to click
 when the desktop itself will not come up.
 
-### Timezone, locale and network time
+### Timezone, locale, host name and network time
 
 **Load choices** reads the reported timezone or locale catalog before you can
 select anything — a value must come from that exact list, not free text.
@@ -223,6 +223,15 @@ fresh preview against the system's current state before showing a
 confirmation card. **Apply change** cannot be undone once sent; **Cancel**
 only dismisses the preview itself without changing anything. System locale
 changes apply to new sessions — Settings never logs you out to apply one.
+
+**Host name** shows the computer's static host name (or, when none is set,
+the name it is using now; the information section shows it too). Type a new
+one and **Review change...**: letters, digits and hyphens, in dot-separated
+parts that don't start or end with a hyphen, at most 64 characters. A name
+that doesn't fit is refused before anything is read. The same preview,
+confirmation card and administrator prompt as a timezone change follow, and
+Settings reads the name back to confirm it took. Programs that are already
+running may show the old name until they restart.
 
 **Automatic network time** shows whether NTP is enabled and whether the
 clock was synchronized as of the last read, with **Review enable...**/

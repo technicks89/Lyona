@@ -19,7 +19,7 @@ function create(command, selection, argument) {
     if (observation ? (selection !== "" || argument !== "")
         : choices ? (["timezone", "locale"].indexOf(selection) < 0 || argument !== "")
             : (command !== "regional-preview"
-                || ["timezone-set", "ntp-set", "locale-set"].indexOf(selection) < 0
+                || ["timezone-set", "ntp-set", "locale-set", "hostname-set"].indexOf(selection) < 0
                 || typeof argument !== "string" || argument.length > 512))
         fail(parser, "Invalid preflight request");
     return parser;
@@ -39,6 +39,14 @@ function locale(value) {
     return value.length > 0 && value.length <= 128 && !/[^\x21-\x7e]/.test(value);
 }
 
+// #544: a host name Settings may set, as validate_hostname() in the helper:
+// RFC 1123 labels (letters, digits, hyphens, not starting or ending with a
+// hyphen) joined by dots, at most 64 characters, not empty.
+function hostname(value) {
+    return typeof value === "string" && value.length > 0 && value.length <= 64
+        && value.split(".").every(label => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label));
+}
+
 function utf8Bytes(value) {
     let size = 0;
     for (const char of value) {
@@ -56,6 +64,11 @@ function validPreview(parser, fields) {
     if (fields[1] === "ntp-set")
         return ["enabled", "disabled"].indexOf(fields[2]) >= 0
             && ["enabled", "disabled"].indexOf(fields[4]) >= 0 && fields[5] === fields[2];
+    // The current static name, or a note naming the transient one when none
+    // is set: displayable text, not necessarily a name Settings could set.
+    if (fields[1] === "hostname-set")
+        return hostname(fields[2]) && fields[4].length > 0 && fields[4].length <= 128
+            && !/[^\x20-\x7e]/.test(fields[4]) && fields[5] === fields[2];
     // Readable LANG can be absent, empty, or broader than localed's mutation grammar.
     return fields[2].slice(0, 5) === "LANG=" && locale(fields[2].slice(5))
         && fields[5] === fields[2].slice(5);

@@ -24,7 +24,7 @@ network=$(dwm_packages arch network)
 for package in networkmanager wireless-regdb iw; do
 	grep -Fqx "$package" <<<"$network" || fail "arch:network does not install $package: $network"
 done
-dwm_packages arch desktop | grep -Fqx wireless-regdb || fail 'the desktop profile does not install wireless-regdb'
+dwm_packages arch desktop | grep -Fx wireless-regdb >/dev/null || fail 'the desktop profile does not install wireless-regdb'
 
 # The postinstall step, on a scratch target.
 sed -n '/^set_wifi_country() {$/,/^}$/p' "$postinstall" >"$work/regdom.sh"

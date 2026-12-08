@@ -156,7 +156,7 @@ if STUB_BUILD=fail aur build-pinned topgrade-bin "$work/failed" 2>/dev/null; the
 grep -Fq 'bash "$aur" build-pinned "$base" "$dest"' "$repo/scripts/install-yay" ||
 	fail 'install-yay does not build through dwm-aur.sh'
 grep -Fq 'build_pin yay-bin' "$repo/scripts/install-yay" || fail 'install-yay does not build yay-bin'
-if grep -n 'build-pinned yay-bin' "$repo/install.sh" "$repo/archiso/airootfs/root/lyona-postinstall.sh" | grep -q .; then
+if grep -n 'build-pinned yay-bin' "$repo/install.sh" "$repo/archiso/airootfs/root/lyona-postinstall.sh" | grep . >/dev/null; then
 	fail 'install.sh or the postinstall builds yay-bin apart from install-yay'
 fi
 

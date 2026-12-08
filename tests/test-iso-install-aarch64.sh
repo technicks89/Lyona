@@ -555,7 +555,7 @@ grep -Pzq '\nif \[\[ \$MACHINE_ARCH == aarch64 \]\]; then\n\trun_logged "Keeping
 	"$postinstall" || fail 'the kernel copy and the keys are not checked on aarch64 just before the system update'
 grep -Fq 'run_logged "Adding a firmware boot entry..." add_firmware_boot_entry' "$postinstall" ||
 	fail 'the postinstall does not add the firmware boot entry'
-grep -B1 'run_logged "Adding a firmware boot entry..."' "$postinstall" | grep -Fq '[[ $MACHINE_ARCH == aarch64 ]]' ||
+grep -B1 'run_logged "Adding a firmware boot entry..."' "$postinstall" | grep -F '[[ $MACHINE_ARCH == aarch64 ]]' >/dev/null ||
 	fail 'the firmware boot entry is not for aarch64 only'
 # The console step opens the aarch64 block; the Snapdragon X step follows it there.
 grep -Pzq '\nif \[\[ \$MACHINE_ARCH == aarch64 \]\]; then\n\trun_logged "Putting the console on the display\.\.\." use_display_console\n' \

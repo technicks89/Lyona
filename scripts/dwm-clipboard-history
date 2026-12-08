@@ -228,17 +228,19 @@ cmd_save() {
 # dwm-clipboard-observer: installed beside this helper's library, or built at
 # the root of a checkout. Only while capture is on.
 cmd_observe() {
-	local candidate
+	local candidate observer=''
+	local -a arguments=()
 	read_settings
 	[[ $capture == on ]] || die "capture is off"
 	for candidate in "$lyona_lib/dwm-clipboard-observer" "$lyona_lib/../dwm-clipboard-observer"; do
-		[[ -x $candidate ]] || continue
-		if [[ $skip_xclip == on ]]; then
-			exec "$candidate" --skip-xclip
+		if [[ -x $candidate ]]; then
+			observer=$candidate
+			break
 		fi
-		exec "$candidate"
 	done
-	die "dwm-clipboard-observer is not installed"
+	[[ -n $observer ]] || die "dwm-clipboard-observer is not installed"
+	[[ $skip_xclip != on ]] || arguments=(--skip-xclip)
+	exec "$observer" "${arguments[@]}"
 }
 
 case ${1:-} in
