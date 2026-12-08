@@ -245,6 +245,12 @@ POLKIT_ACTIONS = config/polkit/com.lyona.settings-display.policy \
 # polkit does not search PREFIX-relative paths; this is a fixed system path
 # regardless of PREFIX.
 POLKIT_ACTIONS_DIR = /usr/share/polkit-1/actions
+# PackageKit's service runs lyona-cachyos sync-packagekit before it starts, so
+# it reads pacman's architectures (#541). A drop-in in the administrator's unit
+# folder, since PackageKit's package owns the unit itself.
+PACKAGEKIT_DROPIN = config/systemd/packagekit-lyona-architectures.conf
+PACKAGEKIT_DROPIN_DIR = /etc/systemd/system/packagekit.service.d
+PACKAGEKIT_DROPIN_NAME = lyona-architectures.conf
 
 RELEASE_NAME = lyona-${VERSION}
 RELEASE_ARCHIVE = release/${RELEASE_NAME}.tar.gz
@@ -464,6 +470,19 @@ install-system:
 		sed "s|@PREFIX@|${PREFIX}|g" "$$f" | \
 			install -Dm644 /dev/stdin ${DESTDIR}${POLKIT_ACTIONS_DIR}/$$(basename "$$f"); \
 	done
+	@echo "==> Installing PackageKit's architecture drop-in..."
+	sed "s|@PREFIX@|${PREFIX}|g" ${PACKAGEKIT_DROPIN} | \
+		install -Dm644 /dev/stdin ${DESTDIR}${PACKAGEKIT_DROPIN_DIR}/${PACKAGEKIT_DROPIN_NAME}
+	@# Only a running systemd reloads; a chroot or a staged install has none.
+	if [ -z "${DESTDIR}" ] && [ -d /run/systemd/system ]; then \
+		systemctl daemon-reload || true; \
+	fi
+	@# The drop-in runs when PackageKit next starts; a running PackageKit
+	@# (#541) is asked to restart once it is idle.
+	if [ -z "${DESTDIR}" ] && [ -x ${PREFIX}/bin/lyona-cachyos ]; then \
+		${PREFIX}/bin/lyona-cachyos sync-packagekit || \
+			echo "PackageKit's architectures were not updated; run 'sudo lyona-cachyos sync-packagekit'." >&2; \
+	fi
 	@# The fingerprint enrolment rule (#535) follows the uses already on, so a
 	@# machine that turned them on before this release gets it too.
 	if [ -z "${DESTDIR}" ] && [ -x ${PRIVILEGED_HELPER_DIR}/lyona-fingerprint-pam ]; then \
@@ -728,6 +747,10 @@ stamp-user:
 	mv -f "$$temp" "${XDG_STATE_HOME}/lyona/install.state"
 
 uninstall:
+	@# PackageKit's own architecture again (#541), while the command is there.
+	if [ -z "${DESTDIR}" ] && [ -x ${PREFIX}/bin/lyona-cachyos ] && [ "$$(id -u)" -eq 0 ]; then \
+		${PREFIX}/bin/lyona-cachyos sync-packagekit --remove || true; \
+	fi
 	rm -f ${DESTDIR}${PREFIX}/bin/dwm \
 		${DESTDIR}${PREFIX}/bin/${THUMB} \
 		${DESTDIR}${MANPREFIX}/man1/dwm.1 \
@@ -772,6 +795,11 @@ uninstall:
 	for name in $(notdir ${POLKIT_ACTIONS}); do \
 		rm -f ${DESTDIR}${POLKIT_ACTIONS_DIR}/$$name; \
 	done
+	rm -f ${DESTDIR}${PACKAGEKIT_DROPIN_DIR}/${PACKAGEKIT_DROPIN_NAME}
+	-rmdir ${DESTDIR}${PACKAGEKIT_DROPIN_DIR} 2>/dev/null
+	if [ -z "${DESTDIR}" ] && [ -d /run/systemd/system ]; then \
+		systemctl daemon-reload || true; \
+	fi
 
 # The release asset is a source archive (Sync Sprint 12 S12-19): the files git
 # knows about -- tracked, plus untracked ones not ignored, which a release never
@@ -1635,6 +1663,7 @@ check-install-manifest: all
 		for name in $(notdir ${POLKIT_ACTIONS}); do \
 			printf 'usr/share/polkit-1/actions/%s\n' "$$name"; \
 		done; \
+		printf '%s\n' etc/systemd/system/packagekit.service.d/${PACKAGEKIT_DROPIN_NAME}; \
 	} | sort > "$$expected"; \
 	find "$$stage" \( -type f -o -type l \) -printf '%P\n' | sort > "$$actual"; \
 	cmp "$$expected" "$$actual"; \
@@ -1657,6 +1686,8 @@ check-install-manifest: all
 		"$$stage/usr/share/polkit-1/actions/com.lyona.update.policy"; \
 	grep -Fqx 'Exec=/usr/bin/dwm' \
 		"$$stage/usr/share/xsessions/dwm.desktop"; \
+	grep -Fqx 'ExecStartPre=-/usr/bin/lyona-cachyos sync-packagekit' \
+		"$$stage/etc/systemd/system/packagekit.service.d/${PACKAGEKIT_DROPIN_NAME}"; \
 	test -f "$$stage/usr/share/icons/${CAPITAINE_DARK_THEME}/cursors/default"; \
 	test -f "$$stage/usr/share/icons/${CAPITAINE_LIGHT_THEME}/cursors/default"; \
 	test -f "$$stage/usr/share/grub/themes/${GRUB_THEME_NAME}/theme.txt"; \

@@ -282,6 +282,39 @@ refuses 'not a root-owned file' restore-system "$added_id"
 rm -rf "${store:?}/$added_id" "$added_cmd"
 printf 'v1\n' >"$bin_file"
 
+# #541: PackageKit's service drop-in, outside PREFIX, is restored by a rollback,
+# and goes, with its folder once empty, when the release rolled back added it.
+dropin_dir=/etc/systemd/system/packagekit.service.d
+dropin=$dropin_dir/lyona-architectures.conf
+dropin_id=20260927T102100Z-4848
+install -d -o root -g root -m 0700 "$store/$dropin_id"
+install -D -m 0644 /dev/null "$work/stage7$dropin"
+printf 'from the backup\n' >"$work/stage7$dropin"
+tar -C "$work/stage7" --numeric-owner -cpf "$store/$dropin_id/system-files.tar" "${dropin#/}"
+seal_backup "$dropin_id"
+install -D -o root -g root -m 0644 /dev/null "$dropin"
+printf 'from the newer release\n' >"$dropin"
+run_helper restore-system "$dropin_id" >/dev/null 2>"$work/err" || {
+	cat "$work/err" >&2
+	fail 'a backup of the PackageKit drop-in did not restore'
+}
+grep -Fxq 'from the backup' "$dropin" || fail 'the PackageKit drop-in was not restored'
+rm -rf "${store:?}/$dropin_id"
+make_root_backup "$dropin_id"
+printf '%s\n' "${dropin#/}" | install -o root -g root -m 0600 /dev/stdin "$store/$dropin_id/added"
+run_helper restore-system "$dropin_id" >"$work/out" 2>"$work/err" || {
+	cat "$work/err" >&2
+	fail 'a restore with the PackageKit drop-in as added failed'
+}
+[[ ! -e $dropin ]] || fail 'the PackageKit drop-in the release added survived the rollback'
+[[ ! -e $dropin_dir ]] || fail 'the empty PackageKit drop-in folder survived the rollback'
+# Only that file: a neighbour in /etc/systemd is still outside the managed paths.
+printf '%s\n' etc/systemd/system/packagekit.service.d/other.conf |
+	install -o root -g root -m 0600 /dev/stdin "$store/$dropin_id/added"
+refuses 'outside the managed install locations' restore-system "$dropin_id"
+rm -rf "${store:?}/$dropin_id"
+printf 'v1\n' >"$bin_file"
+
 # S12-03: the helper's log, in the user's home, is written as the user, so a
 # symlink planted there never makes root create or append to another file.
 log=$home/.local/state/lyona/update.log
@@ -508,6 +541,9 @@ grep -Fxq "${helper#/}" "$work/backup-list" ||
 grep -Fxq "${added_by_release#/}" "$store/$new_id/added" ||
 	fail "the backup did not record the command the release adds: $(cat "$store/$new_id/added")"
 ! grep -Fxq "${live#/}" "$store/$new_id/added" || fail 'the backup recorded a live command as added'
+# #541: the live install has PackageKit's drop-in, so the backup holds it.
+grep -Fxq etc/systemd/system/packagekit.service.d/lyona-architectures.conf "$store/$new_id/manifest" ||
+	fail 'the backup did not record the PackageKit drop-in'
 grep -q "^${datadir#/}/icons/Capitaine-Cursors/" "$work/backup-list" ||
 	fail 'the backup does not hold the cursor themes from DATADIR'
 grep -Fxq "${legacy_cursor#/}" "$work/backup-list" ||

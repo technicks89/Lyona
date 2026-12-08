@@ -12,6 +12,11 @@ DEFAULT_KERNEL=linux-cachyos
 MIRRORLIST_PACKAGES=(cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist)
 
 pacman_conf=${LYONA_CACHYOS_PACMAN_CONF:-/etc/pacman.conf}
+packagekit_conf=${LYONA_CACHYOS_PACKAGEKIT_CONF:-/etc/PackageKit/alpm.d/pacman.conf}
+# What PackageKit reads in place of pacman.conf when it would misread it (#541).
+packagekit_copy=${packagekit_conf%/*}/lyona-pacman.conf
+# One sync at a time: PackageKit's start, make uninstall and add-repos can meet.
+packagekit_lock=${LYONA_CACHYOS_PACKAGEKIT_LOCK:-/run/lock/lyona-cachyos-packagekit.lock}
 boot_dir=${LYONA_CACHYOS_BOOT_DIR:-/boot}
 grub_defaults=${LYONA_CACHYOS_GRUB_DEFAULTS:-/etc/default/grub}
 ldso=${LYONA_CACHYOS_LDSO:-/lib/ld-linux-x86-64.so.2}
@@ -45,6 +50,11 @@ Commands:
                   --make-default: then the first one boots by default (GRUB
                   or systemd-boot). Headers are installed only with
                   --with-headers, or when DKMS is already present.
+  sync-packagekit [--remove]
+                  Give PackageKit the architectures pacman uses, so it accepts
+                  this CPU's optimized packages; --remove takes that out.
+                  Run each time PackageKit starts, and by add-repos and
+                  raise-level.
   -h, --help      Show this help.
 
 Environment:
@@ -164,6 +174,245 @@ write_repo_blocks() {
 	rm -f "$tmp"
 }
 
+# PackageKit's alpm backend (1.4) reads /etc/pacman.conf through its own
+# alpm.d/pacman.conf, and takes the Architecture value whole, for two things
+# pacman treats differently (#541):
+# - the architectures libalpm accepts: PackageKit splits the value at commas
+#   and reads "auto" as uname's machine alone, where pacman splits it at spaces
+#   and expands "auto" to the CPU's levels too (x86_64_v2, v3, v4);
+# - $arch in the server URLs, where pacman uses the first architecture only.
+# With "auto" the URLs come out right, but every package from a CachyOS level
+# repository is "not a valid architecture". An Architecture line after the
+# Include gives PackageKit pacman's list; the URLs were expanded while the
+# Include was read, so it does not touch them. A written-out list
+# ("x86_64 x86_64_v3") or more than one Architecture line also breaks the URLs,
+# before that line counts: then PackageKit reads a copy of pacman.conf whose
+# Architecture is the first one, which is how pacman expands $arch.
+# PackageKit reads all this only when it starts. Its service runs
+# sync-packagekit first (a systemd drop-in), so hand edits of pacman.conf are
+# picked up; a change made while it runs asks it to quit once its transaction
+# is done, and nothing starts one.
+PACKAGEKIT_MARK='# Lyona: the architectures pacman uses (lyona-cachyos sync-packagekit, #541)'
+# shellcheck disable=SC2016 # a literal $arch, as pacman.conf spells it
+PACKAGEKIT_COPY_MARK='# Lyona: pacman.conf with $arch as pacman expands it (lyona-cachyos sync-packagekit, #541)'
+
+# pacman.conf with every Include met in [options] replaced by what it includes,
+# as pacman reads it: a glob's files in order, nested up to pacman's ten levels,
+# and a section a file opens lasting after it. Repositories' Includes (their
+# mirrorlists) stay as they are. Fails if a file cannot be read.
+flat_section=''
+pacman_conf_flat_options() { # FILE [DEPTH]
+	local file=$1 depth=${2:-0} line value match
+	local -a matches
+	((depth <= 10)) || {
+		warn "$pacman_conf nests Include more than ten levels deep."
+		return 1
+	}
+	[[ -f $file && -r $file ]] || {
+		warn "Could not read $file."
+		return 1
+	}
+	while IFS= read -r line || [[ -n $line ]]; do
+		if [[ $line =~ ^[[:space:]]*\[([^]]*)\] ]]; then
+			flat_section=${BASH_REMATCH[1]}
+		elif [[ $flat_section == options && $line =~ ^[[:space:]]*Include[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
+			value=${BASH_REMATCH[1]}
+			mapfile -t matches < <(compgen -G "$value" || true)
+			for match in "${matches[@]}"; do
+				[[ -d $match ]] && continue
+				pacman_conf_flat_options "$match" $((depth + 1)) || return 1
+			done
+			continue
+		fi
+		printf '%s\n' "$line"
+	done <"$file"
+}
+
+# Whether PackageKit would misread pacman's Architecture (in pacman.conf, as
+# pacman_conf_flat_options gives it on stdin): anything but a single line with a
+# single word ("auto" or one architecture), wherever pacman.conf sets it.
+packagekit_misreads_arch() {
+	awk '
+		/^[[:space:]]*\[/ { section = $0; gsub(/[[:space:]]/, "", section); next }
+		section == "[options]" && /^[[:space:]]*Architecture[[:space:]]*=/ {
+			value = $0
+			sub(/^[^=]*=[[:space:]]*/, "", value)
+			sub(/[[:space:]]*(#.*)?$/, "", value)
+			lines++
+			if (value !~ /^[A-Za-z0-9_]+$/) odd = 1
+		}
+		END { exit !(lines > 1 || odd) }
+	'
+}
+
+# pacman.conf as PackageKit should read it (flattened, on stdin), with one
+# Architecture: $1.
+packagekit_pacman_conf_copy() {
+	printf '%s\n' "# Generated from $pacman_conf by lyona-cachyos sync-packagekit (#541) each time" \
+		'# PackageKit starts, with the files its [options] include written in. PackageKit' \
+		'# reads it in place of pacman.conf, whose Architecture it would misread.' \
+		'# Edit pacman.conf, not this.'
+	awk -v arch="$1" '
+		/^[[:space:]]*\[/ { section = $0; gsub(/[[:space:]]/, "", section) }
+		section == "[options]" && /^[[:space:]]*Architecture[[:space:]]*=/ {
+			if (!done) print "Architecture = " arch
+			done = 1
+			next
+		}
+		{ print }
+	'
+}
+
+# The whole sync under one lock, so two at once (PackageKit starting while make
+# uninstall or add-repos runs) never leave PackageKit's file naming a copy the
+# other removed. Read-only is enough for flock, so a user's run opens root's file.
+sync_packagekit() {
+	local lock_fd status=0
+	[[ -f $packagekit_conf ]] || return 0
+	if [[ ! -e $packagekit_lock ]]; then
+		run_root touch "$packagekit_lock" 2>/dev/null || :
+	fi
+	if ! exec {lock_fd}<"$packagekit_lock" 2>/dev/null; then
+		warn "Could not open $packagekit_lock; PackageKit's architectures were left as they are."
+		return 0
+	fi
+	if ! flock -w 60 "$lock_fd"; then
+		exec {lock_fd}<&-
+		warn "Another lyona-cachyos sync-packagekit held $packagekit_lock for a minute; PackageKit's architectures were left as they are."
+		return 0
+	fi
+	sync_packagekit_locked "$@" || status=$?
+	exec {lock_fd}<&-
+	return "$status"
+}
+
+sync_packagekit_locked() {
+	local remove=false listed arch wanted='' include=/etc/pacman.conf tmp status=0 changed=false flat=''
+	local -a arches=()
+	[[ ${1:-} != --remove ]] || remove=true
+
+	if [[ $remove == false ]]; then
+		if ! listed=$(pacman-conf --config "$pacman_conf" Architecture 2>/dev/null); then
+			warn "pacman-conf could not read $pacman_conf; PackageKit's architectures were left as they are."
+			return 0
+		fi
+		while IFS= read -r arch; do
+			[[ -n $arch ]] || continue
+			if [[ ! $arch =~ ^[A-Za-z0-9_]+$ ]]; then
+				warn "pacman reports an unexpected architecture '$arch'; PackageKit's were left as they are."
+				return 0
+			fi
+			arches+=("$arch")
+		done <<<"$listed"
+		if ((${#arches[@]} == 0)); then
+			warn "pacman reports no architecture; PackageKit's were left as they are."
+			return 0
+		fi
+		# One architecture is what PackageKit works out for itself.
+		if ((${#arches[@]} > 1)); then
+			wanted="Architecture = $(
+				IFS=,
+				printf '%s' "${arches[*]}"
+			)"
+		fi
+		flat_section=''
+		if ! flat=$(pacman_conf_flat_options "$pacman_conf"); then
+			warn "PackageKit's architectures were left as they are."
+			return 0
+		fi
+		# An Architecture in a file [options] includes counts too, and the copy
+		# has that file written in, so its Architecture is replaced as well.
+		! packagekit_misreads_arch <<<"$flat" || include=$packagekit_copy
+	fi
+
+	tmp=$(mktemp)
+	awk -v mark="$PACKAGEKIT_MARK" -v copymark="$PACKAGEKIT_COPY_MARK" -v wanted="$wanted" \
+		-v reads="$include" -v copy="$packagekit_copy" '
+		BEGIN { status = 2 }
+		drop { drop = 0; if ($0 ~ /^[[:space:]]*Architecture[[:space:]]*=/) next }
+		$0 == mark { drop = 1; next }
+		$0 == copymark { next }
+		/^[[:space:]]*\[/ { section = $0; gsub(/[[:space:]]/, "", section) }
+		status == 2 && section == "[options]" && /^[[:space:]]*Include[[:space:]]*=/ {
+			target = $0
+			sub(/^[^=]*=[[:space:]]*/, "", target)
+			sub(/[[:space:]]*$/, "", target)
+			if (target == "/etc/pacman.conf" || target == copy) {
+				if (reads != "/etc/pacman.conf") {
+					print copymark
+					print "Include = " reads
+				} else {
+					print (target == "/etc/pacman.conf") ? $0 : "Include = /etc/pacman.conf"
+				}
+				if (wanted != "") {
+					print mark
+					print wanted
+				}
+				status = 0
+				next
+			}
+		}
+		{ print }
+		END { exit (status == 2 && (wanted != "" || reads != "/etc/pacman.conf")) ? 2 : 0 }
+	' "$packagekit_conf" >"$tmp" || status=$?
+	if ((status == 2)); then
+		rm -f "$tmp"
+		warn "$packagekit_conf does not include /etc/pacman.conf in [options]; PackageKit's architectures were left as they are."
+		return 0
+	elif ((status != 0)); then
+		rm -f "$tmp"
+		err "Could not read $packagekit_conf."
+		return 1
+	fi
+
+	# The copy first, so PackageKit's file never names a copy that is not there.
+	if [[ $include == "$packagekit_copy" ]]; then
+		local copy_tmp
+		copy_tmp=$(mktemp)
+		if ! packagekit_pacman_conf_copy "${arches[0]}" <<<"$flat" >"$copy_tmp"; then
+			rm -f "$copy_tmp" "$tmp"
+			err "Could not write a copy of $pacman_conf for PackageKit."
+			return 1
+		fi
+		if ! cmp -s "$copy_tmp" "$packagekit_copy"; then
+			if ! run_root install -m 0644 "$copy_tmp" "$packagekit_copy"; then
+				rm -f "$copy_tmp" "$tmp"
+				err "Could not write $packagekit_copy."
+				return 1
+			fi
+			changed=true
+		fi
+		rm -f "$copy_tmp"
+	fi
+	if ! cmp -s "$tmp" "$packagekit_conf"; then
+		if ! run_root install -m 0644 "$tmp" "$packagekit_conf"; then
+			rm -f "$tmp"
+			err "Could not update $packagekit_conf."
+			return 1
+		fi
+		changed=true
+	fi
+	rm -f "$tmp"
+	if [[ $include != "$packagekit_copy" && -e $packagekit_copy ]]; then
+		run_root rm -f "$packagekit_copy" || warn "Could not remove $packagekit_copy, which PackageKit no longer reads."
+		changed=true
+	fi
+	[[ $changed == true ]] || return 0
+
+	run_root busctl --system --auto-start=no call org.freedesktop.PackageKit \
+		/org/freedesktop/PackageKit org.freedesktop.PackageKit SuggestDaemonQuit \
+		>/dev/null 2>&1 || true
+	local note=''
+	[[ $include != "$packagekit_copy" ]] || note=", reading $pacman_conf with \$arch = ${arches[0]}"
+	if [[ -n $wanted ]]; then
+		ok "PackageKit now uses pacman's architectures (${wanted#Architecture = })$note."
+	elif [[ -n $note ]]; then
+		ok "PackageKit now reads $pacman_conf with \$arch = ${arches[0]}."
+	else
+		ok "PackageKit uses its own architecture again."
+	fi
+}
+
 import_key() {
 	local gpg_dir listing primaries received_fp key_existed=false
 
@@ -276,6 +525,7 @@ add_repos() {
 		}
 		break
 	done
+	[[ $restore == true ]] || sync_packagekit || true
 
 	if [[ $restore == true ]]; then
 		run_root install -m 0644 "$backup" "$pacman_conf"
@@ -330,9 +580,11 @@ raise_level() {
 	if run_root pacman "${upgrade[@]}" && pacman_install cachyos/pacman &&
 		write_repo_blocks "$(repo_blocks_for_level "$level")" && run_root pacman "${upgrade[@]}"; then
 		ok "CachyOS repositories raised to $level."
+		sync_packagekit || true
 		return 0
 	fi
 	run_root install -m 0644 "$backup" "$pacman_conf"
+	sync_packagekit || true
 	err "Could not move to the $level repositories; restored $pacman_conf from $backup (baseline)."
 	return 1
 }
@@ -569,6 +821,14 @@ add-repos)
 	;;
 raise-level)
 	raise_level
+	;;
+sync-packagekit)
+	shift
+	if [[ $# -gt 1 || ($# -eq 1 && $1 != --remove) ]]; then
+		err "Unknown sync-packagekit option: $*"
+		exit 1
+	fi
+	sync_packagekit "$@"
 	;;
 install-kernel)
 	shift
