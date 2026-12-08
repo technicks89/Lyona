@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -388,17 +389,25 @@ std::string default_config_text()
 
 namespace {
 
-void write_all(int fd, const std::string &text, const std::string &name)
+// Writes TEXT to the private file FD (from mkstemp) through stdio, flushed
+// and synced, and closes it. FD is always closed, also on failure.
+void write_private_file(int fd, const std::string &text, const std::string &name)
 {
-	size_t done = 0;
-	while (done < text.size()) {
-		ssize_t n = write(fd, text.data() + done, text.size() - done);
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0)
-			throw std::runtime_error("cannot write " + name + ": " + std::strerror(errno));
-		done += static_cast<size_t>(n);
+	FILE *file = fdopen(fd, "w");
+	if (!file) {
+		int problem = errno;
+		close(fd);
+		throw std::runtime_error("cannot write " + name + ": " + std::strerror(problem));
 	}
+	bool ok = std::fwrite(text.data(), 1, text.size(), file) == text.size() && std::fflush(file) == 0 &&
+		fsync(fileno(file)) == 0;
+	int problem = errno;
+	if (std::fclose(file) != 0 && ok) {
+		ok = false;
+		problem = errno;
+	}
+	if (!ok)
+		throw std::runtime_error("cannot write " + name + ": " + std::strerror(problem));
 }
 
 // Topgrade's file as it will read from its new place: relative [include]
@@ -486,15 +495,11 @@ std::optional<std::string> offer_topgrade_import(const std::string &path, bool i
 	if (fd < 0)
 		throw std::runtime_error("cannot write in " + fs::path(path).parent_path().string() + ": " + std::strerror(errno));
 	try {
-		write_all(fd, content, staging);
-		if (fsync(fd) != 0)
-			throw std::runtime_error("cannot write " + staging + ": " + std::strerror(errno));
+		write_private_file(fd, content, staging);
 	} catch (...) {
-		close(fd);
 		unlink(staging.c_str());
 		throw;
 	}
-	close(fd);
 	if (link(staging.c_str(), path.c_str()) != 0) {
 		int problem = errno;
 		unlink(staging.c_str());
