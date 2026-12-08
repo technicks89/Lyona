@@ -219,6 +219,15 @@ run --profile core >/dev/null 2>&1
 grep -Fxq -- "$own_terminal" "$rules" || fail "the user's own Ghostty rule was not kept"
 [[ $(grep -c 'class="com.mitchellh.ghostty"' "$rules") == 1 ]] || fail "a Ghostty rule was added beside the user's: $(cat "$rules")"
 grep -Fq 'class="Xfce4-terminal", isterminal=1' "$rules" || fail "the xfce4-terminal rule was not added: $(cat "$rules")"
+# A rule for that class with a title counts too: a class rule added after it
+# would override its fields for those windows.
+rm -f "$rules" "$rules".bak.*
+titled_terminal='  { class="com.mitchellh.ghostty", title="work", isterminal=0 },'
+printf '%s\n' 'rules = [' "$titled_terminal" ']' >"$rules"
+run --profile core >/dev/null 2>&1
+grep -Fxq -- "$titled_terminal" "$rules" || fail "the user's titled Ghostty rule was not kept"
+[[ $(grep -c 'class="com.mitchellh.ghostty"' "$rules") == 1 ]] || fail "a Ghostty rule was added beside the user's titled one: $(cat "$rules")"
+grep -Fq 'title="dwm hidden network"' "$rules" || fail "the shell window rules were not added beside it: $(cat "$rules")"
 # A file without a one-rule-per-line list is left as it is, with a warning.
 rm -f "$rules" "$rules".bak.*
 printf '%s\n' 'rules = [ { class="Gimp", isfloating=1 } ]' >"$rules"
