@@ -21,6 +21,16 @@ OTHER_TERMINALS=(st xterm warp-terminal alacritty)
 GHOSTTY_GL=403
 KITTY_GL=303
 
+# Strict mode (DWM_TERMINAL_TRUSTED=1, set by Settings' password change, #552):
+# a terminal counts only when the program it resolves to, and every folder
+# above it, is owned by root (DWM_TERMINAL_TRUST_UID in tests) and writable by
+# no one else, so a link or a writable file on PATH cannot receive a password.
+# A sticky folder (/tmp) is allowed above it: others cannot replace a file in it.
+trusted_only=0
+[[ ${DWM_TERMINAL_TRUSTED:-0} != 1 ]] || trusted_only=1
+trust_uid=${DWM_TERMINAL_TRUST_UID:-0}
+[[ $trust_uid =~ ^[0-9]+$ ]] || trust_uid=0
+
 print_only=0
 if [[ ${1:-} == "--print-command" ]]; then
 	print_only=1
@@ -202,6 +212,34 @@ configured_terminal() {
 	printf '%s\n' "$value"
 }
 
+# Owned by root (or the test owner) and writable by no one else.
+trusted_node() { # PATH ROLE: ROLE file or dir
+	local owner mode
+	read -r owner mode < <(stat -c '%u %a' -- "$1" 2>/dev/null) || return 1
+	[[ $owner == 0 || $owner == "$trust_uid" ]] || return 1
+	if [[ $2 == file ]]; then
+		[[ -f $1 ]] && ((! (8#$mode & 8#022)))
+	else
+		[[ -d $1 ]] && { ((! (8#$mode & 8#022))) || ((8#$mode & 8#1000)); }
+	fi
+}
+
+# Whether TERMINAL is installed, and in strict mode trusted all the way down.
+usable_terminal() {
+	local program dir
+	program=$(command -v -- "$1" 2>/dev/null) || return 1
+	((trusted_only)) || return 0
+	[[ $program == /* ]] || return 1
+	program=$(readlink -f -- "$program") || return 1
+	trusted_node "$program" file || return 1
+	dir=${program%/*}
+	while [[ -n $dir ]]; do
+		trusted_node "$dir" dir || return 1
+		dir=${dir%/*}
+	done
+	trusted_node / dir
+}
+
 terminals=()
 
 if [[ ${DWM_TERMINAL:-} != "" ]]; then
@@ -215,7 +253,7 @@ fi
 # The automatic choice only when it is needed: a chosen terminal that is
 # installed never waits on glxinfo.
 for terminal in "${terminals[@]}"; do
-	command -v "$terminal" >/dev/null 2>&1 && break
+	usable_terminal "$terminal" && break
 	terminal=
 done
 if [[ -z ${terminal:-} ]]; then
@@ -223,7 +261,7 @@ if [[ -z ${terminal:-} ]]; then
 fi
 
 for terminal in "${terminals[@]}"; do
-	if command -v "$terminal" >/dev/null 2>&1; then
+	if usable_terminal "$terminal"; then
 		if ((print_only)); then
 			printf '%s\n' "$terminal"
 			exit 0

@@ -842,6 +842,12 @@ chmod +x "$work/bin/alacritty"
 snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL=alacritty "$BASH_BIN" "$HELPER" snapshot)
 grep -Fqx $'role\tterminal\trestricted\t\t\thotkeys.toml\tChosen automatically: alacritty, which Lyona no longer installs' <<<"$snapshot"
 rm -f "$work/bin/alacritty"
+# Any other choice without a usable entry is named neutrally (#552).
+printf '#!/bin/sh\nexit 0\n' >"$work/bin/foot"
+chmod +x "$work/bin/foot"
+snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL=foot "$BASH_BIN" "$HELPER" snapshot)
+grep -Fqx $'role\tterminal\trestricted\t\t\thotkeys.toml\tChosen automatically: foot; Settings has no usable entry for it' <<<"$snapshot"
+rm -f "$work/bin/foot"
 # DWM_TERMINAL may name the terminal by path: its entry is found by name.
 snapshot=$(env -u DISPLAY "${env_common[@]}" DWM_TERMINAL="$work/bin/kitty" "$BASH_BIN" "$HELPER" snapshot)
 grep -Fqx $'role\tterminal\tavailable\tkitty.desktop\tkitty\thotkeys.toml\tChosen automatically: the best terminal this GPU can run' <<<"$snapshot"

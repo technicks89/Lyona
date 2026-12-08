@@ -80,8 +80,12 @@ def delegated_command(action: str) -> tuple[tuple[str, ...], str]:
     # A terminal named by path could be outside the root-owned folders: the
     # choice then falls back to hotkeys.toml's name, or the automatic one.
     unset = ("-u", "DWM_TERMINAL") if "/" in os.environ.get("DWM_TERMINAL", "") else ()
-    # A fixed interpreter, not the helper's env shebang through PATH.
-    return (environment, *unset, "PATH=" + PASSWORD_PATH, bash, helper, "-e", passwd), "Password change"
+    # DWM_TERMINAL_TRUSTED: dwm-terminal uses only a terminal whose program and
+    # folders are root-owned and writable by no one else; its test owner
+    # override never reaches it. A fixed interpreter, not the helper's env
+    # shebang through PATH.
+    return (environment, *unset, "-u", "DWM_TERMINAL_TRUST_UID", "PATH=" + PASSWORD_PATH,
+            "DWM_TERMINAL_TRUSTED=1", bash, helper, "-e", passwd), "Password change"
 
 
 def launch_delegated_tool(command: tuple[str, ...]) -> None:

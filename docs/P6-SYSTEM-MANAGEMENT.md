@@ -216,7 +216,10 @@ in a delegated tool — Arch's target is **open, see D-3** below. The current
 user's own password change opens `passwd` in the terminal Super+X opens:
 the provider launches `dwm-terminal -e passwd` (#552), with only root-owned
 folders on its PATH and no bash start-up variables, and each part (`env`,
-`bash`, `dwm-terminal`, `passwd`) checked to be root-owned. It never
+`bash`, `dwm-terminal`, `passwd`) checked to be root-owned. It sets
+`DWM_TERMINAL_TRUSTED=1`, so `dwm-terminal` uses only a terminal whose
+program, links followed, and every folder above it are root-owned and
+writable by no one else (a sticky folder such as `/tmp` excepted). It never
 transports a password through QML or the provider.
 
 `cups.service`/`cups.socket` systemd unit state is the printer read owner;

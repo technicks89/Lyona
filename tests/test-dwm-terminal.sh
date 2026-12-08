@@ -164,6 +164,34 @@ DISPLAY=:98 run
 DRI_PRIME=1 run
 [[ $(probes) == 3 ]]
 
+# Strict mode (DWM_TERMINAL_TRUSTED=1, Settings' password change): only a
+# terminal whose program and folders are owned by root (here this user) and
+# writable by no one else; Super+X itself is unchanged.
+write_glxinfo 'AMD Radeon RX 6800 (radeonsi, navi21, LLVM 21.1.0)' 4.6
+fresh
+strict() { DWM_TERMINAL_TRUSTED=1 DWM_TERMINAL_TRUST_UID=$(id -u) run; }
+strict
+expect ghostty
+chmod g+w "$bin/ghostty"
+strict
+expect kitty
+run
+expect ghostty
+chmod g-w "$bin/ghostty"
+# A link on PATH to a program in a folder anyone can write to.
+mkdir -p "$work/unsafe"
+chmod 0777 "$work/unsafe"
+mv "$bin/ghostty" "$work/unsafe/ghostty"
+ln -s "$work/unsafe/ghostty" "$bin/ghostty"
+strict
+expect kitty
+rm "$bin/ghostty"
+mv "$work/unsafe/ghostty" "$bin/ghostty"
+# Owned by someone other than root: nothing qualifies.
+status=0
+DWM_TERMINAL_TRUSTED=1 run 2>"$work/err" || status=$?
+[[ $status == 127 ]] || { printf 'strict mode used a terminal root does not own (status %s)\n' "$status" >&2; exit 1; }
+
 # Alacritty, the terminal before 2026.12, is the last resort: an updated
 # system without the new terminals still opens one; any of them comes first.
 cat >"$bin/alacritty" <<'SCRIPT'

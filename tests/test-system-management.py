@@ -3002,8 +3002,8 @@ class DelegatedToolTests(unittest.TestCase):
         # #552: passwd runs in the terminal Super+X opens: dwm-terminal chooses,
         # through a fixed interpreter and only root-owned folders on its PATH,
         # each part trust-checked.
-        expected = ("/usr/bin/env", "PATH=/usr/local/bin:/usr/bin:/bin", "/usr/bin/bash",
-                    "/usr/bin/dwm-terminal", "-e", "/usr/bin/passwd")
+        expected = ("/usr/bin/env", "-u", "DWM_TERMINAL_TRUST_UID", "PATH=/usr/local/bin:/usr/bin:/bin",
+                    "DWM_TERMINAL_TRUSTED=1", "/usr/bin/bash", "/usr/bin/dwm-terminal", "-e", "/usr/bin/passwd")
         for terminal, unset in (("kitty", ()), (None, ()), ("/home/fixture/bin/term", ("-u", "DWM_TERMINAL"))):
             source = {"PATH": "/home/fixture/bin:/usr/bin"} if terminal is None else \
                 {"PATH": "/home/fixture/bin:/usr/bin", "DWM_TERMINAL": terminal}
