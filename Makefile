@@ -885,6 +885,13 @@ check-layout-settings-xvfb: all
 		if [ "$$status" -eq 77 ]; then exit 0; fi; \
 		exit "$$status"
 
+# Which monitor owns each workspace, 1 to 4 monitors (#550).
+.PHONY: check-workspace-split-xvfb
+check-workspace-split-xvfb: all
+	status=0; tests/test-workspace-split-xvfb.sh || status=$$?; \
+		if [ "$$status" -eq 77 ]; then exit 0; fi; \
+		exit "$$status"
+
 # Clipboard history's filtering source (#469): its policy against native
 # owners on private Xvfb servers.
 .PHONY: check-clipboard-observer
@@ -1481,6 +1488,11 @@ check-quickshell-update-progress-xvfb:
 check-quickshell-qml:
 	scripts/quickshell-qmllint --root config/quickshell
 
+# Every QML unit test, tests/qml/tst_*.qml, under qmltestrunner (#550).
+.PHONY: check-qml-unit
+check-qml-unit:
+	tests/test-qml-unit.sh
+
 check-system-health:
 	tests/test-system-health.sh
 
@@ -1882,6 +1894,7 @@ check:
 	$(MAKE) check-xvfb-runtime
 	$(MAKE) check-layout-settings
 	$(MAKE) check-layout-settings-xvfb
+	$(MAKE) check-workspace-split-xvfb
 	$(MAKE) check-panel-state-xvfb
 	$(MAKE) check-titlebars-xvfb
 	$(MAKE) check-clipboard-observer
@@ -1928,6 +1941,7 @@ check:
 	$(MAKE) check-accessibility
 	$(MAKE) check-quickshell-command-menu
 	$(MAKE) check-quickshell-qml
+	$(MAKE) check-qml-unit
 	$(MAKE) check-quickshell-system-management
 	$(MAKE) check-quickshell-system-management-xvfb
 	$(MAKE) check-quickshell-system-discovery-cycle

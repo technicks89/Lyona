@@ -225,31 +225,11 @@ Scope {
             ? root.monitorWorkspaceRows.length : Quickshell.screens.length);
     }
 
+    // The split itself is DwmStateWindows.js's workspaceIndexesForMonitor(),
+    // the one copy of dwm's rule on this side (#550).
     function workspaceIndexes(screen) {
-        const indexes = [];
-        const workspaceCount = root.workspaceNames.length;
-
-        if (workspaceCount === 0) {
-            return indexes;
-        }
-
-        const screenCount = root.monitorCount();
-        const logicalIndex = Math.min(root.screenIndex(screen), screenCount - 1);
-        const workspacesPerScreen = Math.max(1, Math.floor(workspaceCount / screenCount));
-        let start = logicalIndex * workspacesPerScreen;
-        let end = logicalIndex === screenCount - 1
-            ? workspaceCount : start + workspacesPerScreen;
-
-        if (start >= workspaceCount) {
-            start = workspaceCount - 1;
-        }
-        end = Math.min(end, workspaceCount);
-
-        for (let index = start; index < end; index++) {
-            indexes.push(index);
-        }
-
-        return indexes;
+        return WindowsLib.workspaceIndexesForMonitor(root.screenIndex(screen), root.monitorCount(),
+            root.workspaceNames.length);
     }
 
     function currentWorkspaceForScreen(screen) {

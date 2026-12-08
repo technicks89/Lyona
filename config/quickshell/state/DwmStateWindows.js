@@ -79,11 +79,13 @@ function titleForMonitor(monitorWindows, monitorIndex, activeWindowId, activeTit
     return "Desktop";
 }
 
-// Mirrors DwmState.qml's own workspaceIndexes(screen) range math -- the same
-// number of workspaces split evenly across monitors, with the last monitor
-// taking the remainder -- but keyed by a plain monitor index and an explicit
-// screen/workspace count instead of a live Quickshell screen object, so it
-// runs the same way with no display attached.
+// The workspaces a monitor owns, by its logical index (0 is the main
+// monitor). The same rule as dwm.c's computemontagmask(), so the bar and the
+// overview agree with dwm: an even split, with the leftover workspaces going
+// to the first monitors in logical order, so the main monitor never has fewer
+// than another (2 monitors: 1-5 / 6-9, #550). DwmState.qml's
+// workspaceIndexes(screen) calls this; it takes plain counts instead of a
+// Quickshell screen, so it runs the same way with no display attached.
 function workspaceIndexesForMonitor(monitorIndex, screenCount, workspaceCount) {
     const indexes = [];
 
@@ -92,9 +94,10 @@ function workspaceIndexesForMonitor(monitorIndex, screenCount, workspaceCount) {
     }
 
     const logicalIndex = Math.min(Math.max(0, monitorIndex), screenCount - 1);
-    const workspacesPerScreen = Math.max(1, Math.floor(workspaceCount / screenCount));
-    let start = logicalIndex * workspacesPerScreen;
-    let end = logicalIndex === screenCount - 1 ? workspaceCount : start + workspacesPerScreen;
+    const workspacesPerScreen = Math.floor(workspaceCount / screenCount);
+    const extra = workspaceCount % screenCount;
+    let start = logicalIndex * workspacesPerScreen + Math.min(logicalIndex, extra);
+    let end = start + workspacesPerScreen + (logicalIndex < extra ? 1 : 0);
 
     if (start >= workspaceCount) {
         start = workspaceCount - 1;
