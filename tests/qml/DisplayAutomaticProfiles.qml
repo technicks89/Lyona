@@ -73,6 +73,18 @@ Scope {
             model.displayOutputs = model.displayOutputs.slice(0, 1);
             model.editAutomaticDisplay("docked");
             require(model.automaticDisplayMessage.indexOf("Connect") === 0, "Missing saved monitors block editing");
+            // The lid line (#549): the switch shows only with a built-in display.
+            require(!model.displayLidAvailable && model.displayLidFollow, "No lid line: no switch, rules on");
+            model.parseDisplays("display-protocol\t1\n"
+                + "output\teDP-1\t1\t1\t2560x1600\t0\t0\tnormal\tunsupported\n"
+                + "mode\teDP-1\t2560x1600\t90.00\t1\t1\n"
+                + "lid\tfalse\t1\n");
+            require(model.displayLidAvailable && !model.displayLidFollow, "lid false 1: switch shown, off");
+            model.parseDisplays("display-protocol\t1\n"
+                + "output\tHDMI-1\t1\t1\t2560x1440\t0\t0\tnormal\tunsupported\n"
+                + "mode\tHDMI-1\t2560x1440\t60.00\t1\t1\n"
+                + "lid\ttrue\t0\n");
+            require(!model.displayLidAvailable && model.displayLidFollow, "lid true 0: no built-in display, no switch");
             console.log("Automatic display draft/model assertions: PASS");
             Qt.quit();
         } catch (error) {

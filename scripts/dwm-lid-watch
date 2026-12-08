@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# The laptop lid and the built-in display (#549). Runs dwm-settings-display
+# lid-sync when logind says the lid opened or closed (LidClosed, on the system
+# bus) and when an output is plugged in or out (udev's drm change events), and
+# once at the start, for a login with the lid already closed. lid-sync reads
+# the whole state each time, so a burst of events is one run: they are taken
+# together, a moment after the last one.
+#
+# Started by autostart.sh; one runs per display, holding a lock for its life
+# (a second one exits at once). It ends with its X display (an xprop that stays
+# connected to it). Does nothing on a machine without a built-in display:
+# lid-sync finds none and says so. follow_lid=false in
+# ~/.config/lyona/display.conf, or Settings > Displays, turns the rules off.
+set -u
+
+lyona_lib=${BASH_SOURCE[0]%/*}
+[[ -f $lyona_lib/dwm-preview-core.sh ]] || lyona_lib=${lyona_lib%bin}lib/lyona
+# The shared lock (#531): owner and hard-link checks.
+# lyona-settings-writer: tests/test-shell-contracts.sh holds this file to the
+# shared primitives in dwm-preview-core.sh.
+# shellcheck source=scripts/dwm-preview-core.sh
+. "$lyona_lib/dwm-preview-core.sh"
+
+[ -n "${DISPLAY:-}" ] || exit 0
+command -v dbus-monitor >/dev/null 2>&1 || exit 0
+command -v xprop >/dev/null 2>&1 || exit 0
+
+helper=${DWM_LID_WATCH_HELPER:-}
+if [ -z "$helper" ]; then
+	helper=$(command -v dwm-settings-display 2>/dev/null || :)
+	case $0 in
+	*/*) [ ! -x "${0%/*}/dwm-settings-display" ] || helper=${0%/*}/dwm-settings-display ;;
+	esac
+fi
+[ -n "$helper" ] && [ -x "$helper" ] || exit 0
+# Seconds of quiet after an event before lid-sync runs, and between tries
+# while a Settings preview holds the display.
+settle=${DWM_LID_WATCH_SETTLE:-1}
+retry=${DWM_LID_WATCH_RETRY:-5}
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+display_key=$(printf '%s' "$DISPLAY" | tr -c 'A-Za-z0-9._-' '_')
+
+# One watcher per display. Nothing it starts inherits this lock (8>&-).
+if [ -d "$runtime" ] && command -v flock >/dev/null 2>&1; then
+	preview_lock "$runtime/lyona-lid-watch.$display_key.lock" 8 0 || exit 0
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/dwm-lid-watch.XXXXXX") || exit 0
+pids=()
+# shellcheck disable=SC2329 # run by the EXIT trap
+cleanup() {
+	trap - EXIT HUP INT TERM
+	local pid
+	for pid in "${pids[@]}"; do
+		kill "$pid" 2>/dev/null || :
+	done
+	rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 143' HUP INT TERM
+mkfifo -- "$work/events" || exit 0
+# Held open for reading and writing, so the readers below never see the end
+# of the stream when one source stops.
+exec 3<>"$work/events"
+
+note() {
+	if command -v logger >/dev/null 2>&1; then
+		logger -t lyona-display -- "$*" 2>/dev/null || :
+	fi
+}
+
+# Both write their own lines into the stream; the reader below picks out the
+# lid's property and drm's change events.
+dbus-monitor --system "type='signal',sender='org.freedesktop.login1',path='/org/freedesktop/login1',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'" \
+	>"$work/events" 2>/dev/null </dev/null 8>&- 3>&- &
+pids+=("$!")
+if command -v udevadm >/dev/null 2>&1; then
+	udevadm monitor --udev --subsystem-match=drm >"$work/events" 2>/dev/null </dev/null 8>&- 3>&- &
+	pids+=("$!")
+fi
+
+# An event lid-sync should follow.
+wanted() {
+	case $1 in
+	*'"LidClosed"'* | *' change '*'(drm)'*) return 0 ;;
+	esac
+	return 1
+}
+
+# lid-sync; fails (1) when a Settings preview holds the display (75), to be
+# tried again a while later.
+run_sync() {
+	local status=0 result
+	result=$("$helper" lid-sync 2>&1 8>&- 3>&-) || status=$?
+	case $result in
+	*'lid-sync'$'\t''applied'* | *'lid-sync'$'\t''autorandr'* | *'lid-sync'$'\t''failed'*) ;;
+	*) [ "$status" = 0 ] || [ "$status" = 75 ] || note "lid-sync failed ($status): ${result:-no output}" ;;
+	esac
+	[ "$status" = 75 ] && return 1
+	return 0
+}
+
+(
+	pending=1
+	while :; do
+		if [ "$pending" = 1 ]; then
+			# The burst first: lid-sync once the events stop.
+			while IFS= read -r -t "$settle" _ <&3; do :; done
+			if run_sync; then pending=0; else
+				IFS= read -r -t "$retry" _ <&3 || :
+				continue
+			fi
+		fi
+		IFS= read -r line <&3 || exit 0
+		! wanted "$line" || pending=1
+	done
+) 8>&- &
+pids+=("$!")
+
+# Until the X display goes away.
+xprop -root -spy _LYONA_LID_WATCH >/dev/null 2>&1 </dev/null 8>&- 3>&- &
+xprop_pid=$!
+pids+=("$xprop_pid")
+wait "$xprop_pid" || :
+exit 0

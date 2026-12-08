@@ -17,6 +17,14 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   reads the name back. Only valid host names are accepted (letters, digits
   and hyphens in dot-separated parts, at most 64 characters), and a change
   made with `hostnamectl` while Settings is open shows up there (#544).
+- Laptops: closing the lid with a monitor connected turns the built-in display
+  off (without suspending) and moves its windows to the monitors; opening the
+  lid, or unplugging the last monitor, turns it back on, where it was when the
+  monitors are the same, otherwise centred below the main monitor. A
+  matching autorandr profile takes over when there is one, and a built-in
+  display turned off by hand stays off. On by default: turn it off with the
+  new **Laptop lid** switch in Settings > Displays, or `follow_lid=false` in
+  `~/.config/lyona/display.conf` (#549).
 
 ### Changed
 

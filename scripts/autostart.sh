@@ -474,6 +474,17 @@ if ! command -v "$blank_watch" >/dev/null 2>&1; then
 fi
 [ -z "${DISPLAY:-}" ] || start_detached "$blank_watch"
 
+# The laptop lid and the built-in display (#549): after the layout and DPI
+# above, so a login with the lid closed starts from the layout they chose. One
+# per display, like the blank watcher; it ends with its display.
+lid_watch=dwm-lid-watch
+if ! command -v "$lid_watch" >/dev/null 2>&1; then
+	case $0 in
+	*/*) lid_watch=${0%/*}/dwm-lid-watch ;;
+	esac
+fi
+[ -z "${DISPLAY:-}" ] || start_detached "$lid_watch"
+
 for agent in \
 	/usr/lib/mate-polkit/polkit-mate-authentication-agent-1 \
 	/usr/libexec/polkit-mate-authentication-agent-1 \

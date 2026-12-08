@@ -570,6 +570,47 @@ Flickable {
 
         Rectangle {
             Layout.fillWidth: true
+            visible: root.settingsModel.displayLidAvailable
+            Layout.preferredHeight: visible ? lidRow.implicitHeight + 20 : 0
+            color: Theme.controlNormalFill
+            border.color: Theme.controlNormalBorder
+            border.width: 1
+            radius: Theme.largeSurfaceCardRadius
+
+            RowLayout {
+                id: lidRow
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: Theme.tightSpacing
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text { textFormat: Text.PlainText; text: "Laptop lid"; color: Theme.textStrong; font.family: Theme.fontFamily; font.bold: true }
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        text: "Closing the lid with a monitor connected turns the built-in display off; opening it, or unplugging the last monitor, turns it back on."
+                        color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.smallFontSize
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                PanelToggleSwitch {
+                    checked: root.settingsModel.displayLidFollow
+                    busy: root.settingsModel.displayActionBusy
+                    enabled: !root.settingsModel.previewOperationLocked
+                    accessibleName: "Built-in display follows the lid"
+                    accessibleDescription: "Turn the built-in display off when the lid closes with a monitor connected, and back on when it opens or the last monitor is unplugged"
+                    onToggled: root.settingsModel.setDisplayLidFollow(!root.settingsModel.displayLidFollow)
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
             Layout.preferredHeight: Math.max(96, scalingColumn.implicitHeight + 20)
             color: Theme.controlNormalFill
             border.color: Theme.controlNormalBorder

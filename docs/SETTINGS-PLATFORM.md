@@ -363,6 +363,42 @@ either way. The helper reports `battery` in its `status` response and the
 pane's visibility binds to that field directly, not to whether `autorandr`
 itself is installed.
 
+**Laptop lid** (#549). On a machine with a built-in display (an `eDP`, `LVDS`
+or `DSI` output), `dwm-lid-watch` follows logind's `LidClosed` property on the
+system bus and udev's `drm` change events, and runs `dwm-settings-display
+lid-sync` at login and a second after each burst of events. `lid-sync` reads
+the whole state each time and takes the display mutation lock; it waits (exit
+75, tried again after 5 seconds) while a Settings preview is running.
+
+- Lid closed with a monitor connected: the built-in display goes off, the
+  monitors stay as they are (or come on side by side at their preferred modes
+  when none was on, as at a login with the lid closed), and one of them
+  becomes primary. dwm moves the windows. What the built-in display was is
+  recorded in `$XDG_RUNTIME_DIR/dwm-settings-display/lid-off`, with the
+  monitors connected at the time.
+- Lid opened: with the same monitors, the recorded layout comes back. With
+  other monitors, the kept layout is used when it names exactly those
+  monitors and turns the built-in display on; otherwise the built-in display
+  comes on at its preferred mode, centred below the primary monitor.
+- The last monitor unplugged while the built-in display is off (by the lid or
+  by hand): it comes back on, alone and primary. With the lid closed, logind's
+  own lid-closed action (suspend) then applies.
+- Lid closed with no monitor: nothing changes; logind suspends as usual.
+- A built-in display turned off by hand, with the lid open, stays off while
+  those monitors are connected; nothing was recorded for it, so opening the
+  lid does not turn it on.
+- When autorandr is installed and a saved profile matches the connected
+  hardware, `lid-sync` runs `autorandr --change` instead of its own layout.
+
+Every change goes through the same Picom pause as other layout changes
+(#386), turns off outputs that were unplugged but are still on, and applies
+the saved DPI again. The rules are on by default; `follow_lid=false` in
+`~/.config/lyona/display.conf` (respecting `XDG_CONFIG_HOME`) turns them off,
+and the **Laptop lid** switch on the Displays page, shown only where there is
+a built-in display, writes that key (`lid-set on|off`). Discovery reports
+`lid<TAB>true|false<TAB>1|0`: whether the rules are on and whether a built-in
+display is connected.
+
 Persistent display installation requires a second UI confirmation and
 `pkexec`. The helper must be exactly under an installed project libexec path,
 root-owned, non-symlinked, and not writable by group or others. Its installed

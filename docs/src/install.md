@@ -858,7 +858,14 @@ dwm-settings-display rollback-system
 dwm-settings-display dpi-set VALUE
 dwm-settings-display dpi-reset
 dwm-settings-display dpi-apply-saved
+dwm-settings-display lid-sync
+dwm-settings-display lid-set on|off
 ```
+
+`lid-sync` applies the laptop lid rules (#549) to the current lid and
+monitors; `dwm-lid-watch`, started at login, runs it when the lid opens or
+closes and when a monitor is plugged in or out. `lid-set off` turns the rules
+off (`follow_lid=false` in `${XDG_CONFIG_HOME:-$HOME/.config}/lyona/display.conf`).
 
 Discovery and live previews require `xrandr`, and the hotplug watch requires
 `udevadm`. Persistent install and rollback additionally require `pkexec` plus

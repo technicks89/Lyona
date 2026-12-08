@@ -68,6 +68,9 @@ Scope {
     property string displayDpiSource: "default"
     property int displayDpiPersisted: 0
     property int displayDpiRecommended: 0
+    // The laptop lid rules (#549): shown only where there is a built-in display.
+    property bool displayLidAvailable: false
+    property bool displayLidFollow: true
     property var inputDevices: []
     property var inputSettings: []
     property var inputUnsupported: []
@@ -301,6 +304,8 @@ Scope {
         let dpiSource = "default";
         let dpiPersisted = 0;
         let dpiRecommended = 0;
+        let lidAvailable = false;
+        let lidFollow = true;
         for (const line of text.trim().split("\n")) {
             const fields = line.split("\t");
             if (Protocol.isHeader(fields, "display-protocol", 1)) {
@@ -333,6 +338,9 @@ Scope {
                 dpiSource = fields[2];
                 dpiPersisted = fields[3] === "none" ? 0 : Number(fields[3]);
                 dpiRecommended = fields[4] === "none" ? 0 : Number(fields[4]);
+            } else if (fields[0] === "lid" && fields.length >= 3) {
+                lidFollow = fields[1] !== "false";
+                lidAvailable = fields[2] === "1";
             }
         }
         for (const mode of modes) {
@@ -376,6 +384,8 @@ Scope {
         root.displayDpiSource = dpiSource;
         root.displayDpiPersisted = dpiPersisted;
         root.displayDpiRecommended = dpiRecommended;
+        root.displayLidAvailable = lidAvailable;
+        root.displayLidFollow = lidFollow;
         root.displayState = valid ? "ready" : "failure";
         if (!valid || !root.displayOutcomeSticky)
             root.displayMessage = valid ? outputs.length + " connected outputs" : "Unsupported display provider response";
@@ -724,6 +734,10 @@ Scope {
 
     function resetDisplayDpi() {
         root.runDisplay("dpi-reset", []);
+    }
+
+    function setDisplayLidFollow(enabled) {
+        root.runDisplay("lid-set", [enabled ? "on" : "off"]);
     }
 
     function pollDisplayPreviewStatus() {
@@ -1182,6 +1196,12 @@ Scope {
 							root.requireRecoveredPreviewRollback();
 						root.displayPreviewStatusAttempts = 0;
 						root.previewOperationLocked = true; root.displayMessage = fields.slice(2).join("\t");
+					} else if (fields[0] === "lid" && fields.length >= 2) {
+						root.displayLidFollow = fields[1] === "true";
+						root.displayMessage = root.displayLidFollow
+							? "The built-in display now follows the lid."
+							: "The built-in display no longer follows the lid.";
+						root.refreshDisplays();
 					} else if (fields[0] === "result") {
 						// stale: the preview belonged to an X session that ended, or its
 						// watchdog is gone; the helper removed it without applying anything.

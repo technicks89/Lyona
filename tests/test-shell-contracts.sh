@@ -208,7 +208,7 @@ done
 # into dwm-layout-settings or dwm-clipboard-history passed unseen.
 settings_writers=$(grep -l '^# lyona-settings-writer:' "$repo"/scripts/* 2>/dev/null || true)
 for writer in dwm-layout-settings dwm-clipboard-history dwm-panel-settings \
-	dwm-accessibility-settings dwm-blank-watch; do
+	dwm-accessibility-settings dwm-blank-watch dwm-lid-watch; do
 	printf '%s\n' "$settings_writers" | grep -Fqx "$repo/scripts/$writer" ||
 		fail "$writer lost its lyona-settings-writer marker"
 done
