@@ -157,7 +157,7 @@ if run frobnicate >/dev/null 2>&1; then fail 'an unknown action succeeded'; fi
 status=0
 run watch-network >/dev/null 2>&1 || status=$?
 [[ $status == 2 ]] || fail "watch-network is still accepted (status $status)"
-if grep -n 'python' "$helper" | grep -q .; then
+if grep -n 'python' "$helper" | grep . >/dev/null; then
 	fail "the helper still runs python: $(grep -n python "$helper")"
 fi
 

@@ -54,6 +54,7 @@ JOURNAL_OPERATION_ACTION_KINDS = {
     "timezone-set": "timezone",
     "ntp-set": "ntp",
     "locale-set": "locale",
+    "hostname-set": "hostname",
     "accounts-open": "delegate",
     "password-open": "delegate",
     "printers-open": "delegate",
@@ -104,7 +105,16 @@ REGIONAL_READ_REQUESTS = {
     "timezone-choices": ("org.freedesktop.timedate1", "/org/freedesktop/timedate1",
                          "org.freedesktop.timedate1", "ListTimezones", None,
                          None, "(as)"),
+    # #544: the static and the current (transient) host name.
+    "hostname-state": ("org.freedesktop.hostname1", "/org/freedesktop/hostname1",
+                       PROPERTIES_INTERFACE, "GetAll", "(s)",
+                       ("org.freedesktop.hostname1",), "(a{sv})"),
 }
+
+# The confirmed regional changes, each previewed, journaled and read back, and
+# the journal kind of each (JOURNAL_OPERATION_ACTION_KINDS).
+REGIONAL_ACTIONS = frozenset(("timezone-set", "ntp-set", "locale-set", "hostname-set"))
+REGIONAL_KINDS = frozenset(JOURNAL_OPERATION_ACTION_KINDS[action] for action in REGIONAL_ACTIONS)
 
 ACCOUNTS_NAME = "org.freedesktop.Accounts"
 ACCOUNTS_PATH = "/org/freedesktop/Accounts"

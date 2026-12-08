@@ -47,7 +47,7 @@ if DWM_TEST_TMP_ROOT=$work/init-root PATH="$work/init-bin:$PATH" \
 	printf 'Test runner unexpectedly survived token-generation failure.\n' >&2
 	exit 1
 fi
-if find "$work/init-root" -mindepth 1 -print -quit | grep -q .; then
+if find "$work/init-root" -mindepth 1 -print -quit | grep . >/dev/null; then
 	printf 'Initialization failure left a test workspace behind.\n' >&2
 	exit 1
 fi
@@ -57,7 +57,7 @@ success_out=$work/success.out
 DWM_TEST_TMP_ROOT=$test_root "$repo/scripts/run-tests" \
 	bash -e -c 'test "$TMPDIR" != /tmp; touch "$TMPDIR/marker"' >"$success_out"
 assert_workspace_removed "$success_out" "$test_root" Successful
-if find "$test_root" -mindepth 1 -print -quit | grep -q .; then
+if find "$test_root" -mindepth 1 -print -quit | grep . >/dev/null; then
 	printf 'Successful test run left temporary files behind.\n' >&2
 	exit 1
 fi
@@ -84,7 +84,7 @@ if DWM_TEST_TMP_ROOT=$test_root "$repo/scripts/run-tests" \
 	exit 1
 fi
 assert_workspace_removed "$failure_out" "$test_root" Failed
-if find "$test_root" -mindepth 1 -print -quit | grep -q .; then
+if find "$test_root" -mindepth 1 -print -quit | grep . >/dev/null; then
 	printf 'Failed test run left temporary files behind.\n' >&2
 	exit 1
 fi
@@ -133,7 +133,7 @@ if process_is_live "$grandchild_pid"; then
 	exit 1
 fi
 assert_workspace_removed "$interrupt_out" "$interrupt_root" Interrupted
-if find "$interrupt_root" -mindepth 1 -print -quit | grep -q .; then
+if find "$interrupt_root" -mindepth 1 -print -quit | grep . >/dev/null; then
 	printf 'Interrupted test run left temporary files behind.\n' >&2
 	exit 1
 fi

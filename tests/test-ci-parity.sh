@@ -38,7 +38,7 @@ done
 # from the profile cannot go unnoticed.
 for tool in shellcheck shfmt archiso python-dbus python-pillow xorg-server-xvfb \
 	xorg-xauth xdotool inotify-tools jq dbus; do
-	printf '%s\n' "$ci_full" | grep -Fxq "$tool" || fail "ci-full does not install $tool"
+	grep -Fxq "$tool" <<<"$ci_full" || fail "ci-full does not install $tool"
 done
 
 # Both installers ask for the profile, and neither keeps a package list of its own.

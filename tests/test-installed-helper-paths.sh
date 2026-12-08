@@ -62,7 +62,7 @@ for helper in "${installed[@]}"; do
 	[[ $allowed == *" $helper "* ]] && continue
 	# shellcheck disable=SC2016 # literal $0 and BASH_SOURCE patterns
 	if grep -nE '(\$0|BASH_SOURCE\[0\]\}?|script_dir|SCRIPT_DIR)[^ ]*/\.\.' "$repo/$helper" |
-		grep -vE '^[0-9]+:[[:space:]]*#' | grep -q .; then
+		grep -vE '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
 		# shellcheck disable=SC2016 # literal $0 and BASH_SOURCE patterns
 		fail "$helper computes a checkout path: $(grep -nE '(\$0|BASH_SOURCE|script_dir|SCRIPT_DIR)[^ ]*/\.\.' "$repo/$helper" | head -1)"
 	fi

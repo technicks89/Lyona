@@ -40,6 +40,9 @@ ColumnLayout {
     spacing: Theme.spacingMd
     readonly property var healthAction: model.actions.find(action => action.id === "health-open") || null
     readonly property var information: [
+        // #544: the regional snapshot's host name, read-only here; it is
+        // changed in the regional section.
+        {id: "hostname", label: "Host name"},
         {id: "os-name", label: "Operating system"}, {id: "os-version", label: "Version"},
         {id: "kernel-release", label: "Kernel"}, {id: "architecture", label: "Architecture"},
         {id: "hardware-vendor", label: "Hardware vendor"}, {id: "hardware-model", label: "Hardware model"},

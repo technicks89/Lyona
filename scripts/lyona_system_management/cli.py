@@ -247,8 +247,9 @@ def usage() -> int:
           "ack-operation OPERATION_ID | updates-cancel OPERATION_ID | "
           "regional-choices timezone|locale | regional-preview ACTION VALUE | "
           "timezone-set ZONE GENERATION | ntp-set enabled|disabled GENERATION | "
-          "locale-set LANG=LOCALE GENERATION | accounts-open | password-open | "
-          "printers-open | sources-open | watch-regional time|locale | "
+          "locale-set LANG=LOCALE GENERATION | hostname-set NAME GENERATION | "
+          "accounts-open | password-open | "
+          "printers-open | sources-open | watch-regional time|locale|hostname | "
           "watch-accounts | watch-units printers|security", file=sys.stderr)
     return 2
 
@@ -269,8 +270,9 @@ def main(argv: Sequence[str]) -> int:
     if argv and argv[0] == "watch-accounts":
         return watch_commands.watch_account_events() if len(argv) == 1 else usage()
     if argv and argv[0] == "watch-regional":
-        return watch_commands.watch_regional_events(argv[1]) if len(argv) == 2 and argv[1] in ("time", "locale") else usage()
-    if argv and argv[0] in {"timezone-set", "ntp-set", "locale-set"}:
+        return (watch_commands.watch_regional_events(argv[1])
+                if len(argv) == 2 and argv[1] in ("time", "locale", "hostname") else usage())
+    if argv and argv[0] in shared.REGIONAL_ACTIONS:
         if len(argv) != 3 or shared.JOURNAL_GENERATION_PATTERN.fullmatch(argv[2]) is None:
             return usage()
         try:

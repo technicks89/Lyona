@@ -341,7 +341,7 @@ fi
 # Privileged work goes through polkit only, never a cached sudo session (Sync
 # Sprint 16 R16-14). Comments and user-facing hints may name sudo.
 if grep -nE 'trusted_system_command sudo|DWM_HEALTH_ELEVATOR|sudo"? -n' "$repo/scripts/dwm-system-health" |
-	grep -vE '^[0-9]+:[[:space:]]*#' | grep -q .; then
+	grep -vE '^[0-9]+:[[:space:]]*#' | grep . >/dev/null; then
 	printf 'dwm-system-health still elevates through sudo:\n%s\n' \
 		"$(grep -nE 'trusted_system_command sudo|DWM_HEALTH_ELEVATOR|sudo"? -n' "$repo/scripts/dwm-system-health")" >&2
 	exit 1
@@ -413,7 +413,7 @@ firmware_card=$'check\tstorage\tinfo\tfirmware-variables\tFirmware variable stor
 grep -Fq "$firmware_card" "$work/efi.tsv" || fail "no firmware variable store card: $(grep storage "$work/efi.tsv")"
 [ "$(grep -c 'firmware-variables' "$work/efi.tsv")" = 1 ] || fail 'more than one firmware card'
 grep -Fq $'check\tstorage\tok\tdisk-root\t' "$work/efi.tsv" || fail 'the root filesystem was not scanned'
-if grep -E $'^check\tstorage\t(warn|error)\t' "$work/efi.tsv" | grep -q efi; then
+if grep -E $'^check\tstorage\t(warn|error)\t' "$work/efi.tsv" | grep efi >/dev/null; then
 	fail "efivarfs was reported as a storage problem: $(grep storage "$work/efi.tsv")"
 fi
 if grep -Eq $'\t(disk|inodes)-sys-firmware-efi-efivars\t' "$work/efi.tsv"; then

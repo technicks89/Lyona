@@ -1260,6 +1260,26 @@ class RegionalValidationTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.malformed(provider.validate_timezone_name, name)
 
+    def test_host_names_are_rfc_1123(self):
+        # #544: what Settings may set; a strict subset of hostnamed's rule.
+        for name in ("a", "lyona", "Office-PC1", "my-pc.lan", "a" * 63, ".".join(["a" * 31] * 2),
+                     "0", "1.2.3.4"):
+            self.assertEqual(provider.validate_hostname(name), name)
+        for name in (None, 1, "", "a" * 65, "a" * 64, "-a", "a-", "a.-b", "a..b", ".a", "a.",
+                     "a_b", "a b", "é", "a\n", ("a" * 30 + ".") * 2 + "a" * 10):
+            with self.subTest(name=name):
+                self.malformed(provider.validate_hostname, name)
+        # 64 characters in labels of at most 63 is the longest accepted.
+        self.assertEqual(provider.validate_hostname("a" * 31 + "." + "b" * 32), "a" * 31 + "." + "b" * 32)
+        # A reported name may be looser (set by another tool), but displayable.
+        self.assertEqual(provider.reported_hostname("", empty=True), "")
+        self.assertEqual(provider.reported_hostname("odd_name", empty=False), "odd_name")
+        for value, empty in (("", False), ("a b", True), ("a\tb", True), ("é", True), ("a" * 65, True), (None, True)):
+            with self.subTest(value=value):
+                self.malformed(provider.reported_hostname, value, empty=empty)
+        self.assertEqual(provider.HostnameState("pc", "pc").display(), ("pc", "Static host name"))
+        self.assertEqual(provider.HostnameState("", "localhost").display()[0], "localhost")
+
     def test_timezone_choices_preserve_order_and_reject_duplicates(self):
         self.assertEqual(provider.validate_timezone_choices(["UTC", "Etc/UTC"]),
                          ("UTC", "Etc/UTC"))
@@ -1460,6 +1480,42 @@ class RegionalReadTests(unittest.TestCase):
         result = provider.decode_regional_reply("time-state", self.time_reply(
             variant, FutureProperty=variant.Variant("s", "ignored")))
         self.assertEqual(result.timezone, "UTC")
+
+    def test_hostname_reply_reads_two_strict_properties(self):
+        # #544: StaticHostname (empty when unset) and Hostname, from GetAll.
+        _read, _connection, _gio, _glib, variant = self.reader("hostname-state")
+        def reply(**overrides):
+            values = {"StaticHostname": variant.Variant("s", "pc"), "Hostname": variant.Variant("s", "pc"),
+                      "HardwareVendor": variant.Variant("s", "ignored")}
+            values.update(overrides)
+            return variant.Variant("(a{sv})", ({k: v for k, v in values.items() if v is not None},))
+        self.assertEqual(provider.decode_regional_reply("hostname-state", reply()), provider.HostnameState("pc", "pc"))
+        self.assertEqual(provider.decode_regional_reply("hostname-state",
+            reply(StaticHostname=variant.Variant("s", ""), Hostname=variant.Variant("s", "localhost"))),
+            provider.HostnameState("", "localhost"))
+        for bad in ({"StaticHostname": None}, {"Hostname": None}, {"Hostname": variant.Variant("s", "")},
+                    {"StaticHostname": variant.Variant("u", 1)}, {"StaticHostname": variant.Variant("s", "a" * 65)},
+                    {"StaticHostname": variant.Variant("s", "a b")}):
+            with self.subTest(bad=bad), self.assertRaises(provider.SnapshotFailure) as caught:
+                provider.decode_regional_reply("hostname-state", reply(**bad))
+            self.assertEqual(caught.exception.code, "malformed")
+        with self.assertRaises(provider.SnapshotFailure):
+            provider.decode_regional_reply("hostname-state", variant.Variant("(s)", ("pc",)))
+
+    def test_hostname_preview_binds_the_static_name(self):
+        state = provider.HostnameState("old", "old")
+        preview = provider.make_regional_preview("hostname-set", "new", state)
+        self.assertEqual((preview.current, preview.target, preview.detail), ("old", "new", "Static host name"))
+        unset = provider.make_regional_preview("hostname-set", "new", provider.HostnameState("", "localhost"))
+        self.assertEqual(unset.current, "(none set; currently localhost)")
+        # The generation changes with the static name, not the transient one.
+        self.assertNotEqual(preview.generation, unset.generation)
+        self.assertEqual(preview.generation, provider.make_regional_preview(
+            "hostname-set", "new", provider.HostnameState("old", "transient")).generation)
+        for argument, state_value in (("-bad", state), ("new", provider.RegionalTimeState("UTC", True, True, True))):
+            with self.assertRaises(provider.SnapshotFailure):
+                provider.make_regional_preview("hostname-set", argument, state_value)
+        self.assertEqual(provider.regional_state_kind("hostname-set"), "hostname-state")
 
     def test_locale_and_timezone_replies_use_existing_bounds(self):
         _read, _connection, _gio, _glib, variant = self.reader()
@@ -2004,6 +2060,7 @@ class RegionalMutationTests(unittest.TestCase):
         self.owner = ":1.42"
         self.time_state = provider.RegionalTimeState("UTC", True, False, True)
         self.locale_state = provider.parse_locale_configuration(["LANG=C", "LANGUAGE=C", "LC_TIME=C"])
+        self.hostname_state = provider.HostnameState("old-host", "old-host")
         self.before_request = lambda _method: None
         self.before_hook = lambda: None
         self.after_hook = lambda: None
@@ -2029,8 +2086,10 @@ class RegionalMutationTests(unittest.TestCase):
                 raise result
             return result
         self.connection.call_finish.side_effect = finish
-        state = self.locale_state if action == "locale-set" else self.time_state
-        choices = ("C", "en_US.utf8") if action == "locale-set" else ("UTC", "Etc/UTC")
+        state = (self.locale_state if action == "locale-set" else
+                 self.hostname_state if action == "hostname-set" else self.time_state)
+        choices = (("C", "en_US.utf8") if action == "locale-set" else
+                   () if action == "hostname-set" else ("UTC", "Etc/UTC"))
         preview = provider.make_regional_preview(action, argument, state, choices)
 
         def before(preflight):
@@ -2053,6 +2112,11 @@ class RegionalMutationTests(unittest.TestCase):
                 result = self.replies[method]
             elif method == "GetNameOwner":
                 result = GLib.Variant("(s)", (self.owner,))
+            elif method == "GetAll" and args.unpack() == ("org.freedesktop.hostname1",):
+                result = GLib.Variant("(a{sv})", ({
+                    "StaticHostname": GLib.Variant("s", self.hostname_state.static),
+                    "Hostname": GLib.Variant("s", self.hostname_state.current),
+                    "Chassis": GLib.Variant("s", "desktop")},))
             elif method == "GetAll":
                 values = {"Timezone": GLib.Variant("s", self.time_state.timezone),
                           "CanNTP": GLib.Variant("b", self.time_state.can_ntp),
@@ -2070,6 +2134,8 @@ class RegionalMutationTests(unittest.TestCase):
                     self.time_state = replace(self.time_state, ntp_enabled=args.unpack()[0])
                 elif method == "SetLocale":
                     self.locale_state = provider.parse_locale_configuration(args.unpack()[0])
+                elif method == "SetStaticHostname":
+                    self.hostname_state = replace(self.hostname_state, static=args.unpack()[0])
                 result = GLib.Variant("()", ())
             if result is not None:
                 callback(self.connection, result, data)
@@ -2108,6 +2174,7 @@ class RegionalMutationTests(unittest.TestCase):
             ("ntp-set", "disabled", "SetNTP", (False, True)),
             ("locale-set", "LANG=en_US.utf8", "SetLocale",
              (["LANG=en_US.utf8", "LANGUAGE=C", "LC_TIME=C"], True)),
+            ("hostname-set", "new-host.lan", "SetStaticHostname", ("new-host.lan", True)),
         ):
             with self.subTest(action=action, argument=argument):
                 client = self.client(action, argument)
@@ -2132,12 +2199,40 @@ class RegionalMutationTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.run_client(client)
 
+    def test_hostname_change_is_confirmed_by_its_own_property(self):
+        # #544: a changed StaticHostname before dispatch, or a different one
+        # after it, is a conflict; the transient Hostname alone is not.
+        client = self.client("hostname-set", "new-host")
+        self.hostname_state = replace(self.hostname_state, static="someone-else")
+        self.failure(client, "conflict")
+        self.assertEqual(self.mutations(), [])
+        for values, invalidated, code in (({"StaticHostname": self.GLib.Variant("s", "other")}, (), "conflict"),
+                                          ({}, ["StaticHostname"], "conflict"),
+                                          ({"Hostname": self.GLib.Variant("s", "other")}, (), None)):
+            with self.subTest(values=values, invalidated=invalidated):
+                client = self.client("hostname-set", "new-host")
+                self.before_hook = lambda: self.notify(values, invalidated)
+                if code is None:
+                    self.assertEqual(self.run_client(client).static, "new-host")
+                else:
+                    self.failure(client, code)
+                    self.assertEqual(self.mutations(), [])
+        client = self.client("hostname-set", "new-host")
+        self.after_hook = lambda: self.notify({"StaticHostname": self.GLib.Variant("s", "new-host")})
+        self.assertEqual(self.run_client(client), provider.HostnameState("new-host", "old-host"))
+        client = self.client("hostname-set", "new-host")
+        self.after_hook = lambda: self.notify({"StaticHostname": self.GLib.Variant("s", "racer")})
+        self.failure(client, "conflict")
+        self.assertEqual(len(self.mutations()), 1)
+
     def test_validation_precedes_connection_or_admission(self):
         client = self.client()
         for action, argument, generation in (("SetTime", "UTC", "a" * 64),
                                             ("timezone-set", "../UTC", "a" * 64),
                                             ("ntp-set", "true", "a" * 64),
                                             ("locale-set", "LC_TIME=C", "a" * 64),
+                                            ("hostname-set", "-host", "a" * 64),
+                                            ("hostname-set", "", "a" * 64),
                                             ("timezone-set", "UTC", "A" * 64)):
             with self.assertRaises(provider.SnapshotFailure):
                 provider.RegionalMutation(action, argument, generation, mock.Mock(), mock.Mock(), self.gio, self.glib)
@@ -2182,7 +2277,7 @@ class RegionalMutationTests(unittest.TestCase):
 
     def test_stop_after_final_drain_prevents_mutating_request(self):
         for action, argument in (("timezone-set", "Etc/UTC"), ("ntp-set", "enabled"),
-                                 ("locale-set", "LANG=en_US.utf8")):
+                                 ("locale-set", "LANG=en_US.utf8"), ("hostname-set", "new-host")):
             for stage in ("arguments", "timer", "request"):
                 for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                     with self.subTest(action=action, stage=stage, signum=signum):
@@ -4706,7 +4801,7 @@ class RegionalEventMonitorTests(unittest.TestCase):
                 {field: glib.Variant("b", True) for field in fields}, list(invalidated))), None)
 
     def test_fixed_subscriptions_require_both_acknowledgements_and_owner_barrier(self):
-        for kind in ("time", "locale"):
+        for kind in ("time", "locale", "hostname"):
             monitor, emitted, gio, glib, _unix = self.monitor(kind)
             connection = monitor.connection
             monitor.connected(None, object(), None)
@@ -4766,7 +4861,7 @@ class RegionalEventMonitorTests(unittest.TestCase):
         self.assertEqual(len(emitted), 4)
 
     def test_only_relevant_properties_invalidate_and_bounds_fail_closed(self):
-        for kind in ("time", "locale"):
+        for kind in ("time", "locale", "hostname"):
             monitor, emitted, _gio, glib, _unix = self.monitor(kind)
             monitor.ready, monitor.owner = True, ":1.2"
             self.properties(monitor, glib, ["Unrelated"])
@@ -4854,13 +4949,13 @@ class RegionalEventMonitorTests(unittest.TestCase):
         with mock.patch.object(provider.watch_commands, "watch_regional_events", return_value=0) as watch, \
                 mock.patch.object(provider.packagekit, "PackageKitBackend") as backend, \
                 contextlib.redirect_stderr(io.StringIO()):
-            for kind in ("time", "locale"):
+            for kind in ("time", "locale", "hostname"):
                 self.assertEqual(provider.main(["watch-regional", kind]), 0)
-            self.assertEqual(watch.call_args_list, [mock.call("time"), mock.call("locale")])
+            self.assertEqual(watch.call_args_list, [mock.call("time"), mock.call("locale"), mock.call("hostname")])
             for args in ([], ["other"], ["time", "extra"], ["--system"]):
                 self.assertEqual(provider.main(["watch-regional", *args]), 2)
             backend.assert_not_called()
-        for kind in ("time", "locale"):
+        for kind in ("time", "locale", "hostname"):
             result = subprocess.run(["dbus-run-session", "--", "/usr/bin/python3",
                 str(REPO / "tests/fixtures/system-update-events-bus.py"), str(PROVIDER_PATH), kind],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
@@ -5346,6 +5441,20 @@ class WatchDomainsTests(unittest.TestCase):
                 break
             output += chunk
         return output.decode().splitlines()
+
+    def test_hostname_domain_runs_a_regional_monitor_for_hostname1(self):
+        # #544: "hostname" is a domain, served by the regional monitor.
+        self.assertIn("hostname", provider.WATCH_DOMAINS)
+        with tempfile.TemporaryDirectory() as workdir:
+            process, _finished = self.start(workdir)
+            process.stdin.write(b"start hostname\n")
+            self.assertEqual(self.read_lines(process, 1), ["hostname\tregional-event\tready"])
+            process.stdin.close()
+            self.assertEqual(process.wait(timeout=5), 0)
+        from gi.repository import Gio, GLib
+        monitor = provider.RegionalEventMonitor("hostname", Gio, GLib, mock.Mock(), lambda _record: None)
+        self.assertEqual((monitor.name, monitor.path), ("org.freedesktop.hostname1", "/org/freedesktop/hostname1"))
+        self.assertEqual(monitor.relevant, {"StaticHostname", "Hostname"})
 
     def test_one_domain_fails_alone_and_can_start_again(self):
         with tempfile.TemporaryDirectory() as workdir:
@@ -12316,6 +12425,7 @@ class FixtureNativeSources:
     def __init__(self):
         self.time_state = mock.Mock(return_value=provider.RegionalTimeState("America/Chicago", True, True, False))
         self.locale_state = mock.Mock(return_value=provider.parse_locale_configuration(("LANG=en_US.UTF-8", "LC_TIME=C")))
+        self.hostname_state = mock.Mock(return_value=provider.HostnameState("fixture-pc", "fixture-pc"))
         account = provider.AccountRecord("/arbitrary/current", "current", "Current user", "fixture", True)
         self.accounts = mock.Mock(return_value=provider.AccountInventory((account,), (account.path,), account.path, "available", ()))
         self.printers = mock.Mock(return_value=provider.CupsState("available", "socket-ready", (), ()))
@@ -12360,14 +12470,16 @@ class NativeSnapshotTests(unittest.TestCase):
         self.assertEqual(output[0], "system-management-protocol\t1\t1")
         self.assertEqual(output[-1], "complete\tsnapshot")
         self.assertEqual(len(rows(output, "provider")), 6)
-        self.assertEqual(len(rows(output, "state")), 9)
-        self.assertEqual(len(rows(output, "action")), 10)
+        self.assertEqual(len(rows(output, "state")), 10)
+        self.assertEqual(len(rows(output, "action")), 11)
         self.assertEqual(len(rows(output, "account")), 1)
         self.assertEqual(len(rows(output, "repository")), 2)
         self.assertEqual(self.by_id(output, "state")["accounts-count"][2:4], ["available", "1"])
         self.assertEqual(self.by_id(output, "state")["ntp-synchronized"][3], "no")
         self.assertEqual(self.by_id(output, "state")["locale"][3:], ["en_US.UTF-8", "LC_TIME=C"])
-        for method in (sources.time_state, sources.locale_state, sources.accounts,
+        self.assertEqual(self.by_id(output, "state")["hostname"][2:], ["available", "fixture-pc", "Static host name"])
+        self.assertEqual(self.by_id(output, "action")["hostname-set"][2:5], ["available", "delegated", "regional"])
+        for method in (sources.time_state, sources.locale_state, sources.hostname_state, sources.accounts,
                        sources.printers, sources.repositories, sources.admission):
             method.assert_called_once_with()
         self.assertEqual({call.args[0] for call in sources.delegate.call_args_list}, provider.DELEGATED_ACTIONS)
@@ -12376,15 +12488,16 @@ class NativeSnapshotTests(unittest.TestCase):
 
     def test_independent_reader_failures_keep_every_mandatory_record(self):
         for name, owner, state_id in (("time_state", "regional", "timezone"),
-                ("locale_state", "regional", "locale"), ("accounts", "accounts", "accounts-count"),
+                ("locale_state", "regional", "locale"), ("hostname_state", "regional", "hostname"),
+                ("accounts", "accounts", "accounts-count"),
                 ("printers", "printers", "cups-service"), ("repositories", "sources", None)):
             with self.subTest(name=name):
                 sources = FixtureNativeSources()
                 getattr(sources, name).side_effect = provider.SnapshotFailure("permission-denied", "Read denied", "restricted")
                 output = self.snapshot(sources)
                 self.assertEqual(len(rows(output, "provider")), 6)
-                self.assertEqual(len(rows(output, "state")), 9)
-                self.assertEqual(len(rows(output, "action")), 10)
+                self.assertEqual(len(rows(output, "state")), 10)
+                self.assertEqual(len(rows(output, "action")), 11)
                 if state_id:
                     self.assertEqual(self.by_id(output, "state")[state_id][2:4], ["restricted", "unknown"])
                 self.assertIn(["error", owner, "permission-denied", "Read denied"], rows(output, "error"))

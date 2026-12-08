@@ -60,7 +60,7 @@ if ((${#left[@]} > 0)); then
 	done
 	exit 1
 fi
-if find "$work/runtime" -mindepth 1 -print -quit | grep -q .; then
+if find "$work/runtime" -mindepth 1 -print -quit | grep . >/dev/null; then
 	fail "stopped watchers left their fifo directories: $(find "$work/runtime" -mindepth 1 | head -3)"
 fi
 

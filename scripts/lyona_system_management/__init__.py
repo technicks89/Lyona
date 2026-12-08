@@ -8,7 +8,7 @@ services, storage, security and hardware.
 It also makes changes, each one confirmed by the user in Settings:
   - package updates, as PackageKit transactions (UpdatePackages), recorded in
     an operation journal so an interrupted update can be recovered;
-  - time, time zone, NTP and locale changes through systemd's D-Bus services;
+  - time zone, NTP, locale and host name changes through systemd's D-Bus services;
   - delegated launches of trusted administration tools.
 
 It never runs as root. Privileged changes go through the D-Bus services,
@@ -188,6 +188,8 @@ _DEFINED_IN = {
     'REGIONAL_LOCALE_OUTPUT_BYTES': 'regional_settings',
     'REGIONAL_MUTATION_SECONDS': 'regional_settings',
     'REGIONAL_PREVIEW_STREAM_BYTES': 'regional_settings',
+    'REGIONAL_ACTIONS': 'shared',
+    'REGIONAL_KINDS': 'shared',
     'REGIONAL_READ_REQUESTS': 'shared',
     'REGIONAL_READ_SECONDS': 'shared',
     'REGIONAL_TIMEZONE_BYTES': 'regional_settings',
@@ -208,6 +210,8 @@ _DEFINED_IN = {
     'RegionalPreview': 'regional_settings',
     'RegionalRead': 'regional_settings',
     'RegionalTimeState': 'regional_settings',
+    'HostnameState': 'regional_settings',
+    'REGIONAL_HOSTNAME_MAX': 'regional_settings',
     'RepositoryRead': 'system_services',
     'RepositoryRow': 'system_services',
     'SECURITY_FILES': 'system_information',
@@ -414,9 +418,13 @@ _DEFINED_IN = {
     'validate_snapshot_size': 'snapshots',
     'validate_timezone_choices': 'regional_settings',
     'validate_timezone_name': 'regional_settings',
+    'validate_hostname': 'regional_settings',
+    'reported_hostname': 'regional_settings',
+    'regional_state_kind': 'regional_settings',
     'validate_transaction_list': 'update_plans',
     'watch_account_events': 'watch_commands',
     'watch_journal_operation': 'watch_commands',
+    'WATCH_DOMAINS': 'watch_commands',
     'watch_mount_events': 'watch_commands',
     'watch_native_journal_operation': 'watch_commands',
     'watch_regional_events': 'watch_commands',

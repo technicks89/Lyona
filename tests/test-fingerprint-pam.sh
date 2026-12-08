@@ -150,7 +150,7 @@ printf 'auth include system-auth\n' >"$r/etc/pam.d/system-login"
 printf 'auth substack system-fp\n' >"$r/etc/pam.d/system-auth"
 printf 'auth sufficient pam_fprintd.so\n' >"$r/usr/lib/pam.d/system-fp"
 [[ $(state_of sudo) == external && $(state_of lightdm) == external ]] || fail "fprintd in an included stack: $(run status)"
-run status | grep -Fq '/usr/lib/pam.d/system-fp, which /etc/pam.d/sudo pulls in' || fail "the detail: $(run status)"
+run status | grep -F '/usr/lib/pam.d/system-fp, which /etc/pam.d/sudo pulls in' >/dev/null || fail "the detail: $(run status)"
 [[ $(run sync-enroll-rule) == *present && -f $rule ]] || fail 'no enrolment rule with fprintd in an included stack'
 expect_fail 'pulls in' enable sudo
 cmp "$r/etc/pam.d/sudo" "$work/sudo.orig" || fail 'a refused enable changed sudo'

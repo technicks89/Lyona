@@ -163,7 +163,7 @@ grep -Fq '4 device trees fused' "$work/function.out" || fail "the function did n
 printf 'kernel\n' >"$boot_dir/vmlinuz-linux"
 run_function >/dev/null 2>&1 || fail 'the fusing function failed with a new tree'
 grep -Fxq -- "--devicetree-auto=$dtbs/x1e80100-brand-new.dtb" "$work/ukify.args" || fail 'a new Snapdragon X tree was not fused'
-if sed -n '/^_make_stubble_efi() {$/,/^}$/p' "$fuse" | grep -Eiq 'xps|dell|inspiron|latitude|thinkpad|vivobook|zenbook|yoga'; then
+if sed -n '/^_make_stubble_efi() {$/,/^}$/p' "$fuse" | grep -Ei 'xps|dell|inspiron|latitude|thinkpad|vivobook|zenbook|yoga' >/dev/null; then
 	fail 'the fusing function names a laptop: the set must come from the kernel package'
 fi
 
@@ -204,7 +204,7 @@ run=$(grep -n '"$mkarchiso_run" -v -w' "$builder" | head -1 | cut -d: -f1)
 [[ $step -lt $run ]] || fail 'the patched mkarchiso is made after it should have run'
 # x86_64 keeps the stock mkarchiso: the patch is for aarch64 only.
 # shellcheck disable=SC2016 # a pattern for the builder's literal text
-sed -n '/^if \[\[ \$arch == aarch64 \]\]; then$/,/^fi$/p' "$builder" | grep -Fq 'lyona-mkarchiso-dtb' ||
+sed -n '/^if \[\[ \$arch == aarch64 \]\]; then$/,/^fi$/p' "$builder" | grep -F 'lyona-mkarchiso-dtb' >/dev/null ||
 	fail 'the patched mkarchiso is not confined to aarch64'
 
 printf 'Arch ISO device-tree step: PASS\n'

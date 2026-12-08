@@ -115,6 +115,8 @@ ColumnLayout {
         else if (confirmButton.activeFocus) root.revealRequested(focusTarget(confirmationCard, confirmButton));
         else if (enableButton.activeFocus) root.revealRequested(focusTarget(ntpCard, enableButton));
         else if (disableButton.activeFocus) root.revealRequested(focusTarget(ntpCard, disableButton));
+        else if (hostnameInput.activeFocus) root.revealRequested(hostnameField);
+        else if (hostnameReview.activeFocus) root.revealRequested(focusTarget(hostnameCard, hostnameReview));
         else {
             for (let index = 0; index < catalogRepeater.count; index++) {
                 const item = catalogRepeater.itemAt(index);
@@ -140,6 +142,7 @@ ColumnLayout {
             preparedAction = "";
             preparedArgument = "";
             if (action === "ntp-set") focusReturn = argument === "disabled" ? disableButton : enableButton;
+            else if (action === "hostname-set") focusReturn = hostnameReview;
             else for (let index = 0; index < catalogRepeater.count; index++) {
                 const card = catalogRepeater.itemAt(index);
                 if (card.action === action) focusReturn = card.originControl;
@@ -175,9 +178,9 @@ ColumnLayout {
         color: reported.status === "available" ? Theme.menuMutedText : Theme.warning
     }
 
-    SectionLabel { label: "Timezone and system locale" }
+    SectionLabel { label: "Timezone, system locale and host name" }
     PlainText {
-        text: "Load reported choices, select a value, then review a fresh preview. System locale changes apply to new sessions; Settings will not log you out."
+        text: "Load reported choices or type a host name, then review a fresh preview. System locale changes apply to new sessions; Settings will not log you out."
         color: Theme.menuMutedText
     }
     Repeater {
@@ -350,6 +353,71 @@ ColumnLayout {
                 }
             }
             PlainText { visible: text.length > 0; text: ntpCard.reason; color: Theme.menuMutedText }
+        }
+    }
+    // #544: the static host name, set through the same preview, confirmation
+    // and administrator prompt as the timezone (hostname1 SetStaticHostname).
+    Rectangle {
+        id: hostnameCard
+        objectName: "regional-card-hostname"
+        Layout.fillWidth: true
+        implicitHeight: hostnameContent.implicitHeight + Theme.spacingMd * 2
+        radius: Theme.controlRadius
+        color: Theme.controlNormalFill
+        border.color: Theme.controlNormalBorder
+        readonly property string reason: root.regional.actionReason("hostname-set")
+        readonly property string typed: hostnameInput.text
+        readonly property bool valid: root.regional.validHostname(typed)
+        ColumnLayout {
+            id: hostnameContent
+            anchors.fill: parent
+            anchors.margins: Theme.spacingMd
+            spacing: Theme.spacingSm
+            PlainText { text: "Host name"; font.bold: true }
+            StateText { identifier: "hostname"; label: "Current" }
+            Rectangle {
+                id: hostnameField
+                Layout.fillWidth: true
+                implicitHeight: Theme.controlHeight
+                color: Theme.controlNormalFill
+                border.color: hostnameInput.activeFocus ? Theme.controlFocusBorder : Theme.controlNormalBorder
+                radius: Theme.controlRadius
+                TextInput {
+                    id: hostnameInput
+                    objectName: "hostname-input"
+                    anchors.fill: parent
+                    anchors.margins: Theme.spacingSm
+                    clip: true
+                    selectByMouse: true
+                    activeFocusOnTab: true
+                    maximumLength: 64
+                    color: Theme.menuText
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.inputFontSize
+                    Accessible.name: "New host name"
+                    onActiveFocusChanged: { if (activeFocus) root.revealRequested(hostnameField); }
+                    onAccepted: { if (hostnameReview.enabled) hostnameReview.activated(); }
+                }
+            }
+            PlainText {
+                objectName: "hostname-hint"
+                text: hostnameCard.typed.length === 0 || hostnameCard.valid
+                    ? "Letters, digits and hyphens, in dot-separated parts; at most 64 characters."
+                    : "Not a valid host name: use letters, digits and hyphens, in dot-separated parts that don't start or end with a hyphen."
+                color: hostnameCard.typed.length === 0 || hostnameCard.valid ? Theme.menuMutedText : Theme.warning
+            }
+            ActionButton {
+                id: hostnameReview
+                objectName: "prepare-hostname-set"
+                revealTarget: root.focusTarget(hostnameCard, hostnameReview)
+                label: "Review change..."
+                enabled: root.confirmation === null && hostnameCard.reason === "" && hostnameCard.valid
+                onActivated: {
+                    root.beginRead(hostnameReview);
+                    root.regional.prepare("hostname-set", hostnameCard.typed);
+                }
+            }
+            PlainText { visible: text.length > 0; text: hostnameCard.reason; color: Theme.menuMutedText }
         }
     }
     Rectangle {

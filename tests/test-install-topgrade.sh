@@ -42,16 +42,16 @@ helper=$work/scripts/install-topgrade
 [[ $(grep -oE 'build-pinned "?\$?[a-z_-]+' "$installer" | sort -u) == 'build-pinned "$base' ]] &&
 	[[ $(grep -oE 'build_pin [a-z-]+' "$installer" | sort -u) == 'build_pin topgrade-bin' ]] ||
 	fail 'install-topgrade builds another AUR base than topgrade-bin, or not through dwm-aur.sh'
-if grep -nE 'aur\.archlinux\.org|git clone|makepkg --' "$installer" | grep -v '^[0-9]*:#' | grep -q .; then
+if grep -nE 'aur\.archlinux\.org|git clone|makepkg --' "$installer" | grep -v '^[0-9]*:#' | grep . >/dev/null; then
 	fail 'install-topgrade reaches the AUR itself, not through dwm-aur.sh'
 fi
-if grep -nE -- '--syncdeps|--rmdeps|-s[a-z]*r' "$installer" | grep -v '^[0-9]*:#' | grep -q .; then
+if grep -nE -- '--syncdeps|--rmdeps|-s[a-z]*r' "$installer" | grep -v '^[0-9]*:#' | grep . >/dev/null; then
 	fail 'install-topgrade pulls in build dependencies'
 fi
 # shellcheck disable=SC2016 # the literal text in the helper
 grep -Fq 'readonly aur_url=${DWM_AUR_URL:-https://aur.archlinux.org}' "$repo/scripts/dwm-aur.sh" ||
 	fail 'the AUR is not reached over HTTPS'
-if grep -nE 'crates\.io|cargo install|rustup' "$installer" | grep -v '^[0-9]*:#' | grep -v 'cargo uninstall' | grep -q .; then
+if grep -nE 'crates\.io|cargo install|rustup' "$installer" | grep -v '^[0-9]*:#' | grep -v 'cargo uninstall' | grep . >/dev/null; then
 	fail "install-topgrade still builds with cargo: $(grep -nE 'crates\.io|cargo install|rustup' "$installer")"
 fi
 
@@ -145,7 +145,7 @@ reset() {
 }
 log_has() { grep -Fqx -- "$1" "$work/log" 2>/dev/null; }
 no_build_dir() {
-	! find "$work/home/.cache/lyona" -mindepth 1 -maxdepth 1 -name 'topgrade-build.*' 2>/dev/null | grep -q .
+	! find "$work/home/.cache/lyona" -mindepth 1 -maxdepth 1 -name 'topgrade-build.*' 2>/dev/null | grep . >/dev/null
 }
 
 [[ $(run --print-plan) == 'topgrade-bin from the AUR (PKGBUILD pinned at 478487d31444), built with makepkg and installed with pacman' ]] ||
@@ -264,23 +264,23 @@ out=$(run --dry-run 2>&1)
 [[ $out == *'would build topgrade-bin (AUR commit 478487d31444ccbad24ab5d390d41466201b9dbc) with makepkg and install it with sudo pacman -U'* ]] ||
 	fail "a dry run: $out"
 [[ ! -e $work/log ]] || fail 'a dry run changed something'
-run --help | grep -Fq 'cargo uninstall topgrade' || fail 'the help does not say how to remove a cargo-built Topgrade'
+run --help | grep -F 'cargo uninstall topgrade' >/dev/null || fail 'the help does not say how to remove a cargo-built Topgrade'
 
 # No Rust: no toolchain or cargo-update profile, nothing Rust in the
 # recommended packages, and no Rust rules left in the map.
 # shellcheck source=scripts/dwm-packages.sh
 . "$repo/scripts/dwm-packages.sh"
 for name in rustup rust cargo cargo-update; do
-	if dwm_packages arch full | grep -Fxq "$name"; then fail "$name is in the full profile"; fi
+	if dwm_packages arch full | grep -Fx "$name" >/dev/null; then fail "$name is in the full profile"; fi
 done
 for profile in rust-toolchain cargo-update; do
-	if dwm_packages arch "$profile" | grep -q .; then fail "the $profile profile still exists"; fi
+	if dwm_packages arch "$profile" | grep . >/dev/null; then fail "the $profile profile still exists"; fi
 done
 if declare -F dwm_other_rust_toolchain >/dev/null; then fail 'dwm_other_rust_toolchain is still defined'; fi
 
 # install.sh: no Rust toolchain or cargo-update; the skip flag; the plan line;
 # and the install last, after the sudo timestamp is closed.
-if grep -nE 'rust-toolchain|rustup|cargo-update' "$repo/install.sh" | grep -q .; then
+if grep -nE 'rust-toolchain|rustup|cargo-update' "$repo/install.sh" | grep . >/dev/null; then
 	fail "install.sh still installs Rust: $(grep -nE 'rust-toolchain|rustup|cargo-update' "$repo/install.sh")"
 fi
 "$repo/install.sh" --dry-run --non-interactive --profile recommended >"$work/plan"
@@ -344,9 +344,9 @@ grep -Fqx 'chroot runuser -u alice -- env HOME=/home/alice /home/alice/.local/sr
 grep -Fqx 'chroot pacman -U --noconfirm --needed -- /var/tmp/lyona-topgrade/topgrade-bin-1.0-1-x86_64.pkg.tar.zst' "$work/chroot.log" ||
 	fail "the postinstall did not install the built package: $(cat "$work/chroot.log")"
 if grep -Eq 'rustup|cargo|pacman -S' "$work/chroot.log"; then fail "the postinstall installed a toolchain: $(cat "$work/chroot.log")"; fi
-tail -n 1 "$work/chroot.log" | grep -Fqx 'chroot rm -rf -- /var/tmp/lyona-topgrade' || fail 'the postinstall left its build directory'
+tail -n 1 "$work/chroot.log" | grep -Fx 'chroot rm -rf -- /var/tmp/lyona-topgrade' >/dev/null || fail 'the postinstall left its build directory'
 if STUB_BUILD=fail postinstall_topgrade; then fail 'a failed build passed the postinstall step'; fi
 if grep -q 'pacman -U' "$work/chroot.log"; then fail 'the postinstall installed a package after a failed build'; fi
-tail -n 1 "$work/chroot.log" | grep -Fqx 'chroot rm -rf -- /var/tmp/lyona-topgrade' || fail 'a failed build left its build directory'
+tail -n 1 "$work/chroot.log" | grep -Fx 'chroot rm -rf -- /var/tmp/lyona-topgrade' >/dev/null || fail 'a failed build left its build directory'
 
 printf 'install-topgrade: PASS\n'

@@ -663,6 +663,7 @@ Scope {
         function systemManagementNativeDiscoveryStatus(domain: string): string {
             const discovery = domain === "time" ? root.systemManagementModel.timeDiscovery
                 : domain === "locale" ? root.systemManagementModel.localeDiscovery
+                : domain === "hostname" ? root.systemManagementModel.hostnameDiscovery
                 : domain === "accounts" ? root.systemManagementModel.accountDiscovery
                 : domain === "printers" ? root.systemManagementModel.printerDiscovery
                 : domain === "storage" ? root.systemManagementModel.storageDiscovery

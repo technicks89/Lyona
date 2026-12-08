@@ -42,7 +42,7 @@ EOF
 [[ $(stat -c %a "$layout") == 644 ]]
 # The previous file is kept, and the result is what dwm's parser reads.
 [[ -f $layout.bak ]]
-"$repo/lyona-toml" dump "$layout" | grep -Fqx $'layouts\t0\tmfact\t60'
+"$repo/lyona-toml" dump "$layout" | grep -Fx $'layouts\t0\tmfact\t60' >/dev/null
 # Nothing left: an empty list on one line, which dwm's parser reads.
 run set 0 2 mfact default >/dev/null
 run set 0 2 nmaster default >/dev/null
@@ -124,7 +124,7 @@ for pid in "${pids[@]}"; do wait "$pid"; done
 	done | head -n 102
 	printf ']\n'
 } >"$layout"
-"$repo/lyona-toml" dump "$layout" | grep -Fqx $'layouts\t101\tgap\t1'
+"$repo/lyona-toml" dump "$layout" | grep -Fx $'layouts\t101\tgap\t1' >/dev/null
 expect_fail 'at most 102 entries' set 0 1 gap 2
 [[ $(run set 15 3 gap 5) == $'layout-settings-result\tok' ]]
 grep -Fqx '  { monitor=15, tag=3, mfact=50, nmaster=1, gap=5 },' "$layout"

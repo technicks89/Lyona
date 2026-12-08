@@ -522,7 +522,7 @@ class OperationStream:
         if operation.error_code is not None:
             owner = (
                 "updates" if self.kind in {"refresh", "update"}
-                else "regional" if self.kind in {"timezone", "ntp", "locale"}
+                else "regional" if self.kind in shared.REGIONAL_KINDS
                 else {"accounts-open": "accounts", "password-open": "accounts",
                       "printers-open": "printers", "sources-open": "sources"}[self.action_id]
             )
@@ -542,12 +542,12 @@ def reject_unadmitted_operation(operation_id: str, action_id: str, started_at: s
                                failure: shared.SnapshotFailure, write: Callable[[str], object]) -> None:
     """Report a rejected request without inventing a durable transaction or result."""
     if (not isinstance(action_id, str) or action_id not in {
-            "updates-refresh", "updates-install-all", "timezone-set", "ntp-set", "locale-set", *shared.DELEGATED_ACTIONS}
+            "updates-refresh", "updates-install-all", *shared.REGIONAL_ACTIONS, *shared.DELEGATED_ACTIONS}
             or not isinstance(failure, shared.SnapshotFailure) or failure.code not in shared.JOURNAL_ERROR_CODES):
         raise OperationProtocolError("rejected operation request is invalid")
     operation_journal._validate_journal_detail(failure.detail)
     finished_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    regional = action_id in {"timezone-set", "ntp-set", "locale-set"}
+    regional = action_id in shared.REGIONAL_ACTIONS
     provider_id, mutation = ("regional", "regional") if regional else ("updates", "package")
     detail = f"Request rejected before operation admission; no {mutation} mutation was dispatched"
     if action_id in shared.DELEGATED_ACTIONS:

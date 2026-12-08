@@ -21,10 +21,14 @@ Scope {
     function discovery(action) {
         if (action === "timezone-set" || action === "ntp-set") return model.timeDiscovery;
         if (action === "locale-set") return model.localeDiscovery;
+        if (action === "hostname-set") return model.hostnameDiscovery;
         return null;
     }
 
     function ownsPreparation() { return request !== null || reader.current !== null; }
+
+    // #544: the host name rule the helper applies, for the field's own hint.
+    function validHostname(value) { return reader.validHostname(value); }
 
     // S1-08 (#275): a prepared timezone/NTP request that has already
     // received its outcome but is waiting on timeReconciliation to admit

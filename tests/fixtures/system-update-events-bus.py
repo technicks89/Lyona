@@ -22,7 +22,8 @@ kind = sys.argv[2] if len(sys.argv) == 3 else "updates"
 separate_time = kind == "time-discovery"
 if separate_time:
     kind = "time"
-assert kind in ("updates", "time", "locale", "accounts")
+REGIONAL = ("time", "locale", "hostname")
+assert kind in ("updates", *REGIONAL, "accounts")
 command = ["watch-updates"] if kind == "updates" else ["watch-accounts"] if kind == "accounts" else ["watch-regional", kind]
 prefix = b"update-event" if kind == "updates" else b"accounts-event" if kind == "accounts" else b"regional-event"
 if separate_time:
@@ -31,7 +32,7 @@ ready = prefix + b"\tready\n"
 changed = prefix + b"\tchanged\n"
 arrived = prefix + b"\towner-arrived\n" if separate_time else changed
 if kind != "updates":
-    NAME = "org.freedesktop." + {"time": "timedate1", "locale": "locale1", "accounts": "Accounts"}[kind]
+    NAME = "org.freedesktop." + {"time": "timedate1", "locale": "locale1", "hostname": "hostname1", "accounts": "Accounts"}[kind]
     PATH = "/" + NAME.replace(".", "/")
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 address = os.environ["DBUS_SESSION_BUS_ADDRESS"]
@@ -82,10 +83,10 @@ def emit(member, *, path=PATH, interface=NAME, parameters=None, connection=bus):
         else:
             member = "UserAdded" if member == "UpdatesChanged" else "UserDeleted"
             parameters = GLib.Variant("(o)", (PATH + "/User1001",))
-    elif kind in ("time", "locale") and member in ("UpdatesChanged", "InstalledChanged", "RepoListChanged"):
+    elif kind in REGIONAL and member in ("UpdatesChanged", "InstalledChanged", "RepoListChanged"):
         member = "PropertiesChanged"
         interface = "org.freedesktop.DBus.Properties"
-        field = "Timezone" if kind == "time" else "Locale"
+        field = {"time": "Timezone", "locale": "Locale", "hostname": "StaticHostname"}[kind]
         parameters = GLib.Variant("(sa{sv}as)", (NAME, {}, [field]))
     connection.emit_signal(None, path, interface, member, parameters)
     connection.flush_sync(None)
@@ -101,9 +102,9 @@ try:
         emit(member)
         assert line(process) == changed, member
 
-    if kind in ("time", "locale"):
-        field = "Timezone" if kind == "time" else "Locale"
-        value = GLib.Variant("s", "UTC") if kind == "time" else GLib.Variant("as", ["LANG=C"])
+    if kind in REGIONAL:
+        field = {"time": "Timezone", "locale": "Locale", "hostname": "StaticHostname"}[kind]
+        value = GLib.Variant("as", ["LANG=C"]) if kind == "locale" else GLib.Variant("s", "UTC" if kind == "time" else "pc")
         emit("PropertiesChanged", interface="org.freedesktop.DBus.Properties",
             parameters=GLib.Variant("(sa{sv}as)", (NAME, {field: value}, [])))
         assert line(process) == changed
@@ -115,7 +116,7 @@ try:
     outsider = Gio.DBusConnection.new_for_address_sync(address,
         Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
     emit("UpdatesChanged", connection=outsider)
-    if kind in ("time", "locale"):
+    if kind in REGIONAL:
         emit("PropertiesChanged", interface="org.freedesktop.DBus.Properties",
             parameters=GLib.Variant("(sa{sv}as)", (NAME, {"Unrelated": GLib.Variant("b", True)}, [])))
     assert line(process, 0.2) == b"", "Unrelated signals triggered discovery"

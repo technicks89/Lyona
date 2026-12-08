@@ -161,7 +161,7 @@ for wrapper in dwm-controlcenter dwm-keybinds dwm-settings; do
 done
 
 # No default keybind calls the IPC itself, and the wrapper is installed.
-if grep -n 'quickshell ipc' "$repo/config/hotkeys.toml" | grep -q .; then
+if grep -n 'quickshell ipc' "$repo/config/hotkeys.toml" | grep . >/dev/null; then
 	fail "hotkeys.toml still calls Quickshell IPC: $(grep -n 'quickshell ipc' "$repo/config/hotkeys.toml")"
 fi
 grep -Eq '^[[:space:]]+scripts/lyona-shell[[:space:]]' "$repo/Makefile" || fail 'lyona-shell is not installed'

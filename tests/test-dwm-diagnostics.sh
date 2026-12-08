@@ -113,13 +113,13 @@ for checker in "$repo/scripts/check-deps.sh" "$repo/scripts/dwm-diagnostics"; do
 	fi
 done
 for command in quickshell feh; do
-	(. "$repo/scripts/dwm-packages.sh" && dwm_command_tier desktop) | grep -Fxq "$command" ||
+	(. "$repo/scripts/dwm-packages.sh" && dwm_command_tier desktop) | grep -Fx "$command" >/dev/null ||
 		fail "$command is not in the desktop tier"
 done
 # #244: Picom is the compositor tier, and only that.
 [[ $(. "$repo/scripts/dwm-packages.sh" && dwm_command_tier compositor) == picom ]] ||
 	fail "picom is not the compositor tier"
-if (. "$repo/scripts/dwm-packages.sh" && dwm_command_tier desktop) | grep -Fxq picom; then
+if (. "$repo/scripts/dwm-packages.sh" && dwm_command_tier desktop) | grep -Fx picom >/dev/null; then
 	fail "picom is still in the desktop tier"
 fi
 

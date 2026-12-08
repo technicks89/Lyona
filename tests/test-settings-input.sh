@@ -682,7 +682,7 @@ make_socket_371 "$work/x11/X88"
 input_371 preview recorded 30 "$mouse_key" pointer-speed 0.5 >/dev/null
 grep -Eq $'^:88\tsocket::88:[0-9]+:[0-9]+:[0-9]+$' "$istate/recorded.session"
 recorded_watchdog=$(watchdog_371 recorded)
-tr '\0' ' ' <"/proc/${recorded_watchdog%% *}/cmdline" | grep -Fq ' _watch recorded 30' || {
+tr '\0' ' ' <"/proc/${recorded_watchdog%% *}/cmdline" | grep -F ' _watch recorded 30' >/dev/null || {
 	printf 'the recorded input watchdog PID is not the watchdog\n' >&2
 	exit 1
 }
@@ -1111,7 +1111,7 @@ grep -Fq 'retained for Revert' "$split/stuck.err" || fail "no recovery message: 
 grep -q '^preview-failed	split-stuck	' "$split/stuck.out" || fail "no preview-failed record: $(cat "$split/stuck.out")"
 [ "$(ns 21)" = 1 ] || fail 'the stuck part was not stuck'
 split_args=(preview-status)
-split_run | grep -q '^preview-failed	split-stuck	' || fail "the stuck preview was not reported: $(split_run)"
+split_run | grep '^preview-failed	split-stuck	' >/dev/null || fail "the stuck preview was not reported: $(split_run)"
 split_args=(revert split-stuck)
 split_run >/dev/null || fail 'revert did not retry the stuck part'
 [ "$(ns 21)$(ns 22)" = 00 ] || fail "revert after a stuck part: $(ns 21)$(ns 22)"

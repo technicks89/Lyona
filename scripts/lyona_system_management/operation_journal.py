@@ -2338,7 +2338,7 @@ def load_writable_journal_state(journal: JournalDescriptorSet) -> JournalState:
 def _native_owner_descriptor(journal: JournalDescriptorSet, operation: JournalOperation) -> int:
     _require_exclusive_journal(journal)
     if (not isinstance(operation, JournalOperation)
-            or operation.kind not in {"timezone", "ntp", "locale", "delegate"}
+            or operation.kind not in {*shared.REGIONAL_KINDS, "delegate"}
             or operation.state in shared.JOURNAL_OPERATION_TERMINAL_STATES
             or load_writable_journal_state(journal).active != operation):
         raise JournalAdmissionError("native lease target is not the exact active operation")

@@ -56,6 +56,7 @@ Scope {
         if (value === "updates") return { action: "watch-updates", args: [], prefix: "update-event", label: "update" };
         if (value === "time") return { action: "watch-time", args: [], prefix: "time-event", label: "time" };
         if (value === "locale") return { action: "watch-regional", args: ["locale"], prefix: "regional-event", label: "locale" };
+        if (value === "hostname") return { action: "watch-regional", args: ["hostname"], prefix: "regional-event", label: "host name" };
         if (value === "accounts") return { action: "watch-accounts", args: [], prefix: "accounts-event", label: "account" };
         if (value === "printers") return { action: "watch-units", args: ["printers"], prefix: "units-event", label: "printer" };
         if (value === "security") return { action: "watch-units", args: ["security"], prefix: "units-event", label: "firewalld" };

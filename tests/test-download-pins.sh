@@ -14,13 +14,13 @@ make_workspace
 # both scripts; neither downloads the release zip any more.
 mybash=$repo/scripts/install-mybash
 for script in "$repo/install.sh" "$mybash"; do
-	if grep -n 'Meslo.zip\|MESLO_URL\|nerd-fonts/releases' "$script" | grep -q .; then
+	if grep -n 'Meslo.zip\|MESLO_URL\|nerd-fonts/releases' "$script" | grep . >/dev/null; then
 		fail "${script##*/} still downloads the Meslo release zip"
 	fi
 done
 # shellcheck source=scripts/dwm-packages.sh
 . "$repo/scripts/dwm-packages.sh"
-dwm_packages arch fonts | grep -Fxq "$(dwm_packages arch font-meslo)" ||
+dwm_packages arch fonts | grep -Fx "$(dwm_packages arch font-meslo)" >/dev/null ||
 	fail "the fonts profile does not include the Meslo package"
 [[ $(dwm_packages arch font-meslo) == ttf-meslo-nerd ]] || fail 'the Meslo package is not ttf-meslo-nerd'
 
@@ -46,7 +46,7 @@ grep -Eq '^WALLPAPERS_REF="[0-9a-f]{40}"$' "$repo/install.sh" || fail 'the wallp
 # shellcheck disable=SC2016 # the literal text in install.sh
 grep -Fq 'fetch --quiet --depth 1 "$WALLPAPERS_URL" "$WALLPAPERS_REF"' "$repo/install.sh" ||
 	fail 'install.sh does not fetch the pinned wallpaper commit'
-if grep -n 'git clone.*nord-background' "$repo/install.sh" | grep -q .; then
+if grep -n 'git clone.*nord-background' "$repo/install.sh" | grep . >/dev/null; then
 	fail 'install.sh still clones the wallpapers unpinned'
 fi
 

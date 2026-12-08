@@ -18,6 +18,7 @@ mode = "normal"
 zone = "UTC"
 ntp = False
 locale = ["LANG=C", "LANGUAGE=C", "LC_TIME=C"]
+static = "old-host"
 calls = []
 held = []
 registrations = []
@@ -32,6 +33,10 @@ timedate = Gio.DBusNodeInfo.new_for_xml("""
 <method name="ListTimezones"><arg type="as" direction="out"/></method>
 <method name="SetTimezone"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
 <method name="SetNTP"><arg type="b" direction="in"/><arg type="b" direction="in"/></method>
+</interface></node>""").interfaces[0]
+hostnamed = Gio.DBusNodeInfo.new_for_xml("""
+<node><interface name="org.freedesktop.hostname1">
+<method name="SetStaticHostname"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
 </interface></node>""").interfaces[0]
 localed = Gio.DBusNodeInfo.new_for_xml("""
 <node><interface name="org.freedesktop.locale1">
@@ -52,7 +57,7 @@ def notify(path, interface, values):
 
 
 def called(_bus, _sender, path, interface, method, args, invocation):
-    global zone, ntp, locale
+    global zone, ntp, locale, static
     calls.append((path, interface, method, args.unpack()))
     if method.startswith("Set"):
         assert args.unpack()[-1] is True
@@ -73,6 +78,9 @@ def called(_bus, _sender, path, interface, method, args, invocation):
         elif method == "SetNTP":
             ntp = args.unpack()[0]
             values = {"NTP": GLib.Variant("b", ntp)}
+        elif method == "SetStaticHostname":
+            static = args.unpack()[0]
+            values = {"StaticHostname": GLib.Variant("s", static), "Hostname": GLib.Variant("s", static)}
         else:
             locale = args.unpack()[0]
             values = {"Locale": GLib.Variant("as", locale)}
@@ -83,6 +91,10 @@ def called(_bus, _sender, path, interface, method, args, invocation):
             held.append(invocation)
         else:
             invocation.return_value(GLib.Variant("()", ()))
+    elif method == "GetAll" and args.unpack() == ("org.freedesktop.hostname1",):
+        invocation.return_value(GLib.Variant("(a{sv})", ({
+            "StaticHostname": GLib.Variant("s", static), "Hostname": GLib.Variant("s", static),
+            "Chassis": GLib.Variant("s", "vm")},)))
     elif method == "GetAll":
         invocation.return_value(GLib.Variant("(a{sv})", ({
             "Timezone": GLib.Variant("s", zone), "CanNTP": GLib.Variant("b", True),
@@ -95,8 +107,10 @@ def called(_bus, _sender, path, interface, method, args, invocation):
 
 def client(action="timezone-set", argument="Etc/UTC"):
     state = (provider["parse_locale_configuration"](locale) if action == "locale-set" else
+             provider["HostnameState"](static, static) if action == "hostname-set" else
              provider["RegionalTimeState"](zone, True, ntp, True))
-    choices = ["C", "en_US.utf8"] if action == "locale-set" else ["UTC", "Etc/UTC"]
+    choices = (["C", "en_US.utf8"] if action == "locale-set" else
+               [] if action == "hostname-set" else ["UTC", "Etc/UTC"])
     preview = provider["make_regional_preview"](action, argument, state, choices)
     return client_class(action, argument, preview.generation,
         lambda current: events.append(("authorizing", current)), lambda: events.append(("running", None)))
@@ -112,12 +126,14 @@ def fail(operation, code):
 
 
 try:
-    for name in ("org.freedesktop.timedate1", "org.freedesktop.locale1"):
+    for name in ("org.freedesktop.timedate1", "org.freedesktop.locale1", "org.freedesktop.hostname1"):
         assert name_call("RequestName", name) == 1
     for path, info in (("/org/freedesktop/timedate1", timedate),
                        ("/org/freedesktop/timedate1", properties),
                        ("/org/freedesktop/locale1", properties),
-                       ("/org/freedesktop/locale1", localed)):
+                       ("/org/freedesktop/locale1", localed),
+                       ("/org/freedesktop/hostname1", properties),
+                       ("/org/freedesktop/hostname1", hostnamed)):
         registrations.append(bus.register_object(path, info, called, None, None))
     with mock.patch.dict(client_class.run.__globals__,
                          read_locale_choices=lambda: ("C", "en_US.utf8")):
@@ -125,7 +141,13 @@ try:
         assert client("ntp-set", "enabled").run().ntp_enabled
         assert client("locale-set", "LANG=en_US.utf8").run().assignments == (
             "LANG=en_US.utf8", "LANGUAGE=C", "LC_TIME=C")
-        assert [event[0] for event in events] == ["authorizing", "running"] * 3
+        # #544: the static host name, read back from hostname1.
+        assert client("hostname-set", "new-host").run() == provider["HostnameState"]("new-host", "new-host")
+        assert [event[0] for event in events] == ["authorizing", "running"] * 4
+        mode = "denied"
+        fail(client("hostname-set", "other-host"), "permission-denied")
+        mode = "normal"
+        assert static == "new-host"
         stale = client()
         zone = "UTC"
         before = len([call for call in calls if call[2].startswith("Set")])
@@ -155,8 +177,9 @@ try:
         mode = "normal"
         assert client().run().timezone == "Etc/UTC"
         assert operation.value is None and operation.failure.code == "timeout"
-        assert all(call[2] in {"Get", "GetAll", "ListTimezones", "SetTimezone", "SetNTP", "SetLocale"} for call in calls)
-        print("Private-bus regional mutations: PASS (fixed calls, confirmation, signals, denial, owner loss, real 60-second timeout, late reply)")
+        assert all(call[2] in {"Get", "GetAll", "ListTimezones", "SetTimezone", "SetNTP", "SetLocale",
+                               "SetStaticHostname"} for call in calls)
+        print("Private-bus regional mutations: PASS (fixed calls, host name, confirmation, signals, denial, owner loss, real 60-second timeout, late reply)")
 finally:
     for registration in registrations:
         bus.unregister_object(registration)

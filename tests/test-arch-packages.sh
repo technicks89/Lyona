@@ -70,12 +70,12 @@ installed_provider_packages=$(PATH="$work/bin:$PATH" DWM_TEST_PPD_PROVIDER=1 bas
 	install_packages() { printf "%s\n" "$@"; }
 	dwm_install_package_profile desktop
 ' _ "$repo/scripts/dwm-packages.sh")
-if printf '%s\n' "$installed_provider_packages" | grep -Fxq power-profiles-daemon; then
+if grep -Fxq power-profiles-daemon <<<"$installed_provider_packages"; then
 	printf 'Existing Power Profiles provider would be replaced.\n' >&2
 	exit 1
 fi
-printf '%s\n' "$installed_provider_packages" | grep -Fxq upower
-printf '%s\n' "$installed_provider_packages" | grep -Fxq inotify-tools
+grep -Fxq upower <<<"$installed_provider_packages"
+grep -Fxq inotify-tools <<<"$installed_provider_packages"
 
 missing_provider_packages=$(PATH="$work/bin:$PATH" DWM_TEST_PPD_PROVIDER=0 bash -c '
 	. "$1"
@@ -83,7 +83,7 @@ missing_provider_packages=$(PATH="$work/bin:$PATH" DWM_TEST_PPD_PROVIDER=0 bash 
 	install_packages() { printf "%s\n" "$@"; }
 	dwm_install_package_profile desktop
 ' _ "$repo/scripts/dwm-packages.sh")
-printf '%s\n' "$missing_provider_packages" | grep -Fxq power-profiles-daemon
+grep -Fxq power-profiles-daemon <<<"$missing_provider_packages"
 
 # The browser (#240): Firefox, unless the user's default https handler is
 # another browser that is installed.
@@ -152,8 +152,8 @@ if [[ $(printf '%s\n' "$batched_packages" | sort | uniq -d | wc -l) -ne 0 ]]; th
 		"$(printf '%s\n' "$batched_packages" | sort | uniq -d)" >&2
 	exit 1
 fi
-printf '%s\n' "$batched_packages" | grep -Fxq make
-printf '%s\n' "$batched_packages" | grep -Fxq xorg-server
+grep -Fxq make <<<"$batched_packages"
+grep -Fxq xorg-server <<<"$batched_packages"
 
 # #247: dwm_install_batch installs every package as one pacman -Syu --needed
 # transaction, required first and each once. Missing optional packages are
@@ -310,7 +310,7 @@ fi
 # Nothing asks the repositories at install time any more: make check-aur-policy
 # checks every profile's packages against them before a release.
 if grep -nE 'pacman -Si|available_packages|dwm_install_available_package_profile|dwm_install_first_available' \
-	"$repo/install.sh" "$repo/scripts/dwm-utils.sh" "$repo/scripts/dwm-packages.sh" | grep -v ':[[:space:]]*#' | grep -q .; then
+	"$repo/install.sh" "$repo/scripts/dwm-utils.sh" "$repo/scripts/dwm-packages.sh" | grep -v ':[[:space:]]*#' | grep . >/dev/null; then
 	printf 'The installer still checks the repositories one profile at a time.\n' >&2
 	exit 1
 fi
@@ -325,7 +325,7 @@ fi
 	printf 'install.sh does not install the profiles in one dwm_install_batch.\n' >&2
 	exit 1
 }
-if grep -nE '^[[:space:]]*dwm_install_package_profile ' "$repo/install.sh" | grep -q .; then
+if grep -nE '^[[:space:]]*dwm_install_package_profile ' "$repo/install.sh" | grep . >/dev/null; then
 	printf 'install.sh still installs a profile on its own: %s\n' "$(grep -nE '^[[:space:]]*dwm_install_package_profile ' "$repo/install.sh")" >&2
 	exit 1
 fi
@@ -334,9 +334,9 @@ fi
 
 # The login keyring is part of the desktop group, not an optional extra (Sync
 # Sprint 15 S15-01, decision D-24), and is listed once.
-dwm_packages arch keyring | grep -Fxq gnome-keyring
-dwm_packages arch desktop | grep -Fxq gnome-keyring
-if dwm_packages arch desktop-optional | grep -Fxq gnome-keyring; then
+dwm_packages arch keyring | grep -Fx gnome-keyring >/dev/null
+dwm_packages arch desktop | grep -Fx gnome-keyring >/dev/null
+if dwm_packages arch desktop-optional | grep -Fx gnome-keyring >/dev/null; then
 	printf 'gnome-keyring is still in desktop-optional.\n' >&2
 	exit 1
 fi

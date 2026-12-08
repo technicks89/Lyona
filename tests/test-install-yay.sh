@@ -34,7 +34,7 @@ pin=$(bash "$repo/scripts/dwm-aur.sh" pin yay-bin)
 [[ $(grep -oE 'build-pinned "?\$?[a-z_-]+' "$installer" | sort -u) == 'build-pinned "$base' ]] &&
 	[[ $(grep -oE 'build_pin [a-z-]+' "$installer" | sort -u) == 'build_pin yay-bin' ]] ||
 	fail 'install-yay builds another AUR base than yay-bin, or not through dwm-aur.sh'
-if grep -nE 'aur\.archlinux\.org|git clone|makepkg --' "$installer" | grep -v '^[0-9]*:#' | grep -q .; then
+if grep -nE 'aur\.archlinux\.org|git clone|makepkg --' "$installer" | grep -v '^[0-9]*:#' | grep . >/dev/null; then
 	fail 'install-yay reaches the AUR itself, not through dwm-aur.sh'
 fi
 
@@ -101,7 +101,7 @@ reset() {
 }
 log_has() { grep -Fqx -- "$1" "$work/log" 2>/dev/null; }
 no_build_dir() {
-	! find "$work/home/.cache/lyona" -mindepth 1 -maxdepth 1 -name 'yay-build.*' 2>/dev/null | grep -q .
+	! find "$work/home/.cache/lyona" -mindepth 1 -maxdepth 1 -name 'yay-build.*' 2>/dev/null | grep . >/dev/null
 }
 
 [[ $(run --print-plan) == "yay-bin from the AUR (PKGBUILD pinned at ${pin:0:12}), built with makepkg and installed with pacman" ]] ||
@@ -177,7 +177,7 @@ postinstall=$repo/archiso/airootfs/root/lyona-postinstall.sh
 # shellcheck disable=SC2016 # the literal text in the postinstall
 grep -Fq 'scripts/install-yay" --build-only "$build"' "$postinstall" || fail 'the postinstall does not build yay through install-yay'
 grep -Fq 'dwm_packages arch aur-build' "$postinstall" || fail 'the postinstall does not take the AUR build prerequisites from the map'
-if grep -n 'build-pinned yay-bin' "$repo/install.sh" "$postinstall" | grep -q .; then
+if grep -n 'build-pinned yay-bin' "$repo/install.sh" "$postinstall" | grep . >/dev/null; then
 	fail 'install.sh or the postinstall still builds yay-bin itself'
 fi
 grep -Eq '^[[:space:]]+scripts/install-yay[[:space:]]' "$repo/Makefile" || fail 'install-yay is not installed'

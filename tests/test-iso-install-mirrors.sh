@@ -99,7 +99,7 @@ for arg in '--protocol https' '--sort rate' '--latest 20'; do
 	grep -q -- "$arg" "$work/reflector.log" || fail "reflector was not given $arg"
 done
 [[ -e $work/marker ]] || fail 'no marker for the postinstall'
-head -n 1 "$work/mirrorlist" | grep -q '^# Ranked by lyona-install (reflector, DE)' || fail 'the list does not say where it came from'
+head -n 1 "$work/mirrorlist" | grep '^# Ranked by lyona-install (reflector, DE)' >/dev/null || fail 'the list does not say where it came from'
 
 # Too few: the country's first, then worldwide, each server once.
 reset
@@ -173,7 +173,7 @@ for case in '5 tip' '1 tip' '10 none' '16 none'; do
 		[[ -z $out ]] || fail "ParallelDownloads ${case% *} still gave a tip: $out"
 	fi
 done
-if grep -nE 'sed .*ParallelDownloads|ParallelDownloads.*>.*pacman\.conf' "$repo/install.sh" | grep -q .; then
+if grep -nE 'sed .*ParallelDownloads|ParallelDownloads.*>.*pacman\.conf' "$repo/install.sh" | grep . >/dev/null; then
 	fail 'install.sh edits pacman.conf'
 fi
 

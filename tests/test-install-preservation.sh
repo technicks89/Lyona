@@ -551,7 +551,7 @@ HOME="$TEST_HOME" XDG_CONFIG_HOME="$EMPTY_CONFIG_HOME" \
 	XDG_CONFIG_DIRS="$EMPTY_CONFIG_DIRS" \
 	DWM_INSTALL_OWNER="$OWNER" \
 	"$TEST_REPO/scripts/seed-autostart-overrides.sh"
-if find "$EMPTY_CONFIG_HOME/autostart" -type f -print -quit | grep -q .; then
+if find "$EMPTY_CONFIG_HOME/autostart" -type f -print -quit | grep . >/dev/null; then
 	printf 'Autostart override created without a matching vendor entry.\n' >&2
 	exit 1
 fi

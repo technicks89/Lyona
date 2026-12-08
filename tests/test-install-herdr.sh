@@ -225,7 +225,7 @@ fi
 grep -Fq "failed to atomically install" "$work/atomic.err"
 test "$("$work/home/.local/bin/herdr" --version)" = "herdr 0.7.5"
 if find "$work/home/.local/bin" -maxdepth 1 -name '.herdr.*' -print -quit |
-	grep -q .; then
+	grep . >/dev/null; then
 	echo "install-herdr left a failed replacement temporary file" >&2
 	exit 1
 fi

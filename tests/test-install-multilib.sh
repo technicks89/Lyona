@@ -67,7 +67,7 @@ if [[ -z $configure_line || -z $vulkan_line || -z $gaming_line || -z $batch_line
 	! ((configure_line < vulkan_line && vulkan_line < gaming_line && gaming_line < batch_line)); then
 	fail "install.sh does not set up multilib, then queue the Vulkan drivers and gaming, before the install ($configure_line, $vulkan_line, $gaming_line, $batch_line)"
 fi
-if grep -nE 'pacman -Sy([^u]|$)' "$repo/install.sh" | grep -v ':[[:space:]]*#' | grep -q .; then
+if grep -nE 'pacman -Sy([^u]|$)' "$repo/install.sh" | grep -v ':[[:space:]]*#' | grep . >/dev/null; then
 	fail "install.sh runs pacman -Sy without the upgrade: $(grep -nE 'pacman -Sy([^u]|$)' "$repo/install.sh")"
 fi
 [[ $(grep -c 'dwm_install_batch ' "$repo/install.sh") == 1 ]] || fail 'install.sh has more than one package transaction'

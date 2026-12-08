@@ -1145,7 +1145,7 @@ detect_displays() {
 	local output default driver tearfree full_composition_pipeline xorg_driver
 
 	load_display_data
-	if ! connected_outputs | grep -q .; then
+	if ! connected_outputs | grep . >/dev/null; then
 		die "no connected X11 outputs were detected"
 	fi
 	xorg_driver=$(current_xorg_driver)
@@ -1181,7 +1181,7 @@ display_capabilities() {
 	local output driver tearfree full_composition_pipeline xorg_driver
 
 	load_display_data
-	if ! connected_outputs | grep -q .; then
+	if ! connected_outputs | grep . >/dev/null; then
 		die "no connected X11 outputs were detected"
 	fi
 	xorg_driver=$(current_xorg_driver)

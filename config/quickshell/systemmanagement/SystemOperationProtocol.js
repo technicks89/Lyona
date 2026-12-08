@@ -39,6 +39,7 @@ function actionKind(action) {
     if (action === "timezone-set") return "timezone";
     if (action === "ntp-set") return "ntp";
     if (action === "locale-set") return "locale";
+    if (action === "hostname-set") return "hostname";
     if (["accounts-open", "password-open", "printers-open", "sources-open"].indexOf(action) >= 0)
         return "delegate";
     return "";
@@ -48,7 +49,7 @@ function actionKind(action) {
 function owner(action) {
     const kind = actionKind(action);
     if (kind === "refresh" || kind === "update") return "updates";
-    if (kind === "timezone" || kind === "ntp" || kind === "locale") return "regional";
+    if (["timezone", "ntp", "locale", "hostname"].indexOf(kind) >= 0) return "regional";
     if (action === "accounts-open" || action === "password-open") return "accounts";
     if (action === "printers-open") return "printers";
     if (action === "sources-open") return "sources";

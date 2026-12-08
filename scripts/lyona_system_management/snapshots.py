@@ -166,6 +166,9 @@ class NativeSnapshotSources:
     def locale_state(self):
         return regional_settings.RegionalRead("locale-state").run()
 
+    def hostname_state(self):
+        return regional_settings.RegionalRead("hostname-state").run()
+
     def accounts(self):
         return user_accounts.AccountRead().run()
 
@@ -275,6 +278,18 @@ def build_native_snapshot(sources: NativeSnapshotSources,
             error("regional", failure)
         action("regional", "locale-set", "Change system language",
             "Requires a fresh installed locale preview; existing overrides are preserved", locale_failure)
+
+    try:
+        names = sources.hostname_state()
+    except shared.SnapshotFailure as failure:
+        error("regional", failure)
+        state("regional", "hostname", failure.status, "unknown", failure.detail)
+        action("regional", "hostname-set", "Change host name", "", failure)
+    else:
+        value, detail = names.display()
+        state("regional", "hostname", "available", value, detail)
+        action("regional", "hostname-set", "Change host name",
+            "Requires a fresh host name preview and explicit confirmation")
 
     try:
         accounts = sources.accounts()

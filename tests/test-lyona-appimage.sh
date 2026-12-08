@@ -273,7 +273,7 @@ for fake in fake elf-only; do
 	fi
 	[[ -e $work/home/Downloads/$fake.AppImage ]] || fail "$fake.AppImage was moved although it was refused"
 	if [[ $(count "$work/notify.log") != $((notified_before + 1)) ]] ||
-		! tail -n 1 "$work/notify.log" | grep -Fq 'AppImage not added'; then
+		! tail -n 1 "$work/notify.log" | grep -F 'AppImage not added' >/dev/null; then
 		fail "refusing $fake.AppImage was not said"
 	fi
 done
@@ -299,7 +299,7 @@ fi
 grep -Fq "Foreign.AppImage is built for $foreign_name, and this computer is $HOSTTYPE" "$work/err" ||
 	fail "the refusal does not name the two CPUs: $(cat "$work/err")"
 if [[ $(count "$work/notify.log") != $((notified_before + 1)) ]] ||
-	! tail -n 1 "$work/notify.log" | grep -Fq 'AppImage not added'; then
+	! tail -n 1 "$work/notify.log" | grep -F 'AppImage not added' >/dev/null; then
 	fail 'refusing the foreign AppImage was not said'
 fi
 

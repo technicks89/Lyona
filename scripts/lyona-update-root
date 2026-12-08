@@ -40,7 +40,7 @@ trusted_parent_chain() {
 		[ -d "$lyona_trust_parent" ] && [ ! -L "$lyona_trust_parent" ] || return 1
 		[ "$(stat -c %u -- "$lyona_trust_parent" 2>/dev/null || printf 1)" = 0 ] || return 1
 		find "$lyona_trust_parent" -maxdepth 0 -type d ! -perm /022 -print -quit 2>/dev/null |
-			grep -q . || return 1
+			grep . >/dev/null || return 1
 		[ "$lyona_trust_parent" = / ] && return 0
 		lyona_trust_parent=${lyona_trust_parent%/*}
 		[ -n "$lyona_trust_parent" ] || lyona_trust_parent=/
@@ -55,7 +55,7 @@ trusted_file() {
 	trusted_parent_chain "$lyona_trust_path" || return 1
 	[ -f "$lyona_trust_path" ] && [ ! -L "$lyona_trust_path" ] && [ -x "$lyona_trust_path" ] || return 1
 	[ "$(stat -c %u -- "$lyona_trust_path" 2>/dev/null || printf 1)" = 0 ] || return 1
-	find "$lyona_trust_path" -maxdepth 0 -type f ! -perm /022 -print -quit 2>/dev/null | grep -q .
+	find "$lyona_trust_path" -maxdepth 0 -type f ! -perm /022 -print -quit 2>/dev/null | grep . >/dev/null
 }
 # END dwm-trust.sh
 
@@ -104,7 +104,7 @@ read_install_layout() {
 	[[ -e $install_stamp ]] || return 0
 	[[ -f $install_stamp && ! -L $install_stamp ]] || die "$install_stamp is not a regular file"
 	if [[ $(stat -c '%u %h' -- "$install_stamp") != '0 1' ]] ||
-		find "$install_stamp" -maxdepth 0 -perm /022 -print -quit | grep -q . ||
+		find "$install_stamp" -maxdepth 0 -perm /022 -print -quit | grep . >/dev/null ||
 		(($(stat -c %s -- "$install_stamp") > 4096)); then
 		die "$install_stamp is not a root-owned, root-only-writable record"
 	fi
@@ -177,7 +177,7 @@ root_private_dir() {
 	local path=$1
 	[[ -d $path && ! -L $path ]] || return 1
 	[[ $(stat -c %u -- "$path") == 0 ]] || return 1
-	find "$path" -maxdepth 0 -type d ! -perm /077 -print -quit 2>/dev/null | grep -q .
+	find "$path" -maxdepth 0 -type d ! -perm /077 -print -quit 2>/dev/null | grep . >/dev/null
 }
 
 prepare_system_backups_root() {
