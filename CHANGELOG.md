@@ -16,6 +16,20 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   1-3 / 4-5 / 6-7 / 8-9; 1 and 3 monitors are unchanged. dwm, the bar and the
   overview agree (#550).
 
+### Fixed
+
+- Settings > System: **Manage printers** becomes up to date. Reading the
+  printer status made systemd load the idle CUPS units, which the printer
+  monitor took for a change, so Settings kept rereading ("changed during the
+  settling read") or gave up ("live printer monitoring is unavailable"). The
+  printer and firewall reads no longer load units (#548).
+- Settings > System: a status refresh no longer scrolls the pane back to the
+  last button used. The view follows focus only until you scroll; Tab, a
+  prompt taking focus, or a card you open follow again (#546).
+- Settings > System: the locale's overrides line is labeled ("Overrides:
+  none") in the status and in the change preview, instead of a bare "none"
+  (#545).
+
 ## [2026.11.0-beta.3] - 2026-11-16
 
 Eleventh beta of the Arch Linux line, and the third for aarch64. It works
