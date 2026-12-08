@@ -1,0 +1,558 @@
+// lyona-upgrade-all: updates everything installed, step by step (#551, #563, D-37).
+//
+// SPDX-License-Identifier: MIT
+//
+// Clean-room (CONTRIBUTING.md, "lyona-upgrade-all: the clean-room rule"): the
+// flag names and their meanings are from `topgrade --help` (18.0.0) and the
+// config keys from `topgrade --config-reference`; each step names the tool
+// documentation it was written from. No Topgrade source was read.
+#include "catalog.hpp"
+#include "config.hpp"
+#include "executor.hpp"
+#include "steps.hpp"
+
+#include <CLI/CLI.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <set>
+#include <sstream>
+
+#include <unistd.h>
+
+#ifndef LYONA_UPGRADE_ALL_VERSION
+#define LYONA_UPGRADE_ALL_VERSION "dev"
+#endif
+
+namespace fs = std::filesystem;
+using namespace upgrade_all;
+
+namespace {
+
+enum Status { kOk = 0, kFailed = 1, kUsage = 2, kQuit = 130 };
+
+struct Options {
+	std::vector<std::string> only, disable, yes_steps, custom_commands, env;
+	bool yes_given = false;
+	bool dry = false;
+	std::string run_type;
+	bool sudoloop = false;
+	int sudoloop_interval = 0;
+	bool no_ask_retry = false;
+	int auto_retry = -1;
+	bool cleanup = false, keep = false, tmux = false, no_tmux = false;
+	std::string notify_end;
+	bool show_skipped = false;
+	std::optional<std::string> config;
+	int verbosity = 0;
+	bool edit_config = false, config_reference = false, list_steps = false;
+};
+
+struct Ran {
+	std::string title;
+	StepResult result;
+	bool ignored = false; // in ignore_failures
+};
+
+bool interactive() { return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO); }
+
+std::string now_text()
+{
+	std::time_t t = std::time(nullptr);
+	std::tm local{};
+	localtime_r(&t, &local);
+	std::ostringstream out;
+	out << std::put_time(&local, "%H:%M:%S");
+	return out.str();
+}
+
+void set_title(const Config &config, const std::string &text)
+{
+	if (config.set_title && isatty(STDOUT_FILENO))
+		std::cout << "\033]0;" << text << '\007' << std::flush;
+}
+
+char ask(const std::string &question, const std::string &choices, char fallback)
+{
+	if (!interactive())
+		return fallback;
+	for (;;) {
+		std::cout << question << ' ' << std::flush;
+		std::string answer;
+		if (!std::getline(std::cin, answer))
+			return fallback;
+		if (answer.empty())
+			return fallback;
+		char c = static_cast<char>(std::tolower(static_cast<unsigned char>(answer[0])));
+		if (choices.find(c) != std::string::npos)
+			return c;
+	}
+}
+
+void notify(const std::string &summary, const std::string &body)
+{
+	if (!which("notify-send"))
+		return;
+	Executor quiet(RunType::Wet, "sudo", 0);
+	quiet.capture({"notify-send", "--app-name=lyona-upgrade-all", summary, body});
+}
+
+// Re-runs this program inside tmux (-t, run_in_tmux), so it survives a closed
+// terminal; inside tmux already, it runs in a new window or session.
+int run_in_tmux(const Config &config, int argc, char **argv)
+{
+	if (!which("tmux")) {
+		std::cerr << "lyona-upgrade-all: tmux is not installed; running here\n";
+		return -1;
+	}
+	std::vector<std::string> self = {fs::read_symlink("/proc/self/exe").string()};
+	for (int i = 1; i < argc; ++i)
+		self.push_back(argv[i]);
+	self.push_back("--no-tmux");
+
+	std::vector<std::string> tmux = {"tmux"};
+	tmux.insert(tmux.end(), config.tmux_arguments.begin(), config.tmux_arguments.end());
+	Executor executor(RunType::Wet, config.sudo_command, 0);
+
+	std::string name = "lyona-upgrade-all";
+	for (int n = 2; n < 100; ++n) {
+		auto probe = tmux;
+		probe.insert(probe.end(), {"has-session", "-t", "=" + name});
+		if (!executor.capture(probe).ok())
+			break;
+		name = "lyona-upgrade-all-" + std::to_string(n);
+	}
+
+	bool inside = std::getenv("TMUX") != nullptr;
+	std::vector<std::string> command = tmux;
+	if (inside && config.tmux_session_mode == "attach_if_not_in_session") {
+		command.insert(command.end(), {"new-window", "-n", "upgrade-all", "--"});
+		command.insert(command.end(), self.begin(), self.end());
+		return executor.run({command}).ok() ? kOk : kFailed;
+	}
+	if (inside) {
+		command.insert(command.end(), {"new-session", "-d", "-s", name, "--"});
+		command.insert(command.end(), self.begin(), self.end());
+		if (!executor.run({command}).ok())
+			return kFailed;
+		auto attach = tmux;
+		attach.insert(attach.end(), {"switch-client", "-t", "=" + name});
+		return executor.run({attach}).ok() ? kOk : kFailed;
+	}
+	command.insert(command.end(), {"new-session", "-s", name, "--"});
+	command.insert(command.end(), self.begin(), self.end());
+	return executor.run({command}).ok() ? kOk : kFailed;
+}
+
+int edit_config(const std::string &path)
+{
+	std::error_code error;
+	if (!fs::exists(path, error)) {
+		if (error && error != std::errc::no_such_file_or_directory) {
+			std::cerr << "lyona-upgrade-all: cannot read " << path << ": " << error.message() << '\n';
+			return kFailed;
+		}
+		// A bare file name (--config local.toml) has no folder to create.
+		if (!fs::path(path).parent_path().empty())
+			fs::create_directories(fs::path(path).parent_path(), error);
+		if (error) {
+			std::cerr << "lyona-upgrade-all: cannot create " << fs::path(path).parent_path().string() << ": "
+				  << error.message() << '\n';
+			return kFailed;
+		}
+		std::ofstream out(path);
+		out << default_config_text();
+		if (!out.flush()) {
+			std::cerr << "lyona-upgrade-all: cannot write " << path << '\n';
+			return kFailed;
+		}
+	}
+	const char *editor = std::getenv("VISUAL");
+	if (!editor || !*editor)
+		editor = std::getenv("EDITOR");
+	std::vector<std::string> argv = split_words(editor && *editor ? editor : "nano");
+	argv.push_back(path);
+	Executor executor(RunType::Wet, "sudo", 0);
+	return executor.run({argv}).ok() ? kOk : kFailed;
+}
+
+int list_steps()
+{
+	for (const auto &entry : catalog()) {
+		const char *state = entry.coverage == Coverage::Implemented ? "implemented"
+			: entry.coverage == Coverage::Planned                ? "planned"
+									     : "left-out";
+		std::cout << entry.name << '\t' << state << '\t' << entry.where << '\n';
+	}
+	return kOk;
+}
+
+// Checks --only/--disable/-y names: unknown is an error; planned or left out
+// is said once.
+bool check_names(const std::vector<std::string> &names, const char *flag)
+{
+	bool good = true;
+	for (const auto &name : names) {
+		auto entry = catalog_entry(name);
+		if (!entry) {
+			std::cerr << "lyona-upgrade-all: " << flag << ": no step called " << name
+				  << " (lyona-upgrade-all --list-steps lists them)\n";
+			good = false;
+		} else if (entry->coverage == Coverage::Planned) {
+			std::cerr << "lyona-upgrade-all: " << flag << ": " << name << " is not written yet (" << entry->where
+				  << ")\n";
+		} else if (entry->coverage == Coverage::LeftOut) {
+			std::cerr << "lyona-upgrade-all: " << flag << ": " << name << " is left out: it " << entry->where << '\n';
+		}
+	}
+	return good;
+}
+
+bool contains(const std::vector<std::string> &list, const std::string &name)
+{
+	return std::find(list.begin(), list.end(), name) != list.end();
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+	Options options;
+	CLI::App app{"lyona-upgrade-all: update everything installed, step by step.\n"
+		     "Config: ${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml (see --config-reference)."};
+	app.set_version_flag("--version", std::string("lyona-upgrade-all ") + LYONA_UPGRADE_ALL_VERSION);
+	app.get_formatter()->column_width(34);
+
+	app.add_option("--only", options.only, "Run only these steps")->delimiter(',')->type_name("STEP");
+	app.add_option("--disable", options.disable, "Do not run these steps")->delimiter(',')->type_name("STEP");
+	auto *yes = app.add_option("-y,--yes", options.yes_steps,
+		"Answer the tools' own prompts with yes (for every step, or the steps named)")
+		->expected(0, CLI::detail::expected_max_vector_size)->delimiter(',')->type_name("STEP");
+	app.add_flag("-n,--dry-run", options.dry, "Print what would run (as --run-type dry)");
+	app.add_option("-r,--run-type", options.run_type,
+		"dry: only print; wet: run (default); damp: print and run")
+		->check(CLI::IsMember({"dry", "wet", "damp"}))->type_name("TYPE");
+	app.add_flag("--sudoloop", options.sudoloop, "Keep sudo's timestamp fresh while running");
+	app.add_option("--sudoloop-interval", options.sudoloop_interval, "Seconds between sudo refreshes (default 240)")
+		->check(CLI::PositiveNumber)->type_name("SECONDS");
+	app.add_flag("--no-ask-retry", options.no_ask_retry, "Do not ask what to do after a step fails");
+	app.add_option("--auto-retry", options.auto_retry, "Retry a failed step up to COUNT times")
+		->check(CLI::NonNegativeNumber)->type_name("COUNT");
+	app.add_flag("-c,--cleanup", options.cleanup, "Remove old package files after updating");
+	app.add_flag("-k,--keep", options.keep, "Wait for Enter before exiting");
+	app.add_flag("-t,--tmux", options.tmux, "Run inside tmux");
+	app.add_flag("--no-tmux", options.no_tmux, "Do not run inside tmux");
+	app.add_option("--notify-end", options.notify_end, "When to notify at the end: always, never, on_failure")
+		->check(CLI::IsMember({"always", "never", "on_failure"}))->type_name("WHEN");
+	app.add_option("--custom-commands", options.custom_commands, "Run only these custom commands")
+		->type_name("NAME");
+	app.add_option("--env", options.env, "Set environment variables for every step")->type_name("NAME=VALUE");
+	app.add_flag("--show-skipped", options.show_skipped, "List skipped steps and why");
+	app.add_option("--config", options.config, "Read this file instead of the default")->type_name("PATH");
+	app.add_flag_function("-v,--verbose", [&](std::int64_t count) { options.verbosity = static_cast<int>(count); },
+		"Show every command run (-vv: and every check)");
+	app.add_flag("--edit-config", options.edit_config, "Open the configuration file in $VISUAL or $EDITOR");
+	app.add_flag("--config-reference", options.config_reference, "Print every configuration key");
+	app.add_flag("--list-steps", options.list_steps, "List every step and whether it is written yet");
+
+	try {
+		app.parse(argc, argv);
+	} catch (const CLI::ParseError &error) {
+		return app.exit(error);
+	}
+	options.yes_given = yes->count() > 0;
+	std::erase(options.yes_steps, std::string());
+
+	if (options.config_reference) {
+		std::cout << config_reference_text();
+		return kOk;
+	}
+	if (options.list_steps)
+		return list_steps();
+
+	for (const auto &assignment : options.env) {
+		auto equals = assignment.find('=');
+		if (equals == std::string::npos || equals == 0) {
+			std::cerr << "lyona-upgrade-all: --env takes NAME=VALUE: " << assignment << '\n';
+			return kUsage;
+		}
+		setenv(assignment.substr(0, equals).c_str(), assignment.substr(equals + 1).c_str(), 1);
+	}
+
+	RunType run_type = RunType::Wet;
+	if (options.dry || options.run_type == "dry")
+		run_type = RunType::Dry;
+	else if (options.run_type == "damp")
+		run_type = RunType::Damp;
+
+	std::string path;
+	Config config;
+	try {
+		path = config_path(options.config);
+		if (options.edit_config)
+			return edit_config(path);
+		if (!options.config) {
+			if (auto line = offer_topgrade_import(path, interactive(), run_type == RunType::Dry))
+				std::cout << *line << '\n';
+		}
+		config = load_config(path);
+	} catch (const std::exception &error) {
+		std::cerr << "lyona-upgrade-all: " << error.what() << '\n';
+		return kUsage;
+	}
+
+	// Flags win over the file. --custom-commands chooses what runs, so the
+	// file's `only` does not apply to it; --only with it must include
+	// custom_commands, or the two disagree.
+	if (!options.custom_commands.empty()) {
+		if (!options.only.empty() && !contains(options.only, "custom_commands")) {
+			std::cerr << "lyona-upgrade-all: --custom-commands runs custom commands, but --only leaves out custom_commands\n";
+			return kUsage;
+		}
+		if (options.only.empty())
+			config.only.clear();
+	}
+	if (!options.only.empty())
+		config.only = options.only;
+	config.disable.insert(config.disable.end(), options.disable.begin(), options.disable.end());
+	if (options.sudoloop)
+		config.sudo_loop = true;
+	if (options.sudoloop_interval > 0)
+		config.sudo_loop_interval = options.sudoloop_interval;
+	if (options.no_ask_retry)
+		config.ask_retry = false;
+	if (options.auto_retry >= 0)
+		config.auto_retry = options.auto_retry;
+	if (options.cleanup)
+		config.cleanup = true;
+	if (options.show_skipped)
+		config.show_skipped = true;
+	if (options.tmux)
+		config.run_in_tmux = true;
+	if (options.no_tmux)
+		config.run_in_tmux = false;
+	if (options.notify_end == "always")
+		config.notify_end = NotifyEnd::Always;
+	else if (options.notify_end == "never")
+		config.notify_end = NotifyEnd::Never;
+	else if (options.notify_end == "on_failure")
+		config.notify_end = NotifyEnd::OnFailure;
+
+	bool names_ok = check_names(config.only, "--only") && check_names(config.disable, "--disable") &&
+		check_names(options.yes_steps, "--yes") && check_names(config.first, "misc.first") &&
+		check_names(config.last, "misc.last");
+	if (!names_ok)
+		return kUsage;
+	for (const auto &name : options.custom_commands) {
+		bool known = std::any_of(config.commands.begin(), config.commands.end(),
+			[&](const auto &entry) { return entry.first == name; });
+		if (!known) {
+			std::cerr << "lyona-upgrade-all: --custom-commands: no [commands] entry called " << name << '\n';
+			return kUsage;
+		}
+	}
+
+	if (config.run_in_tmux && run_type != RunType::Dry) {
+		int status = run_in_tmux(config, argc, argv);
+		if (status >= 0)
+			return status;
+	}
+
+	Executor executor(run_type, config.sudo_command, options.verbosity);
+	if (executor.is_root() && !config.allow_root) {
+		std::cerr << "lyona-upgrade-all: running as root. Run it as your own user: it uses "
+			  << config.sudo_command << " where a step needs root.\n";
+		if (ask("Run as root anyway? [y/N]", "yn", 'n') != 'y')
+			return kFailed;
+	}
+
+	// The steps, in order: first, the default order, custom commands, last.
+	std::vector<Step> steps = implemented_steps();
+	for (const auto &[name, text] : config.commands) {
+		if (!options.custom_commands.empty() && !contains(options.custom_commands, name))
+			continue;
+		Command command = shell_command(text);
+		steps.push_back({"custom_commands", name, [command, title = name](const StepContext &context) {
+			context.heading(title);
+			return context.run_all({command});
+		}});
+	}
+	std::stable_partition(steps.begin(), steps.end(), [&](const Step &step) { return contains(config.first, step.name); });
+	std::stable_partition(steps.begin(), steps.end(), [&](const Step &step) { return !contains(config.last, step.name); });
+
+	std::vector<Ran> ran;
+	auto chosen = [&](const Step &step) {
+		if (!config.only.empty() && !contains(config.only, step.name))
+			return false;
+		if (!options.custom_commands.empty() && config.only.empty() && step.name != "custom_commands")
+			return false;
+		return !contains(config.disable, step.name);
+	};
+	bool any = std::any_of(steps.begin(), steps.end(), chosen);
+	if (!any) {
+		std::cout << "Nothing to run: no written step is chosen.\n";
+		return kOk;
+	}
+
+	// The password up front (pre_sudo, and before the loop keeps it fresh).
+	if (config.pre_sudo || config.sudo_loop) {
+		Exit refreshed = executor.refresh_sudo(false);
+		if (refreshed.interrupted) {
+			std::cerr << "lyona-upgrade-all: stopped by Ctrl-C before the first step\n";
+			return kQuit;
+		}
+		if (!refreshed.ok()) {
+			std::cerr << "lyona-upgrade-all: " << config.sudo_command << " -v failed\n";
+			return kFailed;
+		}
+		if (config.sudo_loop)
+			executor.start_sudo_loop(config.sudo_loop_interval);
+	}
+
+	auto run_step = [&](const Step &step, bool is_yes) -> Ran {
+		bool shown = false;
+		auto heading = [&](const std::string &part) {
+			if (!shown) {
+				shown = true;
+				std::cout << "\n== " << step.title;
+				if (config.display_time)
+					std::cout << " (" << now_text() << ')';
+				std::cout << " ==\n";
+				set_title(config, "lyona-upgrade-all: " + step.title);
+			}
+			if (part != step.title)
+				std::cout << "-> " << part << '\n';
+			std::cout.flush();
+		};
+		StepContext context{config, executor, is_yes, config.cleanup, heading};
+		int retries = config.auto_retry;
+		for (;;) {
+			StepResult result = step.run(context);
+			if (result.outcome != Outcome::Failed)
+				return {step.title, result};
+			std::cerr << "lyona-upgrade-all: " << step.title << " failed: " << result.detail << '\n';
+			if (result.interrupted) {
+				char c = ask("Stopped by Ctrl-C. [r]etry, [c]ontinue with the next step, or [q]uit? [q]", "rcq", 'q');
+				if (c == 'r')
+					continue;
+				if (c == 'q') {
+					result.detail = "stopped by Ctrl-C";
+					Ran quit{step.title, result};
+					quit.ignored = false;
+					throw quit;
+				}
+				return {step.title, result};
+			}
+			if (retries > 0) {
+				--retries;
+				std::cout << "Retrying " << step.title << " (" << retries << " automatic retries left)\n";
+				continue;
+			}
+			if (!config.ask_retry || run_type == RunType::Dry)
+				return {step.title, result};
+			char c = ask("[r]etry, open a [s]hell, [c]ontinue, or [q]uit? [c]", "rscq", 'c');
+			if (c == 'r')
+				continue;
+			if (c == 's') {
+				const char *shell = std::getenv("SHELL");
+				std::cout << "Type exit to come back.\n";
+				executor.run({{shell && *shell ? shell : "/bin/sh"}});
+				if (ask("Retry " + step.title + "? [Y/n]", "yn", 'y') == 'y')
+					continue;
+				return {step.title, result};
+			}
+			if (c == 'q')
+				throw Ran{step.title, result};
+			return {step.title, result};
+		}
+	};
+
+	bool quit = false;
+	auto run_commands = [&](const std::vector<std::pair<std::string, std::string>> &commands) {
+		for (const auto &[name, text] : commands) {
+			if (quit)
+				return;
+			Step step{"commands", name, [command = shell_command(text), title = name](const StepContext &context) {
+				context.heading(title);
+				return context.run_all({command});
+			}};
+			try {
+				ran.push_back(run_step(step, false));
+			} catch (const Ran &stopped) {
+				ran.push_back(stopped);
+				quit = true;
+			}
+		}
+	};
+
+	run_commands(config.pre_commands);
+	for (const auto &step : steps) {
+		if (quit)
+			break;
+		if (!chosen(step))
+			continue;
+		bool is_yes = config.assume_yes.value_or(false);
+		if (options.yes_given)
+			is_yes = options.yes_steps.empty() || contains(options.yes_steps, step.name);
+		try {
+			Ran result = run_step(step, is_yes);
+			result.ignored = contains(config.ignore_failures, step.name);
+			ran.push_back(result);
+			if (config.notify_each_step && result.result.outcome != Outcome::Skipped && run_type != RunType::Dry)
+				notify(step.title, result.result.outcome == Outcome::Ok ? "Done" : "Failed");
+		} catch (const Ran &stopped) {
+			ran.push_back(stopped);
+			quit = true;
+		}
+	}
+	run_commands(config.post_commands);
+	executor.stop_sudo_loop();
+	set_title(config, "lyona-upgrade-all");
+
+	// The summary.
+	int failures = 0;
+	std::cout << "\n== Summary ==\n";
+	for (const auto &entry : ran) {
+		const StepResult &result = entry.result;
+		if (result.outcome == Outcome::Skipped) {
+			if (config.show_skipped)
+				std::cout << entry.title << ": skipped: " << result.detail << '\n';
+			continue;
+		}
+		if (result.outcome == Outcome::Ok) {
+			std::cout << entry.title << ": OK";
+			if (!result.detail.empty())
+				std::cout << " (" << result.detail << ')';
+			std::cout << '\n';
+			continue;
+		}
+		std::cout << entry.title << ": FAILED (" << result.detail << ')';
+		if (entry.ignored)
+			std::cout << ", ignored (misc.ignore_failures)";
+		else
+			++failures;
+		std::cout << '\n';
+	}
+	if (quit)
+		std::cout << "Stopped before the remaining steps.\n";
+
+	if (run_type != RunType::Dry && (config.notify_end == NotifyEnd::Always ||
+		    (config.notify_end == NotifyEnd::OnFailure && failures > 0))) {
+		notify("lyona-upgrade-all", failures == 0 ? "Everything is up to date."
+							  : std::to_string(failures) + " step(s) failed.");
+	}
+	if (options.keep && interactive()) {
+		std::cout << "Press Enter to exit." << std::flush;
+		std::string line;
+		std::getline(std::cin, line);
+	}
+	if (quit)
+		return kQuit;
+	return failures == 0 ? kOk : kFailed;
+}

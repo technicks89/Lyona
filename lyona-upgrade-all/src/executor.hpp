@@ -1,0 +1,80 @@
+// lyona-upgrade-all: running commands (#563, D-37).
+//
+// Clean-room (CONTRIBUTING.md, "lyona-upgrade-all: the clean-room rule"): written
+// from Topgrade's published --help and --config-reference and from the tools'
+// own documentation; no Topgrade source was read.
+#pragma once
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace upgrade_all {
+
+// How commands run: wet runs them, damp prints and runs them, dry only prints.
+enum class RunType { Wet, Damp, Dry };
+
+struct Command {
+	std::vector<std::string> argv;
+	// Run through the sudo command (nothing is added when already root).
+	bool sudo = false;
+	// A command that only reads (a check): runs in a dry run too.
+	bool read_only = false;
+	// Its failure does not fail the step (Arch news); Ctrl-C still does.
+	bool may_fail = false;
+};
+
+// The outcome of one command.
+struct Exit {
+	int status = 0;          // exit status, or 128+signal
+	bool interrupted = false; // ended by SIGINT (Ctrl-C)
+	bool ok() const { return status == 0 && !interrupted; }
+};
+
+// What a command printed, and how it ended.
+struct Captured {
+	std::string output;
+	Exit exit;
+	bool ok() const { return exit.ok(); }
+};
+
+class Executor {
+public:
+	Executor(RunType run_type, std::string sudo_command, int verbosity);
+
+	RunType run_type() const { return run_type_; }
+	bool dry() const { return run_type_ == RunType::Dry; }
+	bool is_root() const { return root_; }
+
+	// Runs COMMAND with the terminal as its own, and waits.
+	Exit run(const Command &command) const;
+	// Runs COMMAND and returns its standard output (always runs: read-only).
+	Captured capture(const std::vector<std::string> &argv) const;
+
+	// The sudo command as argv, or empty when running as root.
+	std::vector<std::string> sudo_prefix() const;
+
+	// Refreshes the sudo timestamp now (pre_sudo); quietly when NONINTERACTIVE.
+	Exit refresh_sudo(bool noninteractive) const;
+	// Starts or stops the background loop that keeps sudo's timestamp fresh.
+	void start_sudo_loop(int interval_seconds);
+	void stop_sudo_loop();
+
+	~Executor();
+
+private:
+	RunType run_type_;
+	std::string sudo_command_;
+	int verbose_;
+	bool root_;
+	int loop_pid_ = -1;
+};
+
+// The first ARGV0 found on PATH, as an absolute path.
+std::optional<std::string> which(const std::string &name);
+// ARGV joined for display, with shell quoting where needed.
+std::string display(const std::vector<std::string> &argv);
+// Splits a configuration string of arguments on whitespace (no shell syntax).
+std::vector<std::string> split_words(const std::string &text);
+
+} // namespace upgrade_all

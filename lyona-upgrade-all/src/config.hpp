@@ -1,0 +1,89 @@
+// lyona-upgrade-all: configuration (#563, D-37 decision 6).
+//
+// ${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml, with the table and key
+// names of Topgrade's configuration (from `topgrade --config-reference`), so a
+// Topgrade file can be imported as it is. Files in upgrade-all.d/ beside it
+// are read first, then [include] paths, then the file itself; a later file's
+// value wins, and tables are merged.
+//
+// Clean-room: see executor.hpp.
+#pragma once
+
+#include <toml++/toml.hpp>
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace upgrade_all {
+
+enum class NotifyEnd { Always, Never, OnFailure };
+
+struct Config {
+	// [misc]
+	bool allow_root = false;
+	bool pre_sudo = false;
+	bool sudo_loop = false;
+	int sudo_loop_interval = 240;
+	std::string sudo_command = "sudo";
+	std::vector<std::string> disable;
+	std::vector<std::string> only;
+	std::vector<std::string> first;
+	std::vector<std::string> last;
+	std::vector<std::string> ignore_failures;
+	bool set_title = true;
+	bool display_time = true;
+	std::optional<bool> assume_yes;
+	bool ask_retry = true;
+	int auto_retry = 0;
+	bool show_skipped = false;
+	bool run_in_tmux = false;
+	std::string tmux_session_mode = "attach_if_not_in_session";
+	std::vector<std::string> tmux_arguments;
+	bool cleanup = false;
+	bool notify_each_step = false;
+	NotifyEnd notify_end = NotifyEnd::Always;
+	bool show_distribution_summary = true;
+
+	// [linux], the Arch keys
+	std::string arch_package_manager = "autodetect";
+	std::map<std::string, std::vector<std::string>> helper_arguments; // yay -> {...}
+	bool show_arch_news = true;
+
+	// [pre_commands], [post_commands], [commands]: name -> command, in name order
+	std::vector<std::pair<std::string, std::string>> pre_commands;
+	std::vector<std::pair<std::string, std::string>> post_commands;
+	std::vector<std::pair<std::string, std::string>> commands;
+
+	// The merged document, for the steps of later phases to read their own
+	// tables from.
+	toml::table document;
+	// Where it was read from, for messages; empty when there was no file.
+	std::vector<std::string> sources;
+};
+
+// The configuration file's path (--config, else the XDG default).
+std::string config_path(const std::optional<std::string> &override_path);
+// The directory of files read before it.
+std::string config_dir_path(const std::string &config_file);
+
+// Reads PATH (missing is fine: the defaults). Throws std::runtime_error with a
+// message naming the file on a syntax error or a value of the wrong type.
+Config load_config(const std::string &path);
+
+// Topgrade's file, ~/.config/topgrade.toml (XDG_CONFIG_HOME respected).
+std::string topgrade_config_path();
+
+// The first run's one-time offer (D-37 decision 6): when PATH does not exist
+// and Topgrade's file does, asks on a terminal whether to copy it, and records
+// the answer so it is asked once. Topgrade's file is never changed. Returns a
+// line to show, or nothing.
+std::optional<std::string> offer_topgrade_import(const std::string &path, bool interactive, bool dry);
+
+// A short starting file, for --edit-config when there is none.
+std::string default_config_text();
+// --config-reference: every key this program reads, with what it does.
+std::string config_reference_text();
+
+} // namespace upgrade_all

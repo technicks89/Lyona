@@ -1,0 +1,316 @@
+// lyona-upgrade-all: running commands (#563, D-37).
+//
+// Clean-room: see executor.hpp.
+#include "executor.hpp"
+
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <sstream>
+
+#include <fcntl.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace upgrade_all {
+
+namespace {
+
+volatile std::sig_atomic_t interrupted_flag = 0;
+
+void note_interrupt(int) { interrupted_flag = 1; }
+
+// While a child runs, Ctrl-C belongs to it: the terminal sends it SIGINT, and
+// this process only notes that it came, so the runner can ask what to do.
+class InterruptGuard {
+public:
+	InterruptGuard()
+	{
+		interrupted_flag = 0;
+		struct sigaction action {};
+		action.sa_handler = note_interrupt;
+		sigemptyset(&action.sa_mask);
+		sigaction(SIGINT, &action, &old_int_);
+		struct sigaction ignore {};
+		ignore.sa_handler = SIG_IGN;
+		sigemptyset(&ignore.sa_mask);
+		sigaction(SIGQUIT, &ignore, &old_quit_);
+	}
+	~InterruptGuard()
+	{
+		sigaction(SIGINT, &old_int_, nullptr);
+		sigaction(SIGQUIT, &old_quit_, nullptr);
+	}
+	InterruptGuard(const InterruptGuard &) = delete;
+	InterruptGuard &operator=(const InterruptGuard &) = delete;
+
+private:
+	struct sigaction old_int_ {};
+	struct sigaction old_quit_ {};
+};
+
+std::vector<char *> c_argv(const std::vector<std::string> &argv)
+{
+	std::vector<char *> result;
+	result.reserve(argv.size() + 1);
+	for (const auto &word : argv)
+		result.push_back(const_cast<char *>(word.c_str()));
+	result.push_back(nullptr);
+	return result;
+}
+
+// In the child: default signal handling back, then exec.
+[[noreturn]] void exec_child(const std::vector<std::string> &argv)
+{
+	signal(SIGINT, SIG_DFL);
+	signal(SIGQUIT, SIG_DFL);
+	auto args = c_argv(argv);
+	execvp(args[0], args.data());
+	std::fprintf(stderr, "lyona-upgrade-all: cannot run %s: %s\n", argv[0].c_str(), std::strerror(errno));
+	_exit(127);
+}
+
+Exit wait_child(pid_t pid)
+{
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0) {
+		if (errno != EINTR)
+			return {127, false};
+	}
+	Exit result;
+	if (WIFEXITED(status))
+		result.status = WEXITSTATUS(status);
+	else if (WIFSIGNALED(status))
+		result.status = 128 + WTERMSIG(status);
+	// Ctrl-C reaches this process too (the terminal signals the whole
+	// foreground group), so the flag says it came; a child that ended by
+	// SIGINT is the other sign. An exit status of 130 alone is not.
+	result.interrupted = interrupted_flag != 0 || (WIFSIGNALED(status) && WTERMSIG(status) == SIGINT);
+	return result;
+}
+
+} // namespace
+
+Executor::Executor(RunType run_type, std::string sudo_command, int verbosity)
+	: run_type_(run_type), sudo_command_(std::move(sudo_command)), verbose_(verbosity), root_(geteuid() == 0)
+{
+}
+
+Executor::~Executor() { stop_sudo_loop(); }
+
+std::vector<std::string> Executor::sudo_prefix() const
+{
+	if (root_)
+		return {};
+	auto words = split_words(sudo_command_);
+	if (words.empty())
+		words.push_back("sudo");
+	return words;
+}
+
+Exit Executor::run(const Command &command) const
+{
+	std::vector<std::string> argv;
+	if (command.sudo)
+		argv = sudo_prefix();
+	argv.insert(argv.end(), command.argv.begin(), command.argv.end());
+	if (argv.empty())
+		return {};
+
+	if (run_type_ == RunType::Dry && !command.read_only) {
+		std::cout << "would run: " << display(argv) << '\n';
+		return {};
+	}
+	if (run_type_ == RunType::Damp || verbose_ >= 1)
+		std::cout << "running: " << display(argv) << '\n';
+	std::cout.flush();
+
+	InterruptGuard guard;
+	pid_t pid = fork();
+	if (pid < 0) {
+		std::cerr << "lyona-upgrade-all: cannot start " << argv[0] << ": " << std::strerror(errno) << '\n';
+		return {127, false};
+	}
+	if (pid == 0)
+		exec_child(argv);
+	return wait_child(pid);
+}
+
+Captured Executor::capture(const std::vector<std::string> &argv) const
+{
+	Captured result;
+	result.exit.status = 127;
+	if (argv.empty())
+		return result;
+	if (verbose_ >= 2)
+		std::cout << "reading: " << display(argv) << '\n';
+	int pipe_fds[2];
+	if (pipe2(pipe_fds, O_CLOEXEC) < 0)
+		return result;
+	InterruptGuard guard;
+	pid_t pid = fork();
+	if (pid < 0) {
+		close(pipe_fds[0]);
+		close(pipe_fds[1]);
+		return result;
+	}
+	if (pid == 0) {
+		dup2(pipe_fds[1], STDOUT_FILENO);
+		int null_fd = open("/dev/null", O_RDONLY);
+		if (null_fd >= 0)
+			dup2(null_fd, STDIN_FILENO);
+		exec_child(argv);
+	}
+	close(pipe_fds[1]);
+	std::string output;
+	char buffer[4096];
+	for (;;) {
+		ssize_t n = read(pipe_fds[0], buffer, sizeof buffer);
+		if (n > 0)
+			output.append(buffer, static_cast<size_t>(n));
+		else if (n == 0 || errno != EINTR)
+			break;
+	}
+	close(pipe_fds[0]);
+	result.exit = wait_child(pid);
+	result.output = std::move(output);
+	return result;
+}
+
+Exit Executor::refresh_sudo(bool noninteractive) const
+{
+	if (root_)
+		return {};
+	auto argv = sudo_prefix();
+	if (noninteractive)
+		argv.push_back("-n");
+	argv.push_back("-v");
+	if (run_type_ == RunType::Dry) {
+		std::cout << "would run: " << display(argv) << '\n';
+		return {};
+	}
+	InterruptGuard guard;
+	pid_t pid = fork();
+	if (pid < 0)
+		return {1, false};
+	if (pid == 0) {
+		if (noninteractive) {
+			int null_fd = open("/dev/null", O_RDWR);
+			if (null_fd >= 0) {
+				dup2(null_fd, STDIN_FILENO);
+				dup2(null_fd, STDOUT_FILENO);
+				dup2(null_fd, STDERR_FILENO);
+			}
+		}
+		exec_child(argv);
+	}
+	return wait_child(pid);
+}
+
+void Executor::start_sudo_loop(int interval_seconds)
+{
+	if (root_ || loop_pid_ > 0 || run_type_ == RunType::Dry)
+		return;
+	if (interval_seconds < 1)
+		interval_seconds = 240;
+	pid_t parent = getpid();
+	pid_t pid = fork();
+	if (pid < 0)
+		return;
+	if (pid == 0) {
+		// Its own process group, so stopping it stops a refresh it is waiting
+		// on too, and never a foreground command; and it ends with this
+		// program, however that ends.
+		setpgid(0, 0);
+		prctl(PR_SET_PDEATHSIG, SIGTERM);
+		if (getppid() != parent)
+			_exit(0);
+		signal(SIGINT, SIG_IGN);
+		for (;;) {
+			sleep(static_cast<unsigned>(interval_seconds));
+			refresh_sudo(true);
+		}
+	}
+	setpgid(pid, pid);
+	loop_pid_ = pid;
+}
+
+void Executor::stop_sudo_loop()
+{
+	if (loop_pid_ <= 0)
+		return;
+	kill(-loop_pid_, SIGTERM);
+	int status;
+	while (waitpid(loop_pid_, &status, 0) < 0 && errno == EINTR) {
+	}
+	loop_pid_ = -1;
+}
+
+std::optional<std::string> which(const std::string &name)
+{
+	auto usable = [](const std::string &path) {
+		struct stat info {};
+		return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) && access(path.c_str(), X_OK) == 0;
+	};
+	if (name.find('/') != std::string::npos)
+		return usable(name) ? std::optional<std::string>(name) : std::nullopt;
+	const char *path = std::getenv("PATH");
+	std::string paths = path ? path : "/usr/local/bin:/usr/bin:/bin";
+	// Every entry, empty ones included (leading, doubled or trailing): an
+	// empty entry is the current directory, as for the shell.
+	size_t start = 0;
+	for (;;) {
+		size_t end = paths.find(':', start);
+		std::string dir = paths.substr(start, end == std::string::npos ? std::string::npos : end - start);
+		if (dir.empty())
+			dir = ".";
+		std::string candidate = dir + "/" + name;
+		if (usable(candidate))
+			return candidate;
+		if (end == std::string::npos)
+			break;
+		start = end + 1;
+	}
+	return std::nullopt;
+}
+
+std::string display(const std::vector<std::string> &argv)
+{
+	std::string out;
+	for (const auto &word : argv) {
+		if (!out.empty())
+			out += ' ';
+		bool plain = !word.empty() && word.find_first_not_of(
+			"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@%_+=:,./-") == std::string::npos;
+		if (plain) {
+			out += word;
+			continue;
+		}
+		out += '\'';
+		for (char c : word) {
+			if (c == '\'')
+				out += "'\\''";
+			else
+				out += c;
+		}
+		out += '\'';
+	}
+	return out;
+}
+
+std::vector<std::string> split_words(const std::string &text)
+{
+	std::vector<std::string> words;
+	std::istringstream stream(text);
+	std::string word;
+	while (stream >> word)
+		words.push_back(word);
+	return words;
+}
+
+} // namespace upgrade_all

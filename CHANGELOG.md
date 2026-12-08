@@ -25,6 +25,17 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   display turned off by hand stays off. On by default: turn it off with the
   new **Laptop lid** switch in Settings > Displays, or `follow_lid=false` in
   `~/.config/lyona/display.conf` (#549).
+- `lyona-upgrade-all`, the beginning of Lyona's own replacement for Topgrade
+  (#551, #563). It is not installed yet: build it with
+  `make lyona-upgrade-all` (which needs `sudo pacman -S tomlplusplus cli11`),
+  then install it with `sudo make install-upgrade-all`. It takes Topgrade's
+  flags and configuration keys, and on the first run in a terminal it offers
+  once to import `~/.config/topgrade.toml`, which it never changes. It
+  updates Lyona first (`lyona-update`, only when a newer release is out),
+  then the Arch packages with the first AUR helper it finds (paru, yay,
+  pikaur and others) or `sudo pacman`, then your own `[commands]`.
+  `lyona-upgrade-all --list-steps` shows which of Topgrade's steps are
+  written yet. Topgrade stays installed until every step is done (#569).
 
 ### Changed
 

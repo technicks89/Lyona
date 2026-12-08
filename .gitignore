@@ -45,3 +45,4 @@ __pycache__/
 
 # Local Arch ISO build output
 /out/
+/lyona-upgrade-all/build/

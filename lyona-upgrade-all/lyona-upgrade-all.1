@@ -1,0 +1,186 @@
+.TH LYONA-UPGRADE-ALL 1 lyona-upgrade-all\-VERSION
+.SH NAME
+lyona-upgrade-all \- update everything installed, step by step
+.SH SYNOPSIS
+.B lyona-upgrade-all
+.RB [ \-n | \-r
+.IR TYPE ]
+.RB [ \-y
+.RI [ STEP ...]]
+.RB [ \-\-only
+.IR STEP ...]
+.RB [ \-\-disable
+.IR STEP ...]
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B lyona-upgrade-all
+runs each update step whose tool is installed: Lyona itself, then the Arch
+packages, then your own commands. A step whose tool is missing is skipped.
+At the end it prints a summary, and it exits non-zero when a step failed.
+.PP
+Its flag and configuration names are Topgrade's, so a Topgrade
+configuration can be imported as it is.
+.B lyona-upgrade-all
+is a separate program written for Lyona, not a copy of Topgrade.
+Steps not written yet are listed by
+.BR \-\-list-steps .
+.SH STEPS
+.TP
+.B lyona
+Runs
+.BR "lyona-update check --json" ,
+then
+.B lyona-update apply
+only when Lyona is behind its release.
+.B \-y
+passes
+.BR \-\-yes .
+With
+.BR \-n ,
+the check runs and apply is only printed.
+Every other state skips apply, and the summary says why.
+This step runs before
+.BR system .
+.TP
+.B system
+Upgrades Arch packages with one tool: the configured
+.BR arch_package_manager ,
+or else the first installed of garuda-update, paru, yay, pikaur, pamac,
+trizen and aura, or else
+.BR "sudo pacman -Syu" .
+paru and yay show unread Arch news first.
+Afterwards it lists .pacnew and .pacsave files when pacdiff is installed.
+When Pi-hole is installed, this step also runs
+.BR "sudo pihole -up" .
+Settings > System updates with yay, or else pacman; this step deliberately
+chooses differently.
+.TP
+.B custom_commands
+Runs each entry of
+.B [commands]
+in name order, with
+.BR "sh -c" .
+An entry that starts with
+.B \-i
+runs in an interactive
+.BR $SHELL .
+.TP
+.B self_update
+Always skipped. Lyona does not install
+.B lyona-upgrade-all
+yet, so after a Lyona update, rebuild and reinstall it with
+.B make lyona-upgrade-all
+and
+.BR "sudo make install-upgrade-all" .
+.SH OPTIONS
+.TP
+.BI \-\-only " STEP" ...
+Run only these steps (separated by spaces or commas).
+.TP
+.BI \-\-disable " STEP" ...
+Do not run these steps.
+.TP
+.BR \-y ", " \-\-yes " [\fISTEP\fR...]"
+Answer the tools' own prompts with yes, for every step or only the steps named.
+.TP
+.BR \-n ", " \-\-dry-run
+Print each command instead of running it. Commands that only read, such as
+Lyona's check and the Arch news, still run.
+.TP
+.BR \-r ", " \-\-run-type " \fIdry\fR|\fIwet\fR|\fIdamp\fR"
+dry is
+.BR \-n ;
+wet runs commands (the default); damp prints each command and runs it.
+.TP
+.B \-\-sudoloop
+Refresh sudo's timestamp in the background while running, so a long run does
+not stop at a password prompt.
+Anyone at the terminal can use that sudo session while it runs.
+.TP
+.BI \-\-sudoloop-interval " SECONDS"
+How often to refresh it (default 240).
+.TP
+.B \-\-no-ask-retry
+After a failure, go on to the next step without asking.
+.TP
+.BI \-\-auto-retry " COUNT"
+Retry a failed step up to COUNT times before asking.
+.TP
+.BR \-c ", " \-\-cleanup
+Remove old package files after updating.
+.TP
+.BR \-k ", " \-\-keep
+Wait for Enter before exiting.
+.TP
+.BR \-t ", " \-\-tmux
+Run inside a new tmux session, or a new window when already inside tmux.
+Inside tmux it returns once the window is open, so its exit status says only
+whether the window started; the run's own result is in that window
+(add
+.B \-k
+to keep it open).
+.TP
+.B \-\-no-tmux
+Do not run inside tmux, even when the configuration says to.
+.TP
+.BR \-\-notify-end " \fIalways\fR|\fInever\fR|\fIon_failure\fR"
+When to send a desktop notification at the end (default always).
+.TP
+.BI \-\-custom-commands " NAME" ...
+Run only these entries of
+.BR [commands] .
+.TP
+.BI \-\-env " NAME=VALUE" ...
+Set environment variables for every step.
+.TP
+.B \-\-show-skipped
+List skipped steps and the reason in the summary.
+.TP
+.BI \-\-config " PATH"
+Read this file instead of the default. Topgrade's settings are not offered
+for import.
+.TP
+.BR \-v ", " \-\-verbose
+Print every command before running it;
+.B \-vv
+also prints the commands that only read.
+.TP
+.B \-\-edit-config
+Open the configuration file in $VISUAL or $EDITOR, creating it first if it does not exist.
+.TP
+.B \-\-config-reference
+Print every configuration key this version reads.
+.TP
+.B \-\-list-steps
+List every step name, and whether it is implemented, planned (with its issue)
+or left out.
+.SH CONFIGURATION
+.I ${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml
+uses Topgrade's table and key names. Files in
+.I upgrade-all.d/
+beside it are read first, in name order; then the
+.B [include]
+paths; then the file itself. A later value wins, and tables are merged.
+Keys this version does not read are ignored.
+.PP
+On the first run in a terminal, when the file does not exist but Topgrade's
+.I ${XDG_CONFIG_HOME:-~/.config}/topgrade.toml
+does, it asks once whether to import Topgrade's settings. Topgrade's file is
+never changed. Either answer writes the file, readable only by you, so the
+question is asked only once. Relative
+.B [include]
+paths in it are made absolute, so they still point where they did.
+A file that cannot be read stops the run with exit status 2.
+.SH INTERRUPTING
+Ctrl-C stops the running command. When run in a terminal,
+.B lyona-upgrade-all
+then asks whether to retry the step, go on to the next step, or stop.
+Without a terminal it stops.
+.SH EXIT STATUS
+0 when every step that ran succeeded (failures in
+.B misc.ignore_failures
+do not count); 1 when a step failed; 2 for a bad flag or configuration;
+130 when stopped with Ctrl-C.
+.SH SEE ALSO
+.BR lyona-update (1),
+.BR pacman (8)
