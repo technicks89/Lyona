@@ -28,6 +28,15 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- Settings > System: **Install updates** works with the CachyOS repositories.
+  PackageKit read `Architecture = auto` as `x86_64` alone, so it refused every
+  package from a CachyOS `-v3`/`-v4` repository and Settings said "package
+  processing failed". lyona now gives PackageKit the architectures pacman uses
+  (`x86_64_v4` included on a CPU with AVX-512), each time PackageKit starts,
+  through a new `lyona-cachyos sync-packagekit` command. A written-out
+  `Architecture` list in `pacman.conf`, which PackageKit also put whole into
+  the repositories' addresses, works too. Where PackageKit still refuses the
+  packages, Settings says so and points at **Update packages** (#541).
 - Settings > System: **Manage printers** becomes up to date. Reading the
   printer status made systemd load the idle CUPS units, which the printer
   monitor took for a change, so Settings kept rereading ("changed during the

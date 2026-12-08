@@ -615,6 +615,29 @@ no fallback initramfs. CPU microcode comes with the base system on real
 hardware, and the boot menu is generated once. Where the stock kernel was kept,
 it is also a way back: choose it in the boot menu.
 
+**PackageKit and the optimized packages.** pacman takes `Architecture = auto`
+as this CPU's levels too (`x86_64 x86_64_v2 x86_64_v3`, and `x86_64_v4` on a
+CPU with AVX-512, as `pacman-conf Architecture` shows), but PackageKit, which
+installs updates from Settings -> System, takes it as `x86_64` alone and
+refuses every package from a CachyOS level repository. lyona gives PackageKit
+pacman's list: an `Architecture` line in `/etc/PackageKit/alpm.d/pacman.conf`,
+after its `Include`, marked as lyona's. PackageKit also puts a written-out list
+(`Architecture = x86_64 x86_64_v3`), or several `Architecture` lines, whole
+into the repositories' addresses, so every download fails; with one of those,
+it reads `/etc/PackageKit/alpm.d/lyona-pacman.conf` instead, a copy of
+`pacman.conf` whose `Architecture` is the first one, as pacman uses it. With
+`auto`, what lyona's setup writes, there is no copy.
+
+PackageKit reads all this only when it starts, so a drop-in for its service
+(`/etc/systemd/system/packagekit.service.d/lyona-architectures.conf`) runs
+`lyona-cachyos sync-packagekit` first: a change to `pacman.conf`, by hand or
+by a package, is picked up the next time PackageKit starts. `lyona-cachyos
+add-repos` and `raise-level` run it too, and so does installing or updating
+lyona. `sudo lyona-cachyos sync-packagekit` does it by hand, and asks a running
+PackageKit to restart once it is idle; `make uninstall` puts PackageKit's file
+back. Because PackageKit's file is locally modified, a PackageKit upgrade that
+changes it leaves a `.pacnew` beside it, which pacman reports.
+
 **Qt part way through an update.** The CachyOS repositories come before Arch's,
 and can publish some Qt modules of a new release before the rest. pacman would
 install the mix, and Quickshell would not start. `install.sh` checks the

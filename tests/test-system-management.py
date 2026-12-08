@@ -10468,6 +10468,17 @@ class SnapshotValidationTests(unittest.TestCase):
         self.assertEqual(backend._transaction_failure(10, "download").code, "package")
         self.assertEqual(backend._transaction_failure(4, "internal").code, "internal")
 
+    def test_incompatible_architecture_names_the_way_out(self):
+        backend = object.__new__(provider.PackageKitBackend)
+
+        failure = backend._transaction_failure(45, "")
+
+        self.assertEqual(failure.code, "unsupported")
+        self.assertEqual(failure.status, "partial")
+        self.assertIn("optimized architecture", failure.detail)
+        self.assertIn("Update packages", failure.detail)
+        self.assertIn("lyona-cachyos sync-packagekit", failure.detail)
+
     def test_blocked_updates_are_not_simulated(self):
         backend = FixtureBackend(
             updates=(package(9, "held;2.0;x86_64;updates", "Blocked"),)

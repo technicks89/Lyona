@@ -1120,6 +1120,15 @@ class PackageKitBackend:
             return shared.SnapshotFailure(
                 "malformed", "PackageKit rejected the transaction input"
             )
+        if code == 45:
+            # The CachyOS level repositories' x86_64_v3/v4 packages, when
+            # PackageKit was not given pacman's architectures (#541).
+            return shared.SnapshotFailure(
+                "unsupported",
+                "PackageKit does not accept packages built for this CPU's"
+                " optimized architecture; use Update packages, or run"
+                " 'sudo lyona-cachyos sync-packagekit'",
+            )
         if code in {
             7,
             8,
@@ -1134,7 +1143,6 @@ class PackageKitBackend:
             40,
             41,
             42,
-            45,
             46,
             49,
             55,

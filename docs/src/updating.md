@@ -67,6 +67,12 @@ While a PackageKit update runs, **Update packages** is unavailable, so the two
 never contend for the package database. lyona's own releases have their own
 section, **lyona**, above.
 
+If **Install updates** in **System updates** says PackageKit does not accept
+packages built for this CPU's optimized architecture, PackageKit was not given
+the CachyOS levels pacman uses: run `sudo lyona-cachyos sync-packagekit` (see
+"CachyOS repositories and kernel" in [Installing](./install.md)), or use
+**Update packages**, which pacman handles itself.
+
 - **Update packages** runs `yay -Syu` when `yay` is installed, so packages built
   from the AUR (such as the legacy NVIDIA drivers) update too, and
   `sudo pacman -Syu` otherwise.

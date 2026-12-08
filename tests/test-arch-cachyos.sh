@@ -84,6 +84,19 @@ cat >"$bin/gcc" <<'EOF'
 printf '  -march=                    \t\t%s\n' "${LYONA_TEST_MARCH:-x86-64}"
 exit 0
 EOF
+# pacman's architectures: one per line, as pacman 7 expands "auto" (#541).
+cat >"$bin/pacman-conf" <<'EOF'
+#!/bin/sh
+printf 'pacman-conf %s\n' "$*" >>"${LYONA_TEST_LOG:?}"
+[ "${LYONA_TEST_PACMAN_CONF_FAIL:-0}" = 0 ] || exit 1
+for arch in ${LYONA_TEST_ARCHES:-x86_64}; do printf '%s\n' "$arch"; done
+EOF
+# Never the real system bus: a test must not ask this machine's PackageKit to quit.
+cat >"$bin/busctl" <<'EOF'
+#!/bin/sh
+printf 'busctl %s\n' "$*" >>"${LYONA_TEST_LOG:?}"
+exit 0
+EOF
 chmod +x "$bin"/*
 
 make_ldso() {
@@ -139,7 +152,10 @@ run_helper() {
 		LYONA_TEST_CACHYOS_EXTRA_KEY="${cachyos_extra_key:-}" \
 		LYONA_TEST_CACHYOS_KEY_EXISTS="${cachyos_key_exists:-0}" \
 		LYONA_TEST_CACHYOS_LIST_FAIL="${cachyos_list_fail:-}" \
+		LYONA_TEST_ARCHES="${arches:-x86_64}" \
+		LYONA_TEST_PACMAN_CONF_FAIL="${pacman_conf_fail:-0}" \
 		LYONA_CACHYOS_PACMAN_CONF="$case_dir/pacman.conf" \
+		LYONA_CACHYOS_PACKAGEKIT_CONF="$case_dir/packagekit-pacman.conf" \
 		LYONA_CACHYOS_BOOT_DIR="$case_dir/boot" \
 		LYONA_CACHYOS_GRUB_DEFAULTS="$case_dir/etc-default-grub" \
 		LYONA_CACHYOS_LDSO="$case_dir/ldso" \
@@ -155,6 +171,12 @@ new_case() {
 	make_ldso "$case_dir/ldso" "$level"
 	: >"$case_dir/calls.log"
 	printf '%s\n' "$case_dir"
+}
+
+# /etc/PackageKit/alpm.d/pacman.conf as PackageKit 1.4 ships it.
+fixture_packagekit_conf() {
+	printf '%s\n' '# PackageKit alpm backend configuration' '[options]' \
+		'Include = /etc/pacman.conf' 'HoldPkg = packagekit' >"$1"
 }
 
 section_order() {
@@ -578,6 +600,200 @@ run_helper "$case_dir" install-kernel >"$case_dir/out" 2>&1 ||
 	fail 'install-kernel failed without a bootloader layout' "$case_dir/out"
 grep -Fq 'No GRUB or systemd-boot layout' "$case_dir/out" ||
 	fail 'install-kernel did not warn about the unknown bootloader' "$case_dir/out"
+
+# --- PackageKit gets pacman's architectures (#541) ---------------------------
+v3_arches='x86_64 x86_64_v2 x86_64_v3'
+packagekit_mark='# Lyona: the architectures pacman uses (lyona-cachyos sync-packagekit, #541)'
+quit_call='busctl --system --auto-start=no call org.freedesktop.PackageKit /org/freedesktop/PackageKit org.freedesktop.PackageKit SuggestDaemonQuit'
+
+case_dir=$(new_case packagekit-sync)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+	fail 'sync-packagekit failed' "$case_dir/out"
+# After the Include, so the mirrorlists' $arch is expanded before the list is set.
+printf '%s\n' '# PackageKit alpm backend configuration' '[options]' \
+	'Include = /etc/pacman.conf' "$packagekit_mark" \
+	'Architecture = x86_64,x86_64_v2,x86_64_v3' 'HoldPkg = packagekit' >"$case_dir/expected"
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/expected" ||
+	fail 'PackageKit was not given the architectures after its Include' "$case_dir/packagekit-pacman.conf"
+grep -Fq "pacman-conf --config $case_dir/pacman.conf Architecture" "$case_dir/calls.log" ||
+	fail 'the architectures were not read from pacman.conf' "$case_dir/calls.log"
+[[ $(grep -Fxc "$quit_call" "$case_dir/calls.log") -eq 1 ]] ||
+	fail 'a running PackageKit was not asked to quit once after the change' "$case_dir/calls.log"
+grep -Fq 'x86_64,x86_64_v2,x86_64_v3' "$case_dir/out" ||
+	fail 'sync-packagekit did not say what it set' "$case_dir/out"
+
+# Run again (the pacman hook, every PackageKit or pacman upgrade): nothing changes.
+: >"$case_dir/calls.log"
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+	fail 'a second sync-packagekit failed' "$case_dir/out"
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/expected" ||
+	fail 'a second sync-packagekit changed the file' "$case_dir/packagekit-pacman.conf"
+grep -Fq busctl "$case_dir/calls.log" &&
+	fail 'PackageKit was asked to quit with nothing changed' "$case_dir/calls.log"
+[[ ! -s $case_dir/out ]] || fail 'an unchanged sync-packagekit printed something' "$case_dir/out"
+
+# pacman's list changes: the line follows it.
+arches='x86_64 x86_64_v2 x86_64_v3 x86_64_v4' run_helper "$case_dir" sync-packagekit >/dev/null 2>&1 ||
+	fail 'sync-packagekit failed on a v4 list'
+grep -Fxq 'Architecture = x86_64,x86_64_v2,x86_64_v3,x86_64_v4' "$case_dir/packagekit-pacman.conf" ||
+	fail 'the line did not follow pacman' "$case_dir/packagekit-pacman.conf"
+[[ $(grep -c '^Architecture' "$case_dir/packagekit-pacman.conf") -eq 1 ]] ||
+	fail 'the old line was left beside the new one' "$case_dir/packagekit-pacman.conf"
+
+# One architecture is what PackageKit works out itself: the line goes.
+: >"$case_dir/calls.log"
+arches=x86_64 run_helper "$case_dir" sync-packagekit >/dev/null 2>&1 ||
+	fail 'sync-packagekit failed on one architecture'
+fixture_packagekit_conf "$case_dir/clean"
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/clean" ||
+	fail 'one architecture did not put the file back' "$case_dir/packagekit-pacman.conf"
+grep -Fxq "$quit_call" "$case_dir/calls.log" ||
+	fail 'PackageKit was not asked to quit after the line went' "$case_dir/calls.log"
+
+# --remove (make uninstall) takes it out whatever pacman says.
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >/dev/null 2>&1
+arches=$v3_arches run_helper "$case_dir" sync-packagekit --remove >/dev/null 2>&1 ||
+	fail 'sync-packagekit --remove failed'
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/clean" ||
+	fail '--remove did not put the file back' "$case_dir/packagekit-pacman.conf"
+run_helper "$case_dir" sync-packagekit --bogus >"$case_dir/out" 2>&1 &&
+	fail 'sync-packagekit accepted an unknown option'
+grep -Fq 'Unknown sync-packagekit option' "$case_dir/out" ||
+	fail 'the unknown option was not named' "$case_dir/out"
+
+# Nothing is guessed: no PackageKit, an unknown layout, an unreadable pacman.conf
+# or an odd architecture leave the file alone, and the hook does not fail.
+case_dir=$(new_case packagekit-absent)
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+	fail 'sync-packagekit failed without PackageKit' "$case_dir/out"
+[[ ! -e $case_dir/packagekit-pacman.conf && ! -s $case_dir/out ]] ||
+	fail 'sync-packagekit acted without PackageKit installed' "$case_dir/out"
+grep -Fq busctl "$case_dir/calls.log" && fail 'PackageKit was asked to quit without being installed'
+
+case_dir=$(new_case packagekit-layout)
+printf '[options]\nHoldPkg = packagekit\n' >"$case_dir/packagekit-pacman.conf"
+cp "$case_dir/packagekit-pacman.conf" "$case_dir/orig"
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+	fail 'sync-packagekit failed on an unknown layout' "$case_dir/out"
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/orig" ||
+	fail 'sync-packagekit changed a file it does not recognise'
+grep -Fq 'does not include /etc/pacman.conf' "$case_dir/out" ||
+	fail 'the unknown layout was not reported' "$case_dir/out"
+
+case_dir=$(new_case packagekit-unreadable)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+cp "$case_dir/packagekit-pacman.conf" "$case_dir/orig"
+pacman_conf_fail=1 arches=$v3_arches run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+	fail 'sync-packagekit failed when pacman-conf did' "$case_dir/out"
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/orig" ||
+	fail "sync-packagekit changed the file without pacman's list"
+grep -Fq 'pacman-conf could not read' "$case_dir/out" ||
+	fail 'the pacman-conf failure was not reported' "$case_dir/out"
+# shellcheck disable=SC2016 # a literal $ in an architecture name is the point
+arches='x86_64 x86_64$v3' run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+	fail 'sync-packagekit failed on an odd architecture' "$case_dir/out"
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/orig" ||
+	fail "an odd architecture name was written to PackageKit's file"
+
+# add-repos and raise-level bring PackageKit along.
+case_dir=$(new_case packagekit-add-repos)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+arches=$v3_arches run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'add-repos failed with PackageKit installed' "$case_dir/out"
+grep -Fxq 'Architecture = x86_64,x86_64_v2,x86_64_v3' "$case_dir/packagekit-pacman.conf" ||
+	fail 'add-repos did not give PackageKit the architectures' "$case_dir/packagekit-pacman.conf"
+
+case_dir=$(new_case packagekit-raise-level)
+run_helper "$case_dir" add-repos --baseline >/dev/null 2>&1 || fail 'add-repos --baseline failed'
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+arches=$v3_arches run_helper "$case_dir" raise-level >"$case_dir/out" 2>&1 ||
+	fail 'raise-level failed with PackageKit installed' "$case_dir/out"
+grep -Fxq 'Architecture = x86_64,x86_64_v2,x86_64_v3' "$case_dir/packagekit-pacman.conf" ||
+	fail 'raise-level did not give PackageKit the architectures' "$case_dir/packagekit-pacman.conf"
+
+# A written-out list in pacman.conf: PackageKit would put it whole into the
+# server URLs, so it reads a copy with $arch as pacman expands it, the first one.
+# shellcheck disable=SC2016 # pacman's own variables, not the shell's
+copy_mark='# Lyona: pacman.conf with $arch as pacman expands it (lyona-cachyos sync-packagekit, #541)'
+case_dir=$(new_case packagekit-written-list)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+sed -i 's/^Architecture = x86_64$/Architecture = x86_64 x86_64_v2 x86_64_v3 x86_64_v4   # by hand/' "$case_dir/pacman.conf"
+arches='x86_64 x86_64_v2 x86_64_v3 x86_64_v4' run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1 ||
+	fail 'sync-packagekit failed on a written-out list' "$case_dir/out"
+copy="$case_dir/lyona-pacman.conf"
+printf '%s\n' '# PackageKit alpm backend configuration' '[options]' "$copy_mark" "Include = $copy" \
+	"$packagekit_mark" 'Architecture = x86_64,x86_64_v2,x86_64_v3,x86_64_v4' 'HoldPkg = packagekit' \
+	>"$case_dir/expected"
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/expected" ||
+	fail 'PackageKit was not pointed at the copy' "$case_dir/packagekit-pacman.conf"
+# The copy is pacman.conf line for line, but for one Architecture: the first.
+diff <(grep -v '^#' "$copy") <(sed 's/^Architecture = .*/Architecture = x86_64/' "$case_dir/pacman.conf") >"$case_dir/diff" ||
+	fail 'the copy is not pacman.conf with the first architecture' "$case_dir/diff"
+[[ $(grep -c '^Architecture' "$copy") -eq 1 ]] || fail 'the copy has more than one Architecture' "$copy"
+grep -Fq 'reading' "$case_dir/out" || fail 'sync-packagekit did not say PackageKit reads a copy' "$case_dir/out"
+
+# Unchanged: nothing is written and PackageKit is not asked to quit.
+: >"$case_dir/calls.log"
+arches='x86_64 x86_64_v2 x86_64_v3 x86_64_v4' run_helper "$case_dir" sync-packagekit >"$case_dir/out" 2>&1
+grep -Fq busctl "$case_dir/calls.log" && fail 'an unchanged copy asked PackageKit to quit' "$case_dir/calls.log"
+[[ ! -s $case_dir/out ]] || fail 'an unchanged copy printed something' "$case_dir/out"
+
+# A hand edit of pacman.conf (a repository added) reaches the copy at the next run.
+# shellcheck disable=SC2016 # pacman's own variables, not the shell's
+printf '\n[lyona-test]\nServer = https://example.invalid/$arch/$repo\n' >>"$case_dir/pacman.conf"
+arches='x86_64 x86_64_v2 x86_64_v3 x86_64_v4' run_helper "$case_dir" sync-packagekit >/dev/null 2>&1
+grep -Fqx '[lyona-test]' "$copy" || fail 'the copy did not follow an edit of pacman.conf' "$copy"
+grep -Fq busctl "$case_dir/calls.log" || fail 'a changed copy did not ask PackageKit to quit' "$case_dir/calls.log"
+
+# Back to "auto": PackageKit reads pacman.conf itself again, and the copy goes.
+sed -i 's/^Architecture = .*/Architecture = auto/' "$case_dir/pacman.conf"
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >/dev/null 2>&1 ||
+	fail 'sync-packagekit failed going back to auto'
+printf '%s\n' '# PackageKit alpm backend configuration' '[options]' 'Include = /etc/pacman.conf' \
+	"$packagekit_mark" 'Architecture = x86_64,x86_64_v2,x86_64_v3' 'HoldPkg = packagekit' >"$case_dir/expected"
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/expected" ||
+	fail 'going back to auto did not restore the Include' "$case_dir/packagekit-pacman.conf"
+[[ ! -e $copy ]] || fail 'the copy was left behind once PackageKit no longer reads it'
+
+# Two Architecture lines: pacman joins them, PackageKit would keep the last.
+case_dir=$(new_case packagekit-two-lines)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+sed -i 's/^Architecture = x86_64$/Architecture = x86_64\nArchitecture = x86_64_v3/' "$case_dir/pacman.conf"
+arches='x86_64 x86_64_v3' run_helper "$case_dir" sync-packagekit >/dev/null 2>&1 ||
+	fail 'sync-packagekit failed on two Architecture lines'
+grep -Fxq "Include = $case_dir/lyona-pacman.conf" "$case_dir/packagekit-pacman.conf" ||
+	fail 'two Architecture lines did not use the copy' "$case_dir/packagekit-pacman.conf"
+grep -Fxq 'Architecture = x86_64' "$case_dir/lyona-pacman.conf" ||
+	fail 'the copy does not keep the first architecture' "$case_dir/lyona-pacman.conf"
+[[ $(grep -c '^Architecture' "$case_dir/lyona-pacman.conf") -eq 1 ]] ||
+	fail 'the copy kept both Architecture lines' "$case_dir/lyona-pacman.conf"
+
+# A single written-out architecture is read the same by both: no copy.
+case_dir=$(new_case packagekit-one-word)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+arches=$v3_arches run_helper "$case_dir" sync-packagekit >/dev/null 2>&1
+grep -Fxq 'Include = /etc/pacman.conf' "$case_dir/packagekit-pacman.conf" ||
+	fail 'one architecture in pacman.conf used the copy' "$case_dir/packagekit-pacman.conf"
+[[ ! -e $case_dir/lyona-pacman.conf ]] || fail 'one architecture in pacman.conf wrote a copy'
+
+# --remove (make uninstall) puts the packaged file back from the copy mode too.
+case_dir=$(new_case packagekit-remove-copy)
+fixture_packagekit_conf "$case_dir/packagekit-pacman.conf"
+fixture_packagekit_conf "$case_dir/clean"
+sed -i 's/^Architecture = x86_64$/Architecture = x86_64 x86_64_v3/' "$case_dir/pacman.conf"
+arches='x86_64 x86_64_v3' run_helper "$case_dir" sync-packagekit >/dev/null 2>&1
+[[ -e $case_dir/lyona-pacman.conf ]] || fail 'the copy was not written before --remove'
+run_helper "$case_dir" sync-packagekit --remove >/dev/null 2>&1 || fail 'sync-packagekit --remove failed on the copy'
+cmp -s "$case_dir/packagekit-pacman.conf" "$case_dir/clean" ||
+	fail '--remove did not put the packaged file back' "$case_dir/packagekit-pacman.conf"
+[[ ! -e $case_dir/lyona-pacman.conf ]] || fail '--remove left the copy'
+
+# The drop-in: PackageKit's service syncs before it starts, never failing it.
+dropin="$repo/config/systemd/packagekit-lyona-architectures.conf"
+grep -Fxq '[Service]' "$dropin" || fail 'the drop-in has no [Service] section' "$dropin"
+grep -Fxq 'ExecStartPre=-@PREFIX@/bin/lyona-cachyos sync-packagekit' "$dropin" ||
+	fail 'the drop-in does not sync before PackageKit starts, failure allowed' "$dropin"
 
 # --- install.sh exposes the options and defaults to leaving Arch alone -------
 os_release="$work/os-release"
