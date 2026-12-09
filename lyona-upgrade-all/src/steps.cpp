@@ -4,6 +4,8 @@
 #include "steps.hpp"
 #include "steps/common.hpp"
 
+#include <algorithm>
+
 namespace upgrade_all {
 
 StepResult StepContext::run_all(const std::vector<Command> &commands) const
@@ -14,7 +16,8 @@ StepResult StepContext::run_all(const std::vector<Command> &commands) const
 		// next command does not start without the user's say.
 		if (exit.interrupted)
 			return StepResult::failed(display(command.argv) + " was stopped by Ctrl-C", true);
-		if (!exit.ok() && !command.may_fail)
+		bool also_ok = std::find(command.also_ok.begin(), command.also_ok.end(), exit.status) != command.also_ok.end();
+		if (!exit.ok() && !also_ok && !command.may_fail)
 			return StepResult::failed(display(command.argv) + " exited with " + std::to_string(exit.status));
 	}
 	return StepResult::ok();
@@ -170,6 +173,35 @@ const std::vector<Step> &implemented_steps()
 		{"tpack", "tpack", in_home<step_tpack>},
 		{"yadm", "yadm", in_home<step_yadm>},
 		{"yazi", "Yazi", in_home<step_yazi>},
+		// The rest: remote hosts, services, firmware, AI tools and others
+		// (#568), by name.
+		{"adless", "Adless", in_home<step_adless>},
+		{"antigravity_cli", "Antigravity CLI", in_home<step_antigravity_cli>},
+		{"auto_cpufreq", "auto-cpufreq", in_home<step_auto_cpufreq>},
+		{"certbot", "Certbot", in_home<step_certbot>},
+		{"clam_av_db", "ClamAV databases", in_home<step_clam_av_db>},
+		{"claude_code", "Claude Code", in_home<step_claude_code>},
+		{"claude_code_plugins", "Claude Code plugins", in_home<step_claude_code_plugins>},
+		{"codex", "Codex", in_home<step_codex>},
+		{"crowdsec_hub", "CrowdSec hub", in_home<step_crowdsec_hub>},
+		{"cursor_agent", "Cursor Agent", in_home<step_cursor_agent>},
+		{"firmware", "Firmware", in_home<step_firmware>},
+		{"hermes_agent", "Hermes Agent", in_home<step_hermes_agent>},
+		{"jetpack", "jetpack", in_home<step_jetpack>},
+		{"lensfun", "Lensfun", in_home<step_lensfun>},
+		{"lerd", "Lerd", in_home<step_lerd>},
+		{"lucid_link", "LucidLink", in_home<step_lucid_link>},
+		{"mandb", "Manual pages", in_home<step_mandb>},
+		{"ollama", "Ollama", in_home<step_ollama>},
+		{"opencode", "OpenCode", in_home<step_opencode>},
+		{"pi", "pi", in_home<step_pi>},
+		{"pre_commit_gc", "pre-commit gc", in_home<step_pre_commit_gc>},
+		{"protonplus", "ProtonPlus", in_home<step_protonplus>},
+		{"protonup", "protonup", in_home<step_protonup>},
+		{"remotes", "Remote hosts", in_home<step_remotes>},
+		{"restarts", "Restarts", in_home<step_restarts>},
+		{"rtcl", "rtcl", in_home<step_rtcl>},
+		{"skills", "Skills", in_home<step_skills>},
 	};
 	return steps;
 }

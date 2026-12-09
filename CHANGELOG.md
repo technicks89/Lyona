@@ -59,6 +59,13 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   skills, krew, Helm, hyprpm, GNOME Shell extensions, Cinnamon spices,
   DankMaterialShell plugins, PowerShell modules, Atuin, gcloud, Spicetify,
   tldr, getnf, maza and Fossil.
+  And the rest (#568): remote hosts over ssh (`misc.remote_topgrades`,
+  `--remote-host-limit`), firmware (fwupd), Certbot, ClamAV and CrowdSec
+  databases, Lensfun, man-db, needrestart (list only), auto-cpufreq, Adless,
+  Claude Code and its plugins, Codex, Cursor Agent, Antigravity, Hermes
+  Agent, OpenCode, Pi, Ollama models, skills, ProtonPlus and protonup, Lerd,
+  LucidLink, pre-commit, jetpack and rtcl. `audit` and `tailscale` (not run
+  by Topgrade on Linux) and `sera` (not identified) are left out.
   The Kakoune step now waits for every plug.kak result and fails on a
   failed pull or post-update hook, which it missed before (#573).
   `lyona-upgrade-all --list-steps` shows which of Topgrade's steps are

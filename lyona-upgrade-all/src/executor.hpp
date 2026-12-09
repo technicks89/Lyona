@@ -24,6 +24,9 @@ struct Command {
 	bool may_fail = false;
 	// Set in its environment only (CARGO_INSTALL_OPTS and the like).
 	std::vector<std::pair<std::string, std::string>> env = {};
+	// Exit statuses that also mean success: the tool's own "nothing to do"
+	// (fwupdmgr's 2).
+	std::vector<int> also_ok = {};
 };
 
 // The outcome of one command.

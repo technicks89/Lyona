@@ -21,6 +21,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <regex>
 #include <set>
 #include <sstream>
 
@@ -52,6 +53,7 @@ struct Options {
 	std::optional<std::string> config;
 	int verbosity = 0;
 	bool edit_config = false, config_reference = false, list_steps = false;
+	std::string remote_host_limit;
 };
 
 struct Ran {
@@ -254,6 +256,8 @@ int main(int argc, char **argv)
 		->type_name("NAME");
 	app.add_option("--env", options.env, "Set environment variables for every step")->type_name("NAME=VALUE");
 	app.add_flag("--show-skipped", options.show_skipped, "List skipped steps and why");
+	app.add_option("--remote-host-limit", options.remote_host_limit, "Run the remotes step only on hosts matching REGEX")
+		->type_name("REGEX");
 	app.add_option("--config", options.config, "Read this file instead of the default")->type_name("PATH");
 	app.add_flag_function("-v,--verbose", [&](std::int64_t count) { options.verbosity = static_cast<int>(count); },
 		"Show every command run (-vv: and every check)");
@@ -305,6 +309,17 @@ int main(int argc, char **argv)
 	} catch (const std::exception &error) {
 		std::cerr << "lyona-upgrade-all: " << error.what() << '\n';
 		return kUsage;
+	}
+
+	if (!options.remote_host_limit.empty()) {
+		try {
+			std::regex check(options.remote_host_limit);
+		} catch (const std::regex_error &) {
+			std::cerr << "lyona-upgrade-all: --remote-host-limit: not a regular expression: " << options.remote_host_limit
+				  << '\n';
+			return kUsage;
+		}
+		config.remote_host_limit = options.remote_host_limit;
 	}
 
 	// Flags win over the file. --custom-commands chooses what runs, so the
