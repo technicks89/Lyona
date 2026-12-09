@@ -137,7 +137,8 @@ and
 .B vim.vim_pack_prune
 removes inactive vim.pack packages first.
 kakoune runs plug.kak's
-.BR plug\-update ,
+.B plug\-update
+and waits for every plugin's result, failing when plug.kak reports an error;
 micro updates its plugins, and atom runs
 .BR "apm upgrade" .
 JetBrains Toolbox and Zed update themselves and are left out.
@@ -159,7 +160,8 @@ profile, or else runs
 .B nix-channel \-\-update
 and
 .BR "nix-env \-\-upgrade" ;
-Nix itself is upgraded only when its own installer put it in the Nix store.
+Nix itself is upgraded only from a nix-env profile (one with manifest.nix),
+as nix upgrade-nix allows.
 home_manager uses nh when installed
 .RB ( misc.nix_handler ),
 else home-manager.

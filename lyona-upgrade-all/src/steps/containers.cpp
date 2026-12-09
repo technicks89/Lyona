@@ -14,7 +14,9 @@
 //   running" when the VM is stopped.
 // - Docker CLI reference (docker/cli docs/reference/commandline): `image ls
 //   --format`, `image inspect --format`, `pull --platform`, `system prune
-//   --force`. Podman (podman-pull(1), podman-system-prune(1)): the same.
+//   --force`, and the image's Variant. Podman (podman-pull(1),
+//   podman-system-prune(1), podman-image-inspect(1)): the same, without a
+//   variant; Arch's podman-docker installs it as `docker`.
 // - distrobox (docs/usage/distrobox-upgrade.md): `distrobox upgrade --all`
 //   or named containers; `--root`.
 // - Toolbx (containers/toolbox doc/toolbox-list.1.md, toolbox-run.1.md):
@@ -70,6 +72,15 @@ StepResult step_containers(const StepContext &context)
 		return argv;
 	};
 	StepResult failed;
+	// Docker's inspect has a platform variant (linux/arm/v6); Podman, also
+	// when it stands in as `docker` (podman-docker), documents none.
+	bool variant = false;
+	if (runtime == "docker") {
+		auto version = probe(context, {*tool, "--version"}, failed);
+		if (!version)
+			return failed;
+		variant = version->find("podman") == std::string::npos && version->find("Podman") == std::string::npos;
+	}
 	auto listed = read_output(context, prefixed({*tool, "image", "ls", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}"}),
 		failed);
 	if (!listed)
@@ -89,9 +100,9 @@ StepResult step_containers(const StepContext &context)
 		if (skip)
 			continue;
 		// Pull the image for the platform it was pulled for.
-		auto platform = read_output(context, prefixed({*tool, "image", "inspect", id, "--format",
-							   "{{.Os}}/{{.Architecture}}"}),
-			failed);
+		std::string format = variant ? "{{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}"
+					     : "{{.Os}}/{{.Architecture}}";
+		auto platform = read_output(context, prefixed({*tool, "image", "inspect", id, "--format", format}), failed);
 		if (!platform)
 			return failed;
 		commands.push_back({{*tool, "pull", image, "--platform", first_line(*platform)}, sudo});
@@ -256,12 +267,18 @@ StepResult vagrant_project(const StepContext &context, const std::string &vagran
 			else
 				inside = context.run_all({run_inside});
 		}
-		// Put a machine this step started back as it was, also after a failure.
+		// Put a machine this step started back as it was (a saved one is
+		// suspended again), also after a failure; a Ctrl-C then still counts.
 		if (!running) {
+			bool back_to_suspend = suspend || machine.state == "saved";
 			StepResult down = context.run_all(
-				{{{vagrant, suspend ? "suspend" : "halt", machine.name}, false, false, false, env}});
-			if (inside.outcome == Outcome::Ok && down.outcome != Outcome::Ok)
-				inside = down;
+				{{{vagrant, back_to_suspend ? "suspend" : "halt", machine.name}, false, false, false, env}});
+			if (down.outcome != Outcome::Ok) {
+				if (inside.outcome == Outcome::Ok)
+					inside = down;
+				else if (down.interrupted)
+					inside.interrupted = true;
+			}
 		}
 		if (inside.outcome != Outcome::Ok)
 			return inside;

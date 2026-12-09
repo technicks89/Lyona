@@ -975,8 +975,10 @@ package group yet.
   `PlugUpdate!`), Vundle, NeoBundle, dein, minpac, lazy.nvim, packer and
   vim.pack (`vim.vim_pack_prune` removes inactive packages first) the
   configuration loads; also The Ultimate vimrc and voom. Kakoune with
-  plug.kak, micro's plugins, and Atom's apm (archived, 2022). JetBrains
-  Toolbox and Zed are left out.
+  plug.kak (#573: `plug-update` in a headless session that ends only when
+  every plugin in plug.kak's `*plug*` buffer has a final status; an `Error`
+  there fails the step, with the lines in its reason), micro's plugins, and
+  Atom's apm (archived, 2022). JetBrains Toolbox and Zed are left out.
 - **`config_update` (#565):** after `system`, `pacdiff --sudo` merges
   `.pacnew` and `.pacsave` files, only when `pacdiff -o` lists some, in a
   terminal, and with pacdiff's diff program (`DIFFPROG`, else `vim -d`, or
@@ -994,22 +996,25 @@ package group yet.
     later.
   - Nix: `nix profile upgrade --all` for a `nix profile` profile, else
     `nix-channel --update` and `nix-env --upgrade` (`linux.nix_env_arguments`).
-    Nix itself only when its installer put it in the Nix store:
-    `nix upgrade-nix`, with sudo and `--profile` for the multi-user install in
-    `/nix/var/nix/profiles/default`; pacman's nix is `system`'s. Home Manager:
+    Nix itself, as `nix upgrade-nix` allows: only when the profile nix-env
+    is found in is nix-env's (`manifest.nix`, not `nix profile`'s
+    `manifest.json`), with sudo and `--profile` for the multi-user install in
+    `/nix/var/nix/profiles/default`; pacman's /usr/bin/nix is `system`'s. Home Manager:
     `nh home switch` when nh is installed (`misc.nix_handler`), else
     `home-manager switch` with `linux.home_manager_arguments`; those are
     home-manager's, so with `autodetect` they pick it over nh.
   - Containers and VMs: every tagged Docker (or `containers.runtime`) image is
-    pulled again for its own platform, except `containers.ignored_containers`;
+    pulled again for its own platform (with Docker's variant, not when
+    `docker` is Podman), except `containers.ignored_containers`;
     `containers.system_prune` and `containers.use_sudo`. distrobox: `distrobox
     upgrade --all` (or `distrobox.containers`, `--root` with
     `distrobox.use_root`). Toolbx: in each container, the host's
     lyona-upgrade-all (through /run/host) with `--only system`, which only
     supports Arch containers. Vagrant: in each `vagrant.directories` project,
     each created machine runs lyona-upgrade-all over `vagrant ssh` when it has it
-    (started first and halted or, with `vagrant.always_suspend`, suspended
-    after, unless `vagrant.power_on = false`); then outdated boxes are updated
+    (started first and halted or, when it was saved or with
+    `vagrant.always_suspend`, suspended after, unless `vagrant.power_on =
+    false`); then outdated boxes are updated
     and old ones pruned (`vagrant box prune` asks before removing a version
     in use; `--force` is never passed). `sudo waydroid upgrade` once Waydroid is set up;
     `colima update` (a stopped VM is a note).

@@ -275,28 +275,53 @@ run --only nix
 expect_status 0
 expect_log "nix --extra-experimental-features nix-command config show use-xdg-base-directories" \
 	"nix --extra-experimental-features nix-command flakes profile upgrade --all"
-# The installer's single-user Nix (a store path in ~/.nix-profile) upgrades
-# itself as the user.
+# The installer's single-user Nix: a nix-env profile (manifest.nix) whose
+# bin/nix is found first upgrades Nix as the user.
 fresh
-mkdir -p "$root/nix/store/abc-nix/bin"
-tool_in "$root/nix/store/abc-nix/bin" nix
-ln -s "$root/nix/store/abc-nix/bin/nix" "$fake/nix"
-tool nix-env
+mkdir -p "$work/home/.nix-profile/bin"
+: >"$work/home/.nix-profile/manifest.nix"
+tool_in "$work/home/.nix-profile/bin" nix
+tool_in "$work/home/.nix-profile/bin" nix-env
+extra_env+=(PATH="$work/home/.nix-profile/bin:$fake:$sysbin")
 run --only nix
 expect_status 0
 expect_log "nix --extra-experimental-features nix-command config show use-xdg-base-directories" \
 	"nix upgrade-nix" "nix-env --upgrade"
+# The profile comes from where nix-env is, as upgrade-nix finds it: a nix
+# found elsewhere first (a link in ~/.local/bin) still upgrades it.
+fresh
+mkdir -p "$work/home/.nix-profile/bin"
+: >"$work/home/.nix-profile/manifest.nix"
+tool nix
+tool_in "$work/home/.nix-profile/bin" nix-env
+extra_env+=(PATH="$fake:$work/home/.nix-profile/bin:$sysbin")
+run --only nix
+expect_status 0
+expect_log "nix --extra-experimental-features nix-command config show use-xdg-base-directories" \
+	"nix upgrade-nix" "nix-env --upgrade"
+# A `nix profile` profile (manifest.json) cannot use upgrade-nix: only its
+# packages are upgraded.
+fresh
+mkdir -p "$work/home/.nix-profile/bin"
+printf '{}\n' >"$work/home/.nix-profile/manifest.json"
+tool_in "$work/home/.nix-profile/bin" nix
+extra_env+=(PATH="$work/home/.nix-profile/bin:$fake:$sysbin")
+run --only nix
+expect_status 0
+expect_log "nix --extra-experimental-features nix-command config show use-xdg-base-directories" \
+	"nix --extra-experimental-features nix-command flakes profile upgrade --all"
 # The multi-user install, in the default profile: with sudo.
 fresh
-mkdir -p "$root/nix/store/abc-nix/bin" "$root/nix/var/nix/profiles/default/bin"
-tool_in "$root/nix/store/abc-nix/bin" nix
-ln -s "$root/nix/store/abc-nix/bin/nix" "$root/nix/var/nix/profiles/default/bin/nix"
+mkdir -p "$root/nix/var/nix/profiles/default/bin"
+: >"$root/nix/var/nix/profiles/default/manifest.nix"
+tool_in "$root/nix/var/nix/profiles/default/bin" nix
+tool_in "$root/nix/var/nix/profiles/default/bin" nix-env
 extra_env+=(PATH="$root/nix/var/nix/profiles/default/bin:$fake:$sysbin")
 run --only nix
 expect_status 0
 expect_log "nix --extra-experimental-features nix-command config show use-xdg-base-directories" \
 	"sudo $root/nix/var/nix/profiles/default/bin/nix upgrade-nix --profile $root/nix/var/nix/profiles/default" \
-	"nix upgrade-nix --profile $root/nix/var/nix/profiles/default"
+	"nix upgrade-nix --profile $root/nix/var/nix/profiles/default" "nix-env --upgrade"
 
 # ── pacdef: 1.0 and later ────────────────────────────────────────────────
 
@@ -368,12 +393,19 @@ tool docker "$images"
 printf '[containers]\nignored_containers = ["docker.io*"]\nsystem_prune = true\n' | config
 run --only containers
 expect_status 0
-expect_log "docker image ls --format {{.Repository}}:{{.Tag}} {{.ID}}" \
-	"docker image inspect a1 --format {{.Os}}/{{.Architecture}}" \
-	"docker image inspect c3 --format {{.Os}}/{{.Architecture}}" \
+expect_log "docker --version" "docker image ls --format {{.Repository}}:{{.Tag}} {{.ID}}" \
+	"docker image inspect a1 --format {{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}" \
+	"docker image inspect c3 --format {{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}" \
 	"docker pull archlinux:latest --platform linux/amd64" \
 	"docker pull ghcr.io/x/y:1 --platform linux/amd64" \
 	"docker system prune --force"
+# Podman standing in as `docker` (podman-docker): no variant.
+fresh
+tool docker 'case $1 in --version) echo "podman version 5.3.0" ;; image) case $2 in ls) echo "archlinux:latest a1" ;; inspect) echo linux/amd64 ;; esac ;; esac'
+run --only containers
+expect_status 0
+expect_log "docker --version" "docker image ls --format {{.Repository}}:{{.Tag}} {{.ID}}" \
+	"docker image inspect a1 --format {{.Os}}/{{.Architecture}}" "docker pull archlinux:latest --platform linux/amd64"
 fresh
 tool podman "$images"
 printf '[containers]\nruntime = "podman"\nuse_sudo = true\nignored_containers = ["*"]\n' | config
@@ -452,6 +484,14 @@ run --only vagrant
 expect_status 0
 assert_contains "$out" "default in $work/project is poweroff (vagrant.power_on is off)"
 assert_not_contains "$log" 'vagrant up'
+# A saved (suspended) machine is suspended again, not halted.
+fresh
+tool vagrant "${vagrant/'1700000000,default,state,poweroff'/'1700000000,default,state,saved'}"
+printf '[vagrant]\ndirectories = ["%s"]\n' "$work/project" | config
+run --only vagrant
+expect_status 0
+assert_contains "$log" "vagrant suspend default"
+assert_not_contains "$log" "vagrant halt"
 # A dry run does not probe a machine it only pretended to start; it shows
 # what would run inside.
 fresh

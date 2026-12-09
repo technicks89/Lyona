@@ -30,7 +30,9 @@
 // - LURE (github.com/Arsen6331/lure, upgrade.go): `lure upgrade`; it elevates
 //   itself with sudo or doas.
 // - Nix manual (nix-env.html, nix3-profile-upgrade, nix3-config-show, the
-//   use-xdg-base-directories setting, src/nix/upgrade-nix.md):
+//   use-xdg-base-directories setting, src/nix/upgrade-nix.md) and
+//   src/nix/upgrade-nix.cc (the profile is found from nix-env on PATH, and
+//   must have manifest.nix, not manifest.json):
 //   `nix-channel --update`, `nix-env --upgrade`; a profile with manifest.json
 //   is `nix profile`'s, upgraded with `nix profile upgrade --all`; `nix
 //   upgrade-nix` (as root for the multi-user install, `--profile`).
@@ -227,13 +229,14 @@ StepResult step_nix(const StepContext &context)
 	if (!nix)
 		return not_installed("nix");
 	std::vector<Command> commands;
-	// Nix itself, only when its installer put it in a Nix profile; pacman's
-	// nix is the system step's.
-	std::error_code error;
-	std::string resolved = fs::canonical(*nix, error).string();
-	const std::string profile = system_path("/nix/var/nix/profiles/default");
-	if (!error && resolved.rfind(system_path("/nix/store/"), 0) == 0) {
-		if (*nix == profile + "/bin/nix")
+	// Nix itself, as upgrade-nix allows it: it finds the profile from where
+	// nix-env is (PROFILE/bin/nix-env), which must be nix-env's (manifest.nix)
+	// and not `nix profile`'s (manifest.json). pacman's /usr/bin is the
+	// system step's.
+	auto nix_env = which("nix-env");
+	std::string profile = nix_env ? fs::path(*nix_env).parent_path().parent_path().string() : std::string();
+	if (!profile.empty() && exists(profile + "/manifest.nix") && !exists(profile + "/manifest.json")) {
+		if (profile == system_path("/nix/var/nix/profiles/default"))
 			commands.push_back({{*nix, "upgrade-nix", "--profile", profile}, true});
 		else
 			commands.push_back({{*nix, "upgrade-nix"}});
