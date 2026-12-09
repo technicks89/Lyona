@@ -1191,8 +1191,11 @@ are therefore frozen: a release may add to them, never rename or drop them
 `config.h`, built as root), `dwm` (the one that does, built as `lyona-build`),
 `clean` and `install-system`. Variables, read with `make --eval`:
 `INSTALL_COMMAND_NAMES`, `THUMB`, `PRIVILEGED_HELPERS`, `CAPITAINE_DARK_THEME`,
-`CAPITAINE_LIGHT_THEME`, `POLKIT_ACTIONS` and `GTK_THEME_IDS` (the palettes of
-`config/themes.toml`, one GTK theme each). Only `dwm.c` includes `config.h`.
+`CAPITAINE_LIGHT_THEME`, `POLKIT_ACTIONS`, `GTK_THEME_IDS` (the palettes of
+`config/themes.toml`, one GTK theme each) and `RETIRED_COMMAND_NAMES` (the
+commands `install-system` removes, which the helper backs up when installed so
+a rollback restores them; it may be empty, #569). Only `dwm.c` includes
+`config.h`.
 The record's layout fields above are part of the same contract.
 `tests/test-update-root-contract.sh` runs the previous release's helper's reads
 against the current tree.

@@ -213,7 +213,10 @@ RETIRED_LIB_NAMES = dev-sync-install.sh
 # Commands installed before and no longer, removed from PREFIX/bin on install:
 # power-management.sh changed /etc/tlp.conf and sysctl as root, outside the
 # Settings model's preview and recovery (#282); Settings > Power is the way.
-RETIRED_COMMAND_NAMES = power-management.sh install-topgrade
+# install-herdr went with Herdr (#552), install-topgrade with Topgrade (#569).
+# The root helper backs up those still installed before an update removes
+# them, so a rollback puts them back.
+RETIRED_COMMAND_NAMES = power-management.sh install-herdr install-topgrade
 # The session scripts dwm runs at login and logout, not commands: executable,
 # in LIB_DIR, where dwm finds them from its own location (S12-13 step 3). Before,
 # only a per-user copy existed, so an account that never ran install-user had

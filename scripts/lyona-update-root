@@ -290,7 +290,7 @@ prune_system_backups() {
 # from); the contents come from the live system, read by root.
 backup_system_files() {
 	local tree=$1 id=$2 dir name path out
-	local -a names helpers themes policies palettes
+	local -a names retired helpers themes policies palettes
 	valid_backup_id "$id" || die "malformed backup id: $id"
 	prepare_system_backups_root ||
 		die "$system_backups_root is not a private root-owned directory; refusing to back up into it"
@@ -301,6 +301,12 @@ backup_system_files() {
 	out=$(tree_make_values "$tree" 'dwm $(THUMB) $(INSTALL_COMMAND_NAMES)') ||
 		die "could not read the installed command list from the new release"
 	mapfile -t names < <(awk 'NF' <<<"$out")
+	# The commands the new release retires, which its install-system removes
+	# (RETIRED_COMMAND_NAMES): backed up when installed, so a rollback puts them
+	# back. A release without the list, or with it empty, retires none.
+	# shellcheck disable=SC2016
+	out=$(tree_make_values "$tree" '$(RETIRED_COMMAND_NAMES)') || out=''
+	mapfile -t retired < <(awk 'NF' <<<"$out")
 	# shellcheck disable=SC2016
 	out=$(tree_make_values "$tree" '$(notdir $(PRIVILEGED_HELPERS))') ||
 		die "could not read the privileged helper list from the new release"
@@ -381,6 +387,15 @@ backup_system_files() {
 			printf '%s\n' "$path" >&3
 		fi
 	done >"$dir/manifest" 3>"$dir/added"
+	# Retired commands only when installed: one that is not is not the new
+	# release's to add, so never counted as added.
+	for name in "${retired[@]}"; do
+		[[ $name =~ ^[A-Za-z0-9._+-]+$ ]] || continue
+		path=${install_prefix#/}/bin/$name
+		if [[ -e /$path || -L /$path ]] && ! grep -Fxq -- "$path" "$dir/manifest"; then
+			printf '%s\n' "$path" >>"$dir/manifest"
+		fi
+	done
 	chmod 0600 -- "$dir/manifest" "$dir/added"
 
 	# --verbatim-files-from: a manifest line is a path, never a tar option (#336).

@@ -153,7 +153,9 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 - A `topgrade-bin` an earlier install put on the system stays, as your own
   package, and `yay` keeps updating it; remove it with
   `sudo pacman -Rns topgrade-bin` if you no longer want it. `install-topgrade`
-  is removed. `~/.config/topgrade.toml` is never changed: the first
+  is removed; rolling back to an earlier 2026.11 release does not put it back,
+  because that update's backup is taken by the earlier release's helper.
+  `~/.config/topgrade.toml` is never changed: the first
   `lyona-upgrade-all` run in a terminal offers to import it. If it has a
   `[commands]` entry that runs `lyona-update`, delete it from
   `~/.config/lyona/upgrade-all.toml` after the import: the `lyona` step does
@@ -161,6 +163,12 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- `lyona-update rollback` puts back a command the rolled-back update removed
+  because its release retired it (such as `install-topgrade`). The backup
+  before an update held only the commands the new release installs. This
+  applies to updates from this release on (#569).
+- An update removes the `install-herdr` command an earlier release installed;
+  it stayed behind after Herdr was dropped (#552).
 - Settings > System: **Install updates** works with the CachyOS repositories.
   PackageKit read `Architecture = auto` as `x86_64` alone, so it refused every
   package from a CachyOS `-v3`/`-v4` repository and Settings said "package

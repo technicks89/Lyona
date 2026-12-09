@@ -513,9 +513,11 @@ assert_no_file "$work/xdg/lyona/upgrade-all.toml"
 
 # On a terminal: yes copies it, Topgrade's file is unchanged, and it is asked
 # once; no writes a file that records the answer.
+# script(1) starts $SHELL, else the account's login shell: nologin for CI's
+# nobody. Hence SHELL=/bin/sh, as the other script(1) tests set it.
 import_run() {
 	printf '%s\n' "$1" | /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
-		TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1
+		SHELL=/bin/sh TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1
 }
 if [[ -x /usr/bin/script ]]; then
 	for answer in y n; do
@@ -524,7 +526,7 @@ if [[ -x /usr/bin/script ]]; then
 		cp "$work/topgrade.before" "$work/xdg/topgrade.toml"
 		rm -f "$work/xdg/lyona/upgrade-all.toml"
 		printf '%s\n' "$answer" | /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
-			TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1 ||
+			SHELL=/bin/sh TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1 ||
 			fail "the import run failed: $(cat "$out")"
 		cmp -s "$work/topgrade.before" "$work/xdg/topgrade.toml" || fail "Topgrade's file was changed"
 		assert_file "$work/xdg/lyona/upgrade-all.toml"
@@ -539,7 +541,7 @@ if [[ -x /usr/bin/script ]]; then
 		fi
 		: >"$log"
 		printf '' | /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
-			TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1 || true
+			SHELL=/bin/sh TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1 || true
 		assert_not_contains "$out" 'Import Topgrade'
 	done
 
