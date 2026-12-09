@@ -414,7 +414,8 @@ StepResult step_vim(const StepContext &context)
 // Error line goes to the file $LYONA_PLUG_KAK_ERRORS and makes the exit
 // status 1. Ten minutes at most: a session held by a hung pull or hook
 // cannot take a kill, so then the session and every process under it get
-// SIGTERM. A session that ends some other way ends the script too.
+// SIGTERM, and SIGKILL five seconds later, the session itself last. The look at the buffer runs no
+// hooks (a user's write hooks would run on it). A session that ends some other way ends the script too.
 // LYONA_PLUG_KAK_TIMEOUT (seconds) is for the tests only.
 const char *const kPlugKakUpdate = R"kak((
 	kak_pid=$PPID
@@ -433,21 +434,41 @@ const char *const kPlugKakUpdate = R"kak((
 		printf 'kill %s\n' "$1" | kak -p "$kak_session"
 		exit
 	}
-	stop_tree() {
-		for child in $(ps -o pid= --ppid "$1" 2>/dev/null); do stop_tree "$child"; done
-		kill -TERM "$1" 2>/dev/null
+	# The processes under one, deepest first (a subshell: each call keeps
+	# its own child).
+	under() (
+		for child in $(ps -o pid= --ppid "$1" 2>/dev/null); do
+			under "$child"
+			printf '%s\n' "$child"
+		done
+	)
+	# SIGTERM, then SIGKILL for what is left after five seconds.
+	stop() {
+		kill -TERM "$@" 2>/dev/null
+		n=0
+		while [ $n -lt 50 ]; do
+			alive=
+			for pid in "$@"; do kill -0 "$pid" 2>/dev/null && alive="$alive $pid"; done
+			[ -n "$alive" ] || return 0
+			sleep 0.1
+			n=$((n + 1))
+		done
+		kill -KILL $alive 2>/dev/null
 	}
 	timed_out() {
 		still_there
 		report "not finished after ${limit}s"
 		[ -z "$dir" ] || rm -rf "$dir"
-		stop_tree "$kak_pid"
+		# What runs under the session first, then the session.
+		pids=$(under "$kak_pid")
+		[ -z "$pids" ] || stop $pids
+		stop "$kak_pid"
 		exit
 	}
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/lyona-plug.XXXXXX") || { dir=; report 'cannot make a temporary folder'; end_session 1; }
 	snapshot() {
 		rm -f "$dir/buffer" "$dir/done"
-		printf '%s\n' "try %{ evaluate-commands -buffer *plug* %{ write -force %{$dir/buffer} } }; echo -to-file %{$dir/done} done" | kak -p "$kak_session"
+		printf '%s\n' "try %{ evaluate-commands -no-hooks -buffer *plug* %{ write -force %{$dir/buffer} } }; echo -to-file %{$dir/done} done" | kak -p "$kak_session"
 		while [ ! -e "$dir/done" ]; do
 			still_there
 			[ $(($(date +%s) - start)) -lt "$limit" ] || timed_out
@@ -473,6 +494,10 @@ const char *const kPlugKakUpdate = R"kak((
 		sleep 0.1
 		snapshot
 	done
+	if [ -z "$current" ]; then
+		report 'its *plug* buffer is gone'
+		end_session 1
+	fi
 	errors=$(printf '%s\n' "$current" | grep -E ': .*Error')
 	[ -z "$errors" ] && end_session 0
 	printf '%s\n' "$errors" >>"$LYONA_PLUG_KAK_ERRORS"
@@ -500,14 +525,15 @@ StepResult step_kakoune(const StepContext &context)
 	StepResult result = context.run_all({{{*kak, "-ui", "dummy", "-e",
 		std::string("plug-list noupdate; nop %sh{ ") + kPlugKakUpdate + " }"},
 		false, false, false, {{"LYONA_PLUG_KAK_ERRORS", errors}}}});
+	if (context.executor.dry())
+		return result;
 	std::ifstream file(errors);
 	std::string line, lines;
 	while (std::getline(file, line))
 		if (!line.empty())
 			lines += (lines.empty() ? "" : "; ") + line;
 	file.close();
-	if (!context.executor.dry())
-		std::remove(errors.c_str());
+	std::remove(errors.c_str());
 	if (!result.interrupted && !lines.empty())
 		result = StepResult::failed("plug.kak: " + lines);
 	return result;

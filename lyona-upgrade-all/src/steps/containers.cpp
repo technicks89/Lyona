@@ -14,7 +14,8 @@
 //   running" when the VM is stopped.
 // - Docker CLI reference (docker/cli docs/reference/commandline): `image ls
 //   --format`, `image inspect --format`, `pull --platform`, `system prune
-//   --force`, and the image's Variant. Podman (podman-pull(1),
+//   --force`, and the image's Variant and RepoDigests (empty for an image
+//   built locally). Podman (podman-pull(1),
 //   podman-system-prune(1), podman-image-inspect(1)): the same, without a
 //   variant; Arch's podman-docker installs it as `docker`.
 // - distrobox (docs/usage/distrobox-upgrade.md): `distrobox upgrade --all`
@@ -99,13 +100,19 @@ StepResult step_containers(const StepContext &context)
 			skip = skip || fnmatch(pattern.c_str(), image.c_str(), 0) == 0;
 		if (skip)
 			continue;
-		// Pull the image for the platform it was pulled for.
-		std::string format = variant ? "{{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}"
-					     : "{{.Os}}/{{.Architecture}}";
-		auto platform = read_output(context, prefixed({*tool, "image", "inspect", id, "--format", format}), failed);
-		if (!platform)
+		// Pull the image for the platform it was pulled for. One with no
+		// registry digest was never pulled (built here), so it is left alone.
+		std::string format = std::string("{{len .RepoDigests}} ") +
+			(variant ? "{{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}" : "{{.Os}}/{{.Architecture}}");
+		auto inspected = read_output(context, prefixed({*tool, "image", "inspect", id, "--format", format}), failed);
+		if (!inspected)
 			return failed;
-		commands.push_back({{*tool, "pull", image, "--platform", first_line(*platform)}, sudo});
+		std::istringstream fields(first_line(*inspected));
+		std::string digests, platform;
+		fields >> digests >> platform;
+		if (digests == "0")
+			continue;
+		commands.push_back({{*tool, "pull", image, "--platform", platform}, sudo});
 	}
 	if (config_bool(context.config, "containers", "system_prune", false))
 		commands.push_back({{*tool, "system", "prune", "--force"}, sudo});
@@ -230,6 +237,8 @@ StepResult vagrant_project(const StepContext &context, const std::string &vagran
 	bool suspend = config_bool(context.config, "vagrant", "always_suspend", false);
 	for (const auto &machine : vagrant_machines(status.output)) {
 		bool running = machine.state == "running";
+		Command put_back{{vagrant, suspend || machine.state == "saved" ? "suspend" : "halt", machine.name}, false, false,
+			false, env};
 		// Never built: `vagrant up` would create and provision it.
 		if (machine.state == "not_created") {
 			notes.push_back(machine.name + " in " + folder + " is not created");
@@ -241,8 +250,13 @@ StepResult vagrant_project(const StepContext &context, const std::string &vagran
 		}
 		if (!running) {
 			StepResult up = context.run_all({{{vagrant, "up", machine.name}, false, false, false, env}});
-			if (up.outcome != Outcome::Ok)
+			if (up.outcome != Outcome::Ok) {
+				// It may have come partly up: put it back, unless stopped by
+				// Ctrl-C, and report the up failure.
+				if (!up.interrupted && context.run_all({put_back}).interrupted)
+					up.interrupted = true;
 				return up;
+			}
 		}
 		std::string command = "lyona-upgrade-all";
 		if (context.yes)
@@ -270,9 +284,7 @@ StepResult vagrant_project(const StepContext &context, const std::string &vagran
 		// Put a machine this step started back as it was (a saved one is
 		// suspended again), also after a failure; a Ctrl-C then still counts.
 		if (!running) {
-			bool back_to_suspend = suspend || machine.state == "saved";
-			StepResult down = context.run_all(
-				{{{vagrant, back_to_suspend ? "suspend" : "halt", machine.name}, false, false, false, env}});
+			StepResult down = context.run_all({put_back});
 			if (down.outcome != Outcome::Ok) {
 				if (inside.outcome == Outcome::Ok)
 					inside = down;

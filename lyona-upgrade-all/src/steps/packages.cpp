@@ -23,7 +23,9 @@
 // - Gear Lever (github.com/mijorus/gearlever, src/Cli.py): `flatpak run
 //   it.mijorus.gearlever --update --all`.
 // - GNU Guix manual (doc/guix.texi, codeberg.org/guix/guix): `guix pull`,
-//   `guix package --upgrade`.
+//   `guix package --upgrade`, and that the pulled guix is
+//   ~/.config/guix/current/bin/guix (guix/utils.scm config-directory:
+//   $XDG_CONFIG_HOME, else ~/.config).
 // - Home Manager manual: `home-manager switch`; nh (github.com/nix-community/
 //   nh): `nh home switch`.
 // - install-release (github.com/Rishang/install-release): `upgrade`.
@@ -187,7 +189,18 @@ StepResult step_gearlever(const StepContext &context)
 
 StepResult step_guix(const StepContext &context)
 {
-	return simple(context, "guix", "Guix", {{"pull"}, {"package", "--upgrade"}});
+	auto guix = which("guix");
+	if (!guix)
+		return not_installed("guix");
+	// `guix pull` puts the new guix in $XDG_CONFIG_HOME/guix/current/bin;
+	// the upgrade must use it, not the one found before (the manual: `hash
+	// guix`). It is there once the pull has run.
+	const char *config = std::getenv("XDG_CONFIG_HOME");
+	std::string current = (config && *config ? std::string(config) : home() + "/.config") + "/guix/current/bin/guix";
+	context.heading("Guix");
+	return context.run_all({{{*guix, "pull"}},
+		{{"/bin/sh", "-c", "if [ -x \"$1\" ]; then exec \"$1\" package --upgrade; fi; exec \"$2\" package --upgrade",
+			"sh", current, *guix}}});
 }
 
 StepResult step_home_manager(const StepContext &context)

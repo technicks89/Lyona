@@ -129,14 +129,14 @@ the commands from each tool's own docs or source.
 | `bin` | github.com/marcosnils/bin (`bin update`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `brew_formula` | docs.brew.sh/Manpage (`update`, `upgrade --formula`, `--fetch-HEAD`, `autoremove`); [brew] `topgrade --config-reference` key names | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `colima` | github.com/abiosoft/colima (cmd/update.go, app/app.go: "is not running") | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
-| `containers` | Docker CLI reference (`image ls`/`inspect --format`, `pull --platform`, `system prune --force`); podman-pull(1), podman-system-prune(1); [containers] `topgrade --config-reference` key names; `topgrade -n` (black-box: pulls each tagged image for its platform) | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `containers` | Docker CLI reference (`image ls`/`inspect --format` with Variant and RepoDigests, `pull --platform`, `system prune --force`); podman-pull(1), podman-system-prune(1); [containers] `topgrade --config-reference` key names; `topgrade -n` (black-box: pulls each tagged image for its platform) | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `cpak` | github.com/Containerpak/cpak (`update`, `self-update`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `distrobox` | distrobox docs/usage/distrobox-upgrade.md (`--all`, `--root`); [distrobox] `topgrade --config-reference` key names | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `dkp_pacman` | pacman(8) (`-Syu`, `--noconfirm`); `topgrade -n` (black-box: the `dkp-pacman` name) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `falconf` | github.com/GideonBear/falconf (`falconf sync`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `flatpak` | flatpak-update(1) (flatpak/flatpak doc/flatpak-update.xml: `--user`, `--system`, `-y`); [flatpak] `topgrade --config-reference` key names | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `gearlever` | github.com/mijorus/gearlever (src/Cli.py: `--update --all`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
-| `guix` | GNU Guix manual (doc/guix.texi on codeberg.org/guix/guix: `guix pull`, `guix package --upgrade`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `guix` | GNU Guix manual (doc/guix.texi on codeberg.org/guix/guix: `guix pull`, `guix package --upgrade`, `hash guix`); guix/utils.scm (`config-directory`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `home_manager` | Home Manager manual (`home-manager switch`); github.com/nix-community/nh (`nh home switch`); `home_manager_arguments`, `nix_handler` `topgrade --config-reference` key names | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `install_release` | github.com/Rishang/install-release (`upgrade`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `lure` | github.com/Arsen6331/lure (upgrade.go: `upgrade`, alias `up`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |

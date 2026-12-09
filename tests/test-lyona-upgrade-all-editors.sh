@@ -355,6 +355,7 @@ assert_contains "$out" "would run: LYONA_PLUG_KAK_ERRORS=$work/tmp/lyona-upgrade
 # `kak -p` (rc/plug.sh plug_list, plug_fifo_update), holding the session
 # with plug_block_ui. p2 shows Running post-update hooks for a second first.
 if command -v kak >/dev/null 2>&1; then
+	kak_dir=$(dirname -- "$(command -v kak)")
 	stand_in() {
 		reset
 		mkdir -p "$work/xdg/kak/plugins/plug.kak/rc" "$work/tmp"
@@ -377,19 +378,34 @@ define-command plug-update %{ nop %sh{
 	(
 		status local/p1 "$(cat "$kak_config/p1" 2>/dev/null || echo Done)"
 		status local/p2 'Running post-update hooks'
-		sleep "$(cat "$kak_config/p2-sleep" 2>/dev/null || echo 1)"
+		# A hook that ignores SIGTERM; its PID is kept for the test.
+		(trap '' TERM; exec sleep "$(cat "$kak_config/p2-sleep" 2>/dev/null || echo 1)") &
+		printf '%s\n' $! >"$kak_config/p2-pid"
+		wait $!
+		[ -e "$kak_config/close" ] && printf '%s\n' 'delete-buffer *plug*' | kak -p "$kak_session"
 		status local/p2 "$(cat "$kak_config/p2" 2>/dev/null || echo Done)"
 	) >/dev/null 2>&1 </dev/null &
 	[ "$kak_opt_plug_block_ui" = true ] && wait
 } }
 KAK
-		printf 'source %%{%s}\n' "$work/xdg/kak/plugins/plug.kak/rc/plug.kak" >"$work/xdg/kak/kakrc"
-		extra_env=(PATH="$fake:$sysbin:/usr/bin" TMPDIR="$work/tmp")
+		# A user's write hook, which the look at *plug* must not run.
+		printf 'source %%{%s}\nhook global BufWritePost .* %%{ nop %%sh{ : >"%s/hooked" } }\n' \
+			"$work/xdg/kak/plugins/plug.kak/rc/plug.kak" "$work" >"$work/xdg/kak/kakrc"
+		rm -f "$work/hooked"
+		extra_env=(PATH="$fake:$sysbin:$kak_dir:/usr/bin" TMPDIR="$work/tmp")
 	}
 	stand_in
 	run --only kakoune
 	expect_status 0
 	assert_contains "$out" 'Kakoune plugins'
+	[[ ! -e $work/hooked ]] || fail "looking at *plug* ran the user's write hook"
+	# *plug* closed before the end: a failure, not a success.
+	stand_in
+	: >"$work/xdg/kak/close"
+	run --only kakoune
+	expect_status 1
+	assert_contains "$out" 'plug.kak: its *plug* buffer is gone'
+	rm -f "$work/xdg/kak/close"
 	stand_in
 	printf '%s\n' 'Update Error (1)' >"$work/xdg/kak/p1"
 	printf '%s\n' 'Error (2)' >"$work/xdg/kak/p2"
@@ -398,8 +414,9 @@ KAK
 	assert_contains "$out" 'plug.kak: local/p1: Update Error (1); local/p2: Error (2)'
 	# Kakoune's session folder and the stand-in's fifos stay; ours do not.
 	[[ -z $(find "$work/tmp" -maxdepth 1 -name 'lyona-*') ]] || fail "files were left in $work/tmp"
-	# A hook that hangs holds the session, which cannot take a kill: past the
-	# limit it and the processes under it are stopped.
+	# A hook that hangs (and ignores SIGTERM) holds the session, which cannot
+	# take a kill: past the limit it and the processes under it are stopped,
+	# with SIGKILL after the grace period.
 	stand_in
 	printf '%s\n' 31.5 >"$work/xdg/kak/p2-sleep"
 	extra_env+=(LYONA_PLUG_KAK_TIMEOUT=3)
@@ -408,24 +425,30 @@ KAK
 	expect_status 1
 	assert_contains "$out" 'plug.kak: not finished after 3s'
 	((SECONDS - started < 20)) || fail "the timeout took $((SECONDS - started))s"
-	! pgrep -f '^sleep 31\.5$' >/dev/null || fail "the hung hook was left running"
+	hook=$(cat "$work/xdg/kak/p2-pid")
+	! kill -0 "$hook" 2>/dev/null || fail "the hung hook was left running"
 	# A session killed some other way ends the script too, which then leaves
 	# nothing behind and signals nothing.
 	stand_in
 	printf '%s\n' 31.5 >"$work/xdg/kak/p2-sleep"
 	run --only kakoune &
 	runner=$!
+	# This run's own session: kak under lyona-upgrade-all under the runner.
+	session=
 	for _ in $(seq 50); do
-		session=$(pgrep -n -f '^[^ ]*/kak -ui dummy -e plug-list noupdate') && break
+		program=$(pgrep -P "$runner" | head -n 1) &&
+			session=$(pgrep -x -P "$program" kak | head -n 1) && [[ -n $session ]] && break
 		sleep 0.1
 	done
-	[[ -n ${session:-} ]] || fail "the Kakoune session did not start"
+	[[ -n $session ]] || fail "the Kakoune session did not start"
 	sleep 1
 	kill -KILL "$session"
 	wait "$runner" || true
+	kill -KILL "$(cat "$work/xdg/kak/p2-pid")" 2>/dev/null || true
 	sleep 1
-	! pgrep -f 'limit=[$][{]LYONA_PLUG_KAK_TIMEOUT' >/dev/null || fail "the script outlived its session"
-	pkill -f '^sleep 31\.5$' || true
+	# The script's environment names this run's error file.
+	! grep -las -F "LYONA_PLUG_KAK_ERRORS=$work/tmp/" /proc/[0-9]*/environ >/dev/null ||
+		fail "the script outlived its session"
 	[[ -z $(find "$work/tmp" -maxdepth 1 -name 'lyona-*') ]] || fail "files were left in $work/tmp"
 else
 	printf 'SKIP: the real Kakoune case (kak is not installed)\n'

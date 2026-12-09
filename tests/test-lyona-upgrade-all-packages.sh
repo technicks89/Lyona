@@ -117,6 +117,16 @@ zerobrew|zb||zb update;zb upgrade
 EOF
 # (FAKE stands for the fake folder in the table above.)
 
+# Guix: the upgrade uses the guix the pull installed, once it is there.
+fresh
+tool guix
+mkdir -p "$work/xdg/guix/current/bin"
+tool_in "$work/xdg/guix/current/bin" guix 'echo "(the pulled guix)" >>"$0.ran"'
+run --only guix
+expect_status 0
+expect_log "guix pull" "guix package --upgrade"
+assert_file "$work/xdg/guix/current/bin/guix.ran"
+
 # Config keys.
 fresh
 tool brew
@@ -384,8 +394,8 @@ expect_log "colima update"
 
 images='case $1 in
 image) case $2 in
-	ls) printf "%s\n" "archlinux:latest a1" "<none>:<none> b2" "ghcr.io/x/y:1 c3" "docker.io/skip/me:2 d4" ;;
-	inspect) echo linux/amd64 ;;
+	ls) printf "%s\n" "archlinux:latest a1" "<none>:<none> b2" "ghcr.io/x/y:1 c3" "docker.io/skip/me:2 d4" "myapp:dev e5" ;;
+	inspect) case $3 in e5) echo "0 linux/amd64" ;; *) echo "1 linux/amd64" ;; esac ;;
 	esac ;;
 esac'
 fresh
@@ -394,18 +404,20 @@ printf '[containers]\nignored_containers = ["docker.io*"]\nsystem_prune = true\n
 run --only containers
 expect_status 0
 expect_log "docker --version" "docker image ls --format {{.Repository}}:{{.Tag}} {{.ID}}" \
-	"docker image inspect a1 --format {{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}" \
-	"docker image inspect c3 --format {{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}" \
+	"docker image inspect a1 --format {{len .RepoDigests}} {{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}" \
+	"docker image inspect c3 --format {{len .RepoDigests}} {{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}" \
+	"docker image inspect e5 --format {{len .RepoDigests}} {{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}" \
 	"docker pull archlinux:latest --platform linux/amd64" \
 	"docker pull ghcr.io/x/y:1 --platform linux/amd64" \
 	"docker system prune --force"
+# (myapp:dev has no registry digest: built here, so not pulled.)
 # Podman standing in as `docker` (podman-docker): no variant.
 fresh
-tool docker 'case $1 in --version) echo "podman version 5.3.0" ;; image) case $2 in ls) echo "archlinux:latest a1" ;; inspect) echo linux/amd64 ;; esac ;; esac'
+tool docker 'case $1 in --version) echo "podman version 5.3.0" ;; image) case $2 in ls) echo "archlinux:latest a1" ;; inspect) echo "1 linux/amd64" ;; esac ;; esac'
 run --only containers
 expect_status 0
 expect_log "docker --version" "docker image ls --format {{.Repository}}:{{.Tag}} {{.ID}}" \
-	"docker image inspect a1 --format {{.Os}}/{{.Architecture}}" "docker pull archlinux:latest --platform linux/amd64"
+	"docker image inspect a1 --format {{len .RepoDigests}} {{.Os}}/{{.Architecture}}" "docker pull archlinux:latest --platform linux/amd64"
 fresh
 tool podman "$images"
 printf '[containers]\nruntime = "podman"\nuse_sudo = true\nignored_containers = ["*"]\n' | config
@@ -484,6 +496,14 @@ run --only vagrant
 expect_status 0
 assert_contains "$out" "default in $work/project is poweroff (vagrant.power_on is off)"
 assert_not_contains "$log" 'vagrant up'
+# A failed `vagrant up` still puts the machine back, and fails the step.
+fresh
+tool vagrant "${vagrant/'case "$*" in'/'case "$*" in
+"up default") exit 1 ;;'}"
+printf '[vagrant]\ndirectories = ["%s"]\n' "$work/project" | config
+run --only vagrant
+expect_status 1
+expect_log "vagrant status --machine-readable" "vagrant up default" "vagrant halt default"
 # A saved (suspended) machine is suspended again, not halted.
 fresh
 tool vagrant "${vagrant/'1700000000,default,state,poweroff'/'1700000000,default,state,saved'}"
