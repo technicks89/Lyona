@@ -49,13 +49,13 @@ done
 # install.sh runs as the build user, for the full profile (the one that sets up
 # LightDM, as on the install medium), without the
 # GRUB theme (a Pi boots through its firmware). Its passwordless sudo is
-# removed before Topgrade is built and before the user is.
+# removed before the user is. Topgrade is not built (#569).
 # shellcheck disable=SC2016 # the literal shell source text is what we look for
 # ARM3-06: run as root on a user's checkout, git refuses to read it unless it
 # is a safe.directory, and the image recorded LYONA_COMMIT=unknown.
 grep -Fq 'git -c safe.directory="$repo_dir" -C "$repo_dir" rev-parse HEAD' "$builder" ||
 	fail "the builder reads the commit without trusting a checkout root does not own."
-grep -Fq './install.sh --non-interactive --profile full --skip-topgrade --skip-yay --skip-grub-theme' "$builder" ||
+grep -Fq './install.sh --non-interactive --profile full --skip-yay --skip-grub-theme' "$builder" ||
 	fail "the builder does not run install.sh for the full profile without the GRUB theme."
 # The stamp records that same profile, for the first boot to record for the
 # account (found on the Pi 4: the account had none).
@@ -67,13 +67,12 @@ sudo_added=$(line_of 'printf '"'"'%s ALL=(ALL) NOPASSWD: ALL\n'"'"' "$build_user
 sudo_removed=$(line_of 'rm -f -- "$build_sudoers"')
 install_run=$(line_of './install.sh --non-interactive')
 yay_built=$(line_of 'build_aur_package install-yay yay')
-topgrade_built=$(line_of 'build_aur_package install-topgrade topgrade')
 user_removed=$(line_of 'arch-chroot "$root" userdel -r "$build_user"')
 root_checked=$(line_of 'check_root "$root" || {')
 image_made=$(line_of 'mkfs.ext4 -q -L lyona-root -d "$root"')
 boot_config=$(line_of 'install -m 0644 "$repo_dir/rpi/lyona.txt" "$root/boot/lyona.txt"')
 splash_added=$(line_of 'arch-chroot "$root" pacman -S --noconfirm --needed "${splash_packages[@]}"')
-for position in sudo_added sudo_removed install_run yay_built topgrade_built user_removed root_checked image_made \
+for position in sudo_added sudo_removed install_run yay_built user_removed root_checked image_made \
 	boot_config splash_added; do
 	[[ -n ${!position} ]] || fail "the builder's $position step is missing."
 done
@@ -81,8 +80,8 @@ done
 	fail "the boot configuration and the splash go in before install.sh, whose package installs may rebuild the initramfs."
 ((yay_built < sudo_added && sudo_added < install_run && install_run < sudo_removed)) ||
 	fail "yay must be built before the build user's sudo exists, and install.sh must run only while it does."
-((sudo_removed < topgrade_built)) || fail "Topgrade must be built after the build user's sudo is removed."
-((topgrade_built < user_removed && user_removed < root_checked && root_checked < image_made)) ||
+! grep -Fq 'install-topgrade' "$builder" || fail "the builder still builds Topgrade, which lyona-upgrade-all replaced (#569)."
+((sudo_removed < user_removed && user_removed < root_checked && root_checked < image_made)) ||
 	fail "the build user must be removed, and the root checked, before the image is made."
 
 # --- The boot configuration and the splash (ARM3-03) ---------------------------

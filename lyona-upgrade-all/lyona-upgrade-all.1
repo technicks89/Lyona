@@ -21,8 +21,9 @@ At the end it prints a summary, and it exits non-zero when a step failed.
 Its flag and configuration names are Topgrade's, so a Topgrade
 configuration can be imported as it is.
 .B lyona-upgrade-all
-is a separate program written for Lyona, not a copy of Topgrade.
-Steps not written yet are listed by
+is a separate program written for Lyona, not a copy of Topgrade, and
+replaces it: Lyona installs it, and no longer installs Topgrade.
+The steps it leaves out are listed by
 .BR \-\-list-steps .
 .SH STEPS
 .TP
@@ -279,12 +280,11 @@ runs in an interactive
 .BR $SHELL .
 .TP
 .B self_update
-Always skipped. Lyona does not install
+Always skipped:
 .B lyona-upgrade-all
-yet, so after a Lyona update, rebuild and reinstall it with
-.B make lyona-upgrade-all
-and
-.BR "sudo make install-upgrade-all" .
+is part of Lyona, so the
+.B lyona
+step's update builds and installs it.
 .SH OPTIONS
 .TP
 .BI \-\-only " STEP" ...

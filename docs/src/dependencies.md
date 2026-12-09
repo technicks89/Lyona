@@ -29,7 +29,7 @@ The groups are made of smaller groups:
 
 | Group | Made of |
 | --- | --- |
-| `required` | build + x11 + runtime-required |
+| `required` | build + build-upgrade-all + x11 + runtime-required |
 | `recommended` | desktop + browser + media + system-management + screenshot-optional + theme + theme-gtk + fonts + shell |
 | `optional` | theme-optional + desktop-optional + system-management-optional |
 | `full` | required + recommended + optional + gaming |
@@ -49,6 +49,15 @@ Each group below lists its packages exactly as the map prints them.
 Compilers and the X11 development libraries that build dwm.
 
 `gcc` `make` `pkgconf` `base-devel` `libx11` `libxft` `libxinerama` `libxrender` `imlib2` `libxcb` `xcb-util` `freetype2` `fontconfig`
+
+### `build-upgrade-all`
+
+The C++ headers `lyona-upgrade-all` is built with. A new install requires them.
+An update from an earlier release warns when they are missing, then
+builds and installs everything else; once they are installed, the next update
+builds `lyona-upgrade-all` too.
+
+`tomlplusplus` `cli11`
 
 ### `x11`
 
@@ -206,11 +215,9 @@ project's own test jobs and are not part of an install.
 
 Every package above is in the official Arch repositories. Lyona limits the AUR to
 where no official package can do the job (`docs/AUR-PACKAGES.md`, enforced by
-`make check-aur-policy`). Today that is four places:
+`make check-aur-policy`). Today that is three places:
 
 - the `yay` helper `install.sh` installs for you;
-- Topgrade, built from the AUR's pinned, reviewed `topgrade-bin` PKGBUILD, as
-  Topgrade is only in the AUR;
 - on the live medium, an older NVIDIA card's legacy driver, built from a pinned AUR
   PKGBUILD when the CachyOS repository cannot supply it;
 - Settings -> System -> **Update packages**, which runs your own `yay -Syu` when `yay`

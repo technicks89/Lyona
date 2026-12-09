@@ -183,6 +183,10 @@ EOF
 # apply_source re-seeds the stubbed release with its checksum, since each case
 # resets the canned responses. The archive goes to the workspace, not the
 # checkout's release/.
+# Every apply builds the release; lyona-upgrade-all, which takes the longest, is
+# left out (WITH_UPGRADE_ALL, read by the release's make from the environment),
+# but for the one case that checks it is built (#569).
+export WITH_UPGRADE_ALL=no
 make_source_tarball() { # TREE OUT
 	make -s -C "$1" release RELEASE_ARCHIVE="$2" >/dev/null
 }
@@ -430,7 +434,7 @@ status=$(run_update apply --file "$source_tarball" --version "$source_version" \
 	fail 'a dry run with a recorded layout failed'
 }
 for line in '  /opt/lyona/bin (system commands and dwm)' '  /opt/lyona/data (cursor and GTK themes)' \
-	'  /opt/lyona/man/man1/dwm.1' '  /opt/lyona/xsessions/dwm.desktop'; do
+	'  /opt/lyona/man/man1/dwm.1 and lyona-upgrade-all.1' '  /opt/lyona/xsessions/dwm.desktop'; do
 	assert_string_contains "$status" "$line"
 done
 rm -f "$system_record"
@@ -630,6 +634,19 @@ status=$(apply_source --dry-run 2>"$work/err") || {
 }
 assert_contains "$work/err" 'terminal packages not installed (Super+X opens another terminal): ghostty tmux'
 assert_contains "$work/err" 'install them with: sudo pacman -S --needed ghostty tmux'
+# #569: lyona-upgrade-all's headers only warn too (an install from before it
+# has not got them, and its own lyona-update does not ask for them). The one
+# build here that includes lyona-upgrade-all: the release builds it.
+printf 'cli11\n' >"$work/pacman-missing"
+status=$(WITH_UPGRADE_ALL=auto apply_source --dry-run 2>"$work/err") || {
+	lyona_show_file "$work/err"
+	fail 'missing lyona-upgrade-all headers blocked the update'
+}
+assert_string_contains "$status" "$(printf 'complete\tapply-dry-run')"
+assert_contains "$work/err" 'build packages not installed (lyona-upgrade-all is left out): cli11'
+assert_contains "$work/err" 'install them with: sudo pacman -S --needed cli11 (the next update builds it)'
+[ -x "$state_home/lyona/updates/$source_version/lyona-upgrade-all/build/lyona-upgrade-all" ] ||
+	fail 'the staged release did not build lyona-upgrade-all'
 : >"$work/pacman-missing"
 # A failed query is an error, never read as "nothing is missing".
 : >"$work/pacman-fails"

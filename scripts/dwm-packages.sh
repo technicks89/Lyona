@@ -27,6 +27,13 @@ dwm_packages() {
 			libxinerama libxrender imlib2 libxcb \
 			xcb-util freetype2 fontconfig
 		;;
+	arch:build-upgrade-all)
+		# lyona-upgrade-all's headers (#569): a group of their own, not in
+		# `build`, which an installed lyona-update from before #569 requires
+		# of the release it updates to. Without them the build leaves
+		# lyona-upgrade-all out with a warning; a new install requires them.
+		printf '%s\n' tomlplusplus cli11
+		;;
 	arch:x11)
 		printf '%s\n' xorg-server xorg-xinit xorg-xrandr xorg-xrdb xorg-xset xorg-xsetroot xorg-xinput xorg-setxkbmap xsettingsd
 		;;
@@ -57,9 +64,6 @@ dwm_packages() {
 		dwm_x86_64_only shellcheck archiso
 		printf '%s\n' shfmt python-dbus python-pillow \
 			xorg-server-xvfb xorg-xauth xdotool dbus inotify-tools jq
-		# lyona-upgrade-all's build headers (#563): CI only until #569 moves
-		# the tool into the default install, and them into `build`.
-		printf '%s\n' tomlplusplus cli11
 		;;
 	arch:ci-full)
 		# Everything the full-suite workflow installs, and what
@@ -349,6 +353,7 @@ dwm_packages() {
 		;;
 	arch:required)
 		dwm_packages "$family" build
+		dwm_packages "$family" build-upgrade-all
 		dwm_packages "$family" x11
 		dwm_packages "$family" runtime-required
 		;;

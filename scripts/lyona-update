@@ -736,6 +736,16 @@ check_release_packages() {
 		warn "desktop packages not installed (features that use them stay unavailable): $missing"
 		warn "install them with: sudo pacman -S --needed $missing"
 	fi
+	# lyona-upgrade-all's headers (#569): without them the release builds and
+	# installs everything else, and leaves lyona-upgrade-all out. Not required:
+	# an install from before #569 has not got them.
+	missing=$(missing_packages "$map" build-upgrade-all) ||
+		die "could not check which packages are installed (pacman -T failed)"
+	if [[ -n $missing ]]; then
+		desktop_packages_note+="${desktop_packages_note:+ }lyona-upgrade-all is not built without its headers: $missing. Install them with: sudo pacman -S --needed $missing; the next update builds it."
+		warn "build packages not installed (lyona-upgrade-all is left out): $missing"
+		warn "install them with: sudo pacman -S --needed $missing (the next update builds it)"
+	fi
 	# The terminals dwm-terminal chooses between (#552): Super+X opens
 	# dwm-terminal, which falls back to another installed terminal without them.
 	missing=$(missing_packages "$map" terminal-primary) ||
@@ -1065,7 +1075,7 @@ cmd_apply() {
 		printf '  %s/libexec/lyona (privileged helpers)\n' "$PREFIX"
 		printf '  %s/lib/lyona and %s/share/lyona (shared code and defaults)\n' "$PREFIX" "$PREFIX"
 		printf '  %s (cursor and GTK themes)\n' "$DATADIR"
-		printf '  %s/man1/dwm.1\n' "$MANPREFIX"
+		printf '  %s/man1/dwm.1 and lyona-upgrade-all.1\n' "$MANPREFIX"
 		printf '  %s/dwm.desktop\n' "$XSESSIONSDIR"
 		printf '  /etc/lyona-release\n'
 		printf '  %s\n' "$state_home/lyona/install.state"

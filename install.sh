@@ -76,7 +76,9 @@ Options:
                          Accepted and ignored until the next release: Herdr
                          was replaced by tmux, which is always installed (set
                          DWM_TMUX=1 to open it in every terminal).
-  --skip-topgrade        Do not install Topgrade (recommended and full profiles).
+  --skip-topgrade        Accepted and ignored until the next release:
+                         lyona-upgrade-all replaced Topgrade, and is always
+                         installed.
   --skip-yay             Do not install yay. The image installer passes it,
                          having built yay itself (scripts/install-yay) before
                          its temporary passwordless sudo exists.
@@ -133,7 +135,9 @@ INSTALL_PROFILE="${DWM_INSTALL_PROFILE:-full}"
 # Herdr was replaced by tmux (#552); the options and DWM_INSTALL_HERDR are
 # accepted, and said to do nothing, until the next release.
 HERDR_OPTION_USED=${DWM_INSTALL_HERDR:+DWM_INSTALL_HERDR}
-TOPGRADE_INSTALL_MODE="${DWM_INSTALL_TOPGRADE:-true}"
+# lyona-upgrade-all replaced Topgrade (#569); the same for its option and
+# DWM_INSTALL_TOPGRADE.
+TOPGRADE_OPTION_USED=${DWM_INSTALL_TOPGRADE:+DWM_INSTALL_TOPGRADE}
 YAY_INSTALL_MODE=true
 GEARLEVER_INSTALL_MODE="${DWM_INSTALL_GEARLEVER:-false}"
 # fprintd, for Settings > Fingerprint (#483): only when asked for. Installing it
@@ -181,7 +185,7 @@ while (($# > 0)); do
 		shift
 		;;
 	--skip-topgrade)
-		TOPGRADE_INSTALL_MODE=false
+		TOPGRADE_OPTION_USED=$1
 		shift
 		;;
 	--skip-yay)
@@ -252,15 +256,9 @@ if [[ -n $HERDR_OPTION_USED ]]; then
 	warn "$HERDR_OPTION_USED does nothing now: Herdr was replaced by tmux, which is always installed. Set DWM_TMUX=1 to open it in every terminal; the option goes in the next release."
 fi
 
-case $TOPGRADE_INSTALL_MODE in
-1 | true | yes) TOPGRADE_INSTALL_MODE=true ;;
-0 | false | no) TOPGRADE_INSTALL_MODE=false ;;
-*)
-	err "Unsupported DWM_INSTALL_TOPGRADE: $TOPGRADE_INSTALL_MODE"
-	err "Supported values: true, false"
-	exit 1
-	;;
-esac
+if [[ -n $TOPGRADE_OPTION_USED ]]; then
+	warn "$TOPGRADE_OPTION_USED does nothing now: lyona-upgrade-all replaced Topgrade, and is always installed; the option goes in the next release."
+fi
 
 case $GEARLEVER_INSTALL_MODE in
 1 | true | yes) GEARLEVER_INSTALL_MODE=true ;;
@@ -340,12 +338,6 @@ install_recommended_profile() {
 
 install_optional_profile() {
 	[[ $INSTALL_PROFILE == "full" ]]
-}
-
-# Topgrade (Sync Sprint 15 S15-06, decision D-28): from the AUR (#245) for the
-# recommended and full profiles, unless --skip-topgrade.
-install_topgrade_profile() {
-	install_recommended_profile && [[ $TOPGRADE_INSTALL_MODE == true ]]
 }
 
 # Gear Lever (#260): opt-in with --with-gearlever. It needs about 1.7 GB of
@@ -1122,11 +1114,6 @@ print_install_summary() {
 		else
 			printf '  Fingerprint: fprintd not installed (optional; use --with-fingerprint)\n'
 		fi
-		if install_topgrade_profile; then
-			printf '  Topgrade: %s\n' "$("$REPO_DIR/scripts/install-topgrade" --print-plan)"
-		else
-			printf '  Topgrade: skipped (--skip-topgrade)\n'
-		fi
 	fi
 	if install_optional_profile; then
 		if [[ -d $BG_DIR ]]; then
@@ -1415,7 +1402,7 @@ fi
 # warning (dwm_install_batch). Gaming too (#248), once [multilib] is set up.
 step_timer "Packages"
 currentdm="$(detect_display_manager)"
-mapfile -t batch_required < <(dwm_collect_packages build x11 runtime-required)
+mapfile -t batch_required < <(dwm_collect_packages build build-upgrade-all x11 runtime-required)
 batch_optional=()
 if install_recommended_profile; then
 	mapfile -t -O "${#batch_required[@]}" batch_required < <(dwm_collect_packages desktop)
@@ -1627,6 +1614,12 @@ step_timer "Build (make clean; make)"
 cd "$REPO_DIR"
 make clean
 make
+# Its headers are required packages, installed above: a build without them
+# would leave it out with only a warning.
+[[ -x lyona-upgrade-all/build/lyona-upgrade-all ]] || {
+	err "lyona-upgrade-all was not built; its headers (tomlplusplus, cli11) are missing."
+	exit 1
+}
 
 # After the build: the greeter's GTK theme is generated from themes.toml with
 # lyona-toml, which `make` builds. Deployed before it, a fresh checkout failed
@@ -1667,28 +1660,6 @@ apply_grub_theme
 step_timer "Display setup"
 configure_displays_after_install
 
-# Topgrade last, after every privileged step (#245): makepkg builds it from
-# the AUR as the user, with the sudo timestamp closed first so nothing in the
-# build can reuse that authorization; sudo then asks again to install only the
-# built package. In a non-interactive run, an older cargo-built Topgrade is
-# described rather than offered for removal.
-if install_topgrade_profile; then
-	step_timer "Topgrade"
-	sudo -k 2>/dev/null || :
-	info "Installing Topgrade from the AUR (topgrade-bin, from a pinned PKGBUILD)..."
-	topgrade_status=0
-	if [[ $NON_INTERACTIVE == true ]]; then
-		"$REPO_DIR/scripts/install-topgrade" </dev/null || topgrade_status=$?
-	else
-		"$REPO_DIR/scripts/install-topgrade" || topgrade_status=$?
-	fi
-	if ((topgrade_status == 0)); then
-		ok "Topgrade is installed; run topgrade. It updates itself through yay."
-	else
-		warn "Topgrade was not installed; run install-topgrade later to try again."
-	fi
-fi
-
 print_step_timer_summary
 
 print_completion_banner
@@ -1697,6 +1668,7 @@ echo "  • Installed version: $("$REPO_DIR/scripts/lyona-version" print 2>/dev/
 echo "  • Build configuration: $REPO_DIR/config.h"
 echo "  • Reconfigure by removing config.h and running the installer again"
 echo "  • Display setup: dwm-display-setup"
+echo "  • Update everything (system, AUR, other tools): lyona-upgrade-all"
 if grub_in_use; then
 	echo "  • GRUB theme: lyona-grub-theme status (remove with lyona-grub-theme remove)"
 fi

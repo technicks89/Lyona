@@ -428,7 +428,7 @@ Settings says "Log out and back in to finish" (#521). Log out and back in.
 
 ## No panel after logging in during a system upgrade
 
-Logging in while `pacman -Syu` (or Topgrade) is replacing Qt can leave the
+Logging in while `pacman -Syu` (or `lyona-upgrade-all`) is replacing Qt can leave the
 session without Quickshell: `~/.xsession-errors` then says `unable to
 determine the Quickshell version`. Let the upgrade finish, then log out and
 back in.

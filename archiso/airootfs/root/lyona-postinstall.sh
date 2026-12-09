@@ -672,35 +672,13 @@ splash_in_initramfs() {
 	return "$found"
 }
 
-# Topgrade (Sync Sprint 15 S15-06, decision D-28), from the AUR (#245):
-# topgrade-bin, built from its pinned PKGBUILD by install-topgrade --build-only
-# as the new user, after the install's passwordless sudo is gone, so nothing in
-# the build can reach root. Root installs only the built package. No Rust
-# toolchain is installed for it. A failure leaves the machine without Topgrade,
-# never without a desktop: install-topgrade after logging in tries again.
-install_topgrade() {
-	local build=/var/tmp/lyona-topgrade package status=0
-	arch-chroot "$TARGET" rm -rf -- "$build"
-	arch-chroot "$TARGET" install -d -o "$target_user" -g "$target_group" -m 700 -- "$build"
-	package=$(arch-chroot "$TARGET" runuser -u "$target_user" -- env HOME="$target_home" \
-		"$target_home/$checkout_rel/scripts/install-topgrade" --build-only "$build") || status=$?
-	if ((status == 0)) && [[ $package == "$build"/topgrade-bin-*.pkg.tar.* ]]; then
-		arch-chroot "$TARGET" pacman -U --noconfirm --needed -- "$package" || status=$?
-	else
-		((status != 0)) || status=1
-	fi
-	arch-chroot "$TARGET" rm -rf -- "$build" || :
-	return "$status"
-}
-
 # yay-bin (#328): built from its pinned PKGBUILD as the new user before the
 # install's passwordless sudo exists, so nothing in the build can reach root,
-# and installed by root from the built package, as Topgrade is. makepkg's
+# and installed by root from the built package. makepkg's
 # The AUR build prerequisites come first, from the official repositories, by
 # the shared map's aur-build profile. install.sh is then told to leave yay
 # alone, so it never builds it under that sudo. The build itself is
-# scripts/install-yay --build-only, the one place yay is built (#339), as
-# install-topgrade is for Topgrade.
+# scripts/install-yay --build-only, the one place yay is built (#339).
 install_yay() {
 	local build=/var/tmp/lyona-yay package status=0
 	local -a aur_build
@@ -725,7 +703,7 @@ export -f note_warning dwm_packages dwm_x86_64_only dwm_aarch64_only add_cachyos
 	installed_kernels lyona_nvidia_branch nvidia_gpu_branch install_nvidia_driver \
 	install_legacy_nvidia_driver install_gpu_drivers set_wifi_country \
 	install_boot_splash splash_in_initramfs \
-	install_networkmanager setup_swap_if_needed install_qemu_guest_utils install_topgrade install_yay
+	install_networkmanager setup_swap_if_needed install_qemu_guest_utils install_yay
 
 mountpoint -q "$TARGET" || fail "$TARGET is not a mounted target root. Complete a base Arch install to $TARGET first (e.g. with archinstall), then re-run this script."
 [[ -d $REPO_SRC ]] || fail "checkout not found at $REPO_SRC (this script expects to run from the lyona live medium)."
@@ -762,13 +740,14 @@ if [[ -e $LYONA_MIRRORS_MARKER ]]; then
 		note_warning "The ranked mirrorlist was not copied to the new system; it uses the default mirrors." >>"$LOG_FILE"
 	fi
 fi
-# Every run_logged step below, the yay, install.sh and Topgrade ones too (Sync
-# Sprint 16 R16-29).
-set_total_steps 13
+# Every run_logged step below, the yay and install.sh ones too (Sync Sprint 16
+# R16-29). lyona-upgrade-all, Topgrade's replacement (#569), comes with
+# install.sh's build, so it has no step of its own.
+set_total_steps 12
 # aarch64 adds five, the indented run_logged calls below: the kernel copy GRUB
 # boots, Arch Linux ARM's keys, the firmware boot entry, the console on the
 # display, and the Snapdragon X laptop's device tree (a no-op elsewhere).
-[[ $MACHINE_ARCH != aarch64 ]] || set_total_steps 18
+[[ $MACHINE_ARCH != aarch64 ]] || set_total_steps 17
 # From the first step (#266): what a failure before install.sh leaves.
 LYONA_RECOVER_HINT="The base Arch system is installed on $TARGET; lyona's own steps did not finish. Choose Retry to run them again."
 # The CachyOS step first: the new system's pacman.conf already lists the CachyOS
@@ -864,7 +843,7 @@ log_mark=$(wc -l <"$LOG_FILE" 2>/dev/null || printf '0')
 LYONA_STEP_EXPECT="usually 5-30 minutes"
 run_logged "Running install.sh --profile full as $target_user..." \
 	arch-chroot "$TARGET" su - "$target_user" -c \
-	"cd \"\$HOME/$checkout_rel\" && env LYONA_SOURCE=iso LYONA_COMMIT=$iso_commit ./install.sh --non-interactive --profile full --skip-topgrade --skip-yay"
+	"cd \"\$HOME/$checkout_rel\" && env LYONA_SOURCE=iso LYONA_COMMIT=$iso_commit ./install.sh --non-interactive --profile full --skip-yay"
 
 rm -f -- "$install_sudoers" "$install_sudoers_tmpfiles"
 # The first keys, shown once at the first login (#295): the session's autostart
@@ -876,11 +855,6 @@ tail -n "+$((log_mark + 1))" "$LOG_FILE" | sed 's/\x1b\[[0-9;]*m//g' |
 	sed -n 's/^\[WARN\] /install.sh: /p' >>"$LYONA_WARNINGS" || :
 # shellcheck disable=SC2034 # read by lyona-ui.sh's recovery menu
 LYONA_RECOVER_HINT="lyona is installed on $TARGET. Only the last steps failed; after rebooting, log in as $target_user."
-
-if ! run_logged "Installing Topgrade from the AUR..." install_topgrade; then
-	say --foreground "$COLOR_DANGER" -- "-> Topgrade was not installed; after logging in, run install-topgrade."
-	note_warning 'Topgrade was not installed; after logging in, run install-topgrade.' >/dev/null
-fi
 
 arch-chroot "$TARGET" bash -c '
 	find /usr/share/xsessions -mindepth 1 -maxdepth 1 -type f ! -name dwm.desktop -delete 2>/dev/null || true

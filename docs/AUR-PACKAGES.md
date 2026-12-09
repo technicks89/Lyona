@@ -20,7 +20,6 @@ Every AUR build goes through `scripts/dwm-aur.sh` (installed in
 | AUR base | Pinned commit | For |
 | --- | --- | --- |
 | `yay-bin` | `13e0a4754d106a9252b7479bf1b370fbe454fc48` | yay 13.0.1, the user's AUR helper |
-| `topgrade-bin` | `478487d31444ccbad24ab5d390d41466201b9dbc` | Topgrade 17.12.3-1 (#245) |
 | `nvidia-580xx-utils` | `3d31a20c08a1e6c11c1abe953954f44158c9a592` | legacy NVIDIA 580xx 580.178.04-2 |
 | `nvidia-470xx-utils` | `af0b7617132e32dd39174779aa8ced2a726afc51` | legacy NVIDIA 470xx 470.256.02-8.03 |
 
@@ -45,7 +44,6 @@ Where the AUR is used today:
 | --- | --- | --- | --- |
 | The `yay-bin` helper, for the user | `yay` is not in the official repositories | `scripts/install-yay`, through `dwm-aur.sh`: run by `install.sh` (`ensure_yay_installed()`), and with `--build-only` by the image's postinstall (`install_yay` in `archiso/airootfs/root/lyona-postinstall.sh`, before the install's temporary sudo rule exists; it then passes `--skip-yay` to `install.sh`) (#339) | its pin in `dwm-aur.sh` |
 | Legacy NVIDIA drivers, for older cards (Sync Sprint 14) | Arch dropped every pre-Turing driver | `install_legacy_nvidia_driver` in the live medium's postinstall, through `dwm-aur.sh` | the CachyOS repository first; otherwise their pins in `dwm-aur.sh` |
-| Topgrade (#245) | Topgrade is only in the AUR | `scripts/install-topgrade`, through `dwm-aur.sh` | its pin in `dwm-aur.sh` |
 | The user's own package update (Sync Sprint 15, D-26) | AUR-built packages, such as the drivers above, are not updated by `pacman -Syu` | `run_system` in `scripts/lyona-update-terminal`: `yay -Syu` when `yay` is installed | the exact full upgrade, started by the user in their terminal; it names no packages, so it installs nothing new |
 
 ## On aarch64 (ARM1-03)
@@ -57,7 +55,6 @@ built from source instead.
 | AUR base | On aarch64 | How it was checked |
 | --- | --- | --- |
 | `yay-bin` | **Builds.** `arch=()` lists `aarch64`, with its own `source_aarch64` (`yay_13.0.1_aarch64.tar.gz`) and `sha256sums_aarch64` | The `.SRCINFO` at the pin; the release file downloaded and matched to the pinned checksum, an aarch64 ELF |
-| `topgrade-bin` | **Builds.** `arch=()` lists `aarch64`, with `source_aarch64` (the `aarch64-unknown-linux-musl` tarball) and `b2sums_aarch64` | As above, with `b2sum` |
 | `nvidia-580xx-utils`, `nvidia-470xx-utils` | **Not used.** x86_64 only, as their profiles are (ARM1-02); `dwm-aur.sh` refuses a base whose `arch=()` does not name the machine | Not built |
 
 `dwm-aur.sh` checks the `.SRCINFO` for the architecture it is building for:
@@ -73,45 +70,15 @@ The downloaded tools, which are not AUR packages:
   ELF header names it, and `lyona-appimage` refuses one this machine cannot
   run, saying which CPU it is for (an x86_64 AppImage on aarch64, or an
   aarch64 one on x86_64). x86_64 also runs 32-bit x86 AppImages.
-- **Topgrade:** only `topgrade-bin`, above; there is no cargo path.
 
-## Topgrade (#245)
+## Topgrade (#245, removed in #569)
 
-Topgrade is only in the AUR. Until #245 it was built from its crates.io release
-with cargo, which installed `rustup`, downloaded about 300 MB of crates and
-compiled for several minutes on every install (decision D-28). It now comes from
-the AUR, from a pinned PKGBUILD:
-
-| AUR base | What it is | Pinned commit |
-| --- | --- | --- |
-| `topgrade-bin` | upstream's release binary (static musl), repackaged | `478487d31444ccbad24ab5d390d41466201b9dbc` (17.12.3-1) |
-
-- **Why not the `topgrade` source package:** it builds the same release from
-  source with cargo, which needs a Rust toolchain and several minutes of
-  compiling, and gives nothing `topgrade-bin` does not. It is not used, not even
-  as a fallback: when `topgrade-bin` cannot be built, the AUR or GitHub is
-  almost certainly unreachable for it too (decided with the maintainer, #245).
-- **Reviewed:** `topgrade-bin` downloads the release tarball from
-  `github.com/topgrade-rs/topgrade` over HTTPS, with a `b2sum` for each
-  architecture. It has no install script and no dependencies. Its `package()`
-  runs the downloaded `topgrade` once, as the build user, to write the manual
-  page and shell completions.
-- **How:** `scripts/install-topgrade` has `dwm-aur.sh build-pinned` build it
-  as the user, never as root and never through `yay`. Only the built package is
-  installed, with `sudo pacman -U`.
-- **On the live medium:** `install-topgrade --build-only` builds it as the new
-  user after the install's passwordless `sudo` rule is gone, and the
-  postinstall installs the package as root. If it cannot be built, the closing
-  screen says to run `install-topgrade` after logging in.
-- **Updates:** `pacman -Syu` does not update AUR packages. Topgrade runs `yay`
-  in its system step, which updates it with every other AUR package. The pin
-  only decides what is installed first.
-- **Re-pinning:** only after reviewing the diff since the last pin, in
-  `scripts/dwm-aur.sh`'s table and this document.
-- **The guard:** `make check-aur-policy` checks that install-topgrade builds
-  `topgrade-bin` through `dwm-aur.sh`, and that it is pinned to a full commit.
-  It is never named in a package profile, since it is not in the official
-  repositories.
+Lyona built Topgrade from the AUR's `topgrade-bin`, pinned at
+`478487d31444ccbad24ab5d390d41466201b9dbc` (17.12.3-1), from #245 until #569.
+`lyona-upgrade-all`, built from Lyona's own source with the rest of the
+install, replaced it (decision D-37), so the pin, `scripts/install-topgrade`
+and its image steps are gone. A `topgrade-bin` installed before stays, as the
+user's own package; `yay -Syu` keeps updating it until they remove it.
 
 ## Legacy NVIDIA drivers (Sync Sprint 14)
 

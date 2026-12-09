@@ -5,7 +5,6 @@
 #   - install.sh bootstraps yay-bin for the user;
 #   - install_legacy_nvidia_driver builds the legacy NVIDIA drivers, when the
 #     CachyOS repository cannot supply them (Sprint 14);
-#   - install-topgrade builds Topgrade from topgrade-bin (#245);
 # and run_system in lyona-update-terminal runs the user's own `yay -Syu`
 # (Sprint 15). Every package the other profiles and the live ISO name must
 # resolve in core, extra or multilib. A new AUR use is added here, to
@@ -68,7 +67,7 @@ fi
 # The one pin table: these bases, each at a full commit, and no other.
 pins=$(awk '/^readonly aur_pins=/ { f = 1 } f { print } f && /'"'"'$/ { exit }' "$aur_helper" |
 	sed -E "s/^readonly aur_pins='//; s/'$//")
-[[ $(cut -f1 <<<"$pins" | sort | paste -sd ' ') == 'nvidia-470xx-utils nvidia-580xx-utils topgrade-bin yay-bin' ]] ||
+[[ $(cut -f1 <<<"$pins" | sort | paste -sd ' ') == 'nvidia-470xx-utils nvidia-580xx-utils yay-bin' ]] ||
 	fail "dwm-aur.sh pins other bases than the listed AUR uses: $(cut -f1 <<<"$pins" | paste -sd ' ')"
 while IFS=$'\t' read -r base ref _; do
 	[[ $ref =~ ^[0-9a-f]{40}$ ]] || fail "$base is not pinned to a full commit"
@@ -84,8 +83,8 @@ grep -Fq '"$REPO_DIR/scripts/install-yay"' "$repo/install.sh" ||
 	fail 'install.sh does not install yay through install-yay'
 grep -Fq 'build_pin yay-bin' "$repo/scripts/install-yay" ||
 	fail 'install-yay does not build yay-bin through dwm-aur.sh'
-grep -Fq 'build_pin topgrade-bin' "$repo/scripts/install-topgrade" ||
-	fail 'install-topgrade does not build topgrade-bin through dwm-aur.sh'
+# Topgrade is no longer built (#569): lyona-upgrade-all replaced it.
+[[ ! -e $repo/scripts/install-topgrade ]] || fail 'scripts/install-topgrade is back; lyona-upgrade-all replaced Topgrade (#569)'
 postinstall=$repo/archiso/airootfs/root/lyona-postinstall.sh
 # shellcheck disable=SC2016 # the literal text in the postinstall
 for fragment in 'base=nvidia-$branch-utils' 'dwm-aur.sh" fetch "$base"' 'dwm-aur.sh" build "$build/src"'; do

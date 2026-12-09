@@ -396,11 +396,8 @@ already created, and works the same whether `lyona-install` or a manual
 connected to, read from iwd), and low-memory swap (`LYONA_NVIDIA_DRIVER=1` installs
 the proprietary NVIDIA driver, which the wizard would have recommended),
 before installing the lyona package profile
-itself. Once that is done, and its temporary passwordless `sudo` rule is
-removed, it builds Topgrade's AUR package, `topgrade-bin`, from its pinned
-PKGBUILD as the new user, and installs it as root (#245). That takes seconds; no
-Rust toolchain is installed. A failure is reported, and the user can run
-`install-topgrade` after logging in.
+itself, then removes its temporary passwordless `sudo` rule. `lyona-upgrade-all`
+comes with that install's build; the image no longer builds Topgrade (#569).
 
 Install the image in a KVM virtual machine before treating it as
 release-qualified. Boot the live medium, run `lyona-install` to

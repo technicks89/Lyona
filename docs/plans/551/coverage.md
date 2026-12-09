@@ -19,6 +19,17 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | 3e: the rest | #568 | 27 | 27 |
 | Left out: runs only on Windows, macOS, BSD or Debian; or updates itself with no command line (`jetbrains_toolbox`, `zed`, from 3b); or deprecated in Topgrade 18 (`app_man`, `nix_helper`, from 3c); or not run by Topgrade on Linux (`audit`, `tailscale`, from 3e); or not identified (`sera`, from 3e) | - | 23 | - |
 
+Every step is written or left out (166 written, 23 left out). Phase 4 (#569)
+put `lyona-upgrade-all` in the default install in place of Topgrade. The
+fake-tool tests of every step pass on x86_64; the aarch64 checks (SPEC
+section 4's machines) are done on that hardware before the release, and
+recorded here.
+
+| Check | x86_64 | aarch64 |
+| --- | --- | --- |
+| Every step's fake-tool tests (`make check-lyona-upgrade-all`) | passed (2026-12-09) | to do |
+| A real run on an installed system (`lyona-upgrade-all -n`, then a real run) | to do | to do |
+
 ## Written
 
 | Step | Sources | File | Test |

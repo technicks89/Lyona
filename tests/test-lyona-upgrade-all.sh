@@ -304,7 +304,7 @@ assert_not_contains "$out" 'Lyona'
 # self_update: covered by lyona.
 reset
 run --only self_update --show-skipped
-assert_contains "$out" 'Lyona does not install lyona-upgrade-all yet (#569)'
+assert_contains "$out" "lyona-upgrade-all is part of Lyona: the lyona step's update installs it"
 
 # ── custom commands ──────────────────────────────────────────────────────
 
@@ -584,20 +584,39 @@ for key in arch_package_manager sudo_loop ignore_failures notify_end '[commands]
 	assert_contains "$out" "$key"
 done
 
-# ── packaging: its own targets, not the default install ─────────────────
+# ── packaging: in the default install since #569 ─────────────────────────
 
-# The whole INSTALL_COMMANDS assignment, every continued line of it.
+# A compiled command: never in INSTALL_COMMANDS, the scripts installed from
+# source, but in INSTALL_COMMAND_NAMES, so uninstall removes it and an
+# update's backup covers it. `all` and `all-root` build it.
 awk '/^INSTALL_COMMANDS = /{f = 1} f {print; if ($0 !~ /\\$/) exit}' "$repo/Makefile" >"$work/install-commands"
 [[ $(wc -l <"$work/install-commands") -gt 40 ]] || fail "INSTALL_COMMANDS was not read whole: $(wc -l <"$work/install-commands") lines"
 assert_not_contains "$work/install-commands" 'lyona-upgrade-all'
-make -s -C "$repo" install-upgrade-all DESTDIR="$work/dest" PREFIX=/usr >"$work/make.log" 2>&1 ||
-	fail "make install-upgrade-all failed: $(cat "$work/make.log")"
+# shellcheck disable=SC2016 # make variables, expanded by make
+names=$(make -s -C "$repo" --no-print-directory --eval='print-names: ; @printf "%s\n" $(INSTALL_COMMAND_NAMES)' print-names)
+grep -Fxq lyona-upgrade-all <<<"$names" || fail 'lyona-upgrade-all is not in INSTALL_COMMAND_NAMES'
+for target in all all-root; do
+	# make -q exits 1 when the target is not up to date.
+	database=$(make -pqn -C "$repo" "$target" 2>/dev/null || :)
+	grep -Eq "^$target: .*\bupgrade-all-if-headers\b" <<<"$database" ||
+		fail "make $target does not build lyona-upgrade-all"
+done
+# install-system and uninstall, into a stage: the binary and its man page.
+make -s -C "$repo" install-system DESTDIR="$work/dest" PREFIX=/usr >"$work/make.log" 2>&1 ||
+	fail "make install-system failed: $(cat "$work/make.log")"
 assert_executable "$work/dest/usr/bin/lyona-upgrade-all"
 assert_file "$work/dest/usr/share/man/man1/lyona-upgrade-all.1"
 assert_not_contains "$work/dest/usr/share/man/man1/lyona-upgrade-all.1" 'VERSION'
-make -s -C "$repo" uninstall-upgrade-all DESTDIR="$work/dest" PREFIX=/usr >"$work/make.log" 2>&1 ||
-	fail "make uninstall-upgrade-all failed: $(cat "$work/make.log")"
+make -s -C "$repo" uninstall DESTDIR="$work/dest" PREFIX=/usr >"$work/make.log" 2>&1 ||
+	fail "make uninstall failed: $(cat "$work/make.log")"
 assert_no_file "$work/dest/usr/bin/lyona-upgrade-all"
 assert_no_file "$work/dest/usr/share/man/man1/lyona-upgrade-all.1"
+# Without its headers, the rest still builds and installs; this tool is left
+# out with a warning saying how to get them (an install from before #569).
+make -s -C "$repo" upgrade-all-if-headers CXX=false >"$work/make.log" 2>&1 ||
+	fail "a build without the headers failed: $(cat "$work/make.log")"
+assert_contains "$work/make.log" 'sudo pacman -S --needed tomlplusplus cli11'
+make -s -C "$repo" upgrade-all-if-headers CXX=false WITH_UPGRADE_ALL=no >"$work/make.log" 2>&1
+[[ ! -s $work/make.log ]] || fail "WITH_UPGRADE_ALL=no still warned: $(cat "$work/make.log")"
 
 printf 'PASS: lyona-upgrade-all\n'

@@ -358,6 +358,7 @@ backup_system_files() {
 			printf '%s\n' "${install_prefix#/}/share/licenses/lyona"
 		fi
 		printf '%s\n' "${install_manprefix#/}/man1/dwm.1" \
+			"${install_manprefix#/}/man1/lyona-upgrade-all.1" \
 			"${install_xsessionsdir#/}/dwm.desktop" \
 			"${install_datadir#/}/licenses/lyona" \
 			"$packagekit_dropin_rel" \

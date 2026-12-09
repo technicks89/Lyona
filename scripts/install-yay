@@ -8,8 +8,8 @@ set -euo pipefail
 # medium's postinstall runs --build-only as the new user, before the install's
 # temporary passwordless sudo exists, and installs the package itself (#328).
 #
-# - The sudo timestamp is closed before the build, as for Topgrade, so nothing
-#   in the build can reuse it; sudo asks again to install the built package.
+# - The sudo timestamp is closed before the build, so nothing in the build can
+#   reuse it; sudo asks again to install the built package.
 # - A non-interactive run (INSTALL_YAY_NON_INTERACTIVE=1) can answer neither
 #   sudo nor pacman: it installs only where sudo needs no password, and says so
 #   and exits 3 otherwise, before building anything; pacman gets --noconfirm.

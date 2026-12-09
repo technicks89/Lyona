@@ -83,8 +83,8 @@ StepResult step_lyona(const StepContext &context)
 
 StepResult step_self_update(const StepContext &)
 {
-	return StepResult::skipped("Lyona does not install lyona-upgrade-all yet (#569): after a Lyona update, "
-				   "rebuild and reinstall it with make lyona-upgrade-all and sudo make install-upgrade-all");
+	// Part of Lyona since #569: a Lyona update builds and installs it.
+	return StepResult::skipped("lyona-upgrade-all is part of Lyona: the lyona step's update installs it");
 }
 
 } // namespace upgrade_all

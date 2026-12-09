@@ -165,12 +165,12 @@ clean=$(bash -c 'YELLOW= NC=; . "$1"; print_completion_banner' bash "$work/banne
 has "$clean" 'Installation Complete!'
 lacks "$clean" 'warning'
 # shellcheck disable=SC2016 # expanded by the inner bash
-warned=$(bash -c 'YELLOW= NC=; . "$1"; warn "Topgrade could not be installed." >/dev/null
+warned=$(bash -c 'YELLOW= NC=; . "$1"; warn "The GRUB theme could not be applied." >/dev/null
 	warn "LightDM was not enabled." >/dev/null; print_completion_banner' bash "$work/banner.sh")
 lacks "$warned" 'Installation Complete!'
 has "$warned" 'Installation finished, with warnings'
 has "$warned" 'Finished with 2 warning(s):'
-has "$warned" '  - Topgrade could not be installed.'
+has "$warned" '  - The GRUB theme could not be applied.'
 has "$warned" '  - LightDM was not enabled.'
 grep -Fxq 'print_completion_banner' "$repo/install.sh" || fail 'install.sh does not end with print_completion_banner'
 # A child script's warnings, from the file install.sh exports, join the list,
@@ -178,7 +178,7 @@ grep -Fxq 'print_completion_banner' "$repo/install.sh" || fail 'install.sh does 
 printf '%s\n' 'AppImages have no default handler.' 'AppImages have no default handler.' >"$work/child-warnings"
 # shellcheck disable=SC2016 # expanded by the inner bash
 merged=$(LYONA_INSTALL_WARNINGS_FILE="$work/child-warnings" bash -c 'YELLOW= NC=; . "$1"
-	warn "Topgrade could not be installed." >/dev/null; print_completion_banner' bash "$work/banner.sh")
+	warn "The GRUB theme could not be applied." >/dev/null; print_completion_banner' bash "$work/banner.sh")
 has "$merged" 'Finished with 2 warning(s):'
 has "$merged" '  - AppImages have no default handler.'
 [[ $(grep -c 'AppImages have no default handler' <<<"$merged") == 1 ]] || fail "a repeated child warning was listed twice: $merged"
