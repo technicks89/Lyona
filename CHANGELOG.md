@@ -38,7 +38,9 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   Volta and Vite+ packages; pip, pipx, uv, Poetry, pyenv, conda, mamba and
   pixi; cargo, rustup, Go (gup), Ruby gems, Composer, .NET tools, Julia,
   opam, Racket, Stack, GHCup, mise, asdf, SDKMAN! and more, each only when
-  installed. A tool installed by pacman is not asked to update itself.
+  installed, and run from the home folder. A tool installed by pacman is not
+  asked to update itself; TeX Live's tlmgr, off unless `linux.enable_tlmgr`
+  is set, is updated with sudo when its folder is not yours.
   `lyona-upgrade-all --list-steps` shows which of Topgrade's steps are
   written yet. Topgrade stays installed until every step is done (#569).
 

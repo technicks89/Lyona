@@ -37,10 +37,13 @@
 //   manager installed mise (src/cli/doctor/mod.rs, src/cli/self_update.rs); opam
 //   (opam.ocaml.org/doc/Usage): `opam update`, `opam upgrade [-y]`;
 //   PlatformIO (docs.platformio.org, cmd_upgrade): `pio upgrade`; raco
-//   (docs.racket-lang.org/pkg/cmdline): `raco pkg update --all`; rustup
+//   (docs.racket-lang.org/pkg/cmdline): `raco pkg update --all`, `--auto`
+//   (dependencies without asking); rustup
 //   (rust-lang.github.io/rustup): `rustup update [CHANNEL...]`; SDKMAN
 //   (sdkman.io/usage): `sdk selfupdate`, `sdk update`, `sdk upgrade`, from
-//   $SDKMAN_DIR/bin/sdkman-init.sh; Stack (docs.haskellstack.org): `stack
+//   $SDKMAN_DIR/bin/sdkman-init.sh; `sdk upgrade` asks "Use prescribed
+//   default version(s)? (Y/n)" and reads the answer from stdin
+//   (src/main/bash/sdkman-upgrade.sh); Stack (docs.haskellstack.org): `stack
 //   upgrade`; tlmgr(1) (TeX Live's POD, via manpages.debian.org): `tlmgr update --self
 //   --all`; Typst
 //   (github.com/typst/typst): `typst update`; vcpkg (learn.microsoft.com,
@@ -306,7 +309,10 @@ StepResult step_platformio_core(const StepContext &context)
 
 StepResult step_raco(const StepContext &context)
 {
-	return one_command(context, "raco", "Racket packages", {"pkg", "update", "--all"});
+	std::vector<std::string> arguments = {"pkg", "update", "--all"};
+	if (context.yes)
+		arguments.push_back("--auto");
+	return one_command(context, "raco", "Racket packages", arguments);
 }
 
 StepResult step_ruby_gems(const StepContext &context)
@@ -340,8 +346,11 @@ StepResult step_sdkman(const StepContext &context)
 		return not_installed("bash");
 	// sdk is a shell function, defined by its init script.
 	context.heading("SDKMAN!");
+	// With -y, sdk upgrade's one question is answered on its stdin (bash's own
+	// printf, so nothing else is needed), whatever SDKMAN's config file says.
+	std::string upgrade = context.yes ? "printf 'y\\n' | sdk upgrade" : "sdk upgrade";
 	return context.run_all({{{*bash, "-c",
-		"source \"$1/bin/sdkman-init.sh\" && sdk selfupdate && sdk update && sdk upgrade", "bash", dir}}});
+		"source \"$1/bin/sdkman-init.sh\" && sdk selfupdate && sdk update && " + upgrade, "bash", dir}}});
 }
 
 StepResult step_stack(const StepContext &context) { return self_updating(context, "stack", "Stack", {"upgrade"}); }

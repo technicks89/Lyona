@@ -5,7 +5,12 @@
 //   [deno] version and no_delta, [viteplus] use_sudo (names and meanings);
 //   `topgrade -n --only node`: it skips npm when npm's global folder belongs
 //   to another user and use_sudo is not set.
-// - npm-update(1) (docs.npmjs.com): `npm update -g`; npm-root(1): `npm root -g`.
+// - npm-update(1) (docs.npmjs.com): `npm update -g`; npm-root(1): `npm root -g`;
+//   npm-prefix(1): `npm prefix -g`; config(7): `prefix`, "the location to
+//   install global items", set on the command line as --prefix.
+// - pnpm's own source (crates/cli/src/cli_args/self_update.rs): under
+//   Corepack, self-update fails with ERR_PNPM_CANT_SELF_UPDATE_IN_COREPACK;
+//   pnpm.io/cli/self-update: in a project that pins pnpm it updates the pin.
 // - pnpm (pnpm.io/cli/update, /cli/self-update): `pnpm update -g`,
 //   `pnpm self-update`.
 // - Yarn 1 (classic.yarnpkg.com/en/docs/cli/global): `yarn global upgrade`;
@@ -45,9 +50,17 @@ StepResult step_node(const StepContext &context)
 	if (info.st_uid != geteuid() && !sudo)
 		return StepResult::skipped("npm's global folder (" + folder +
 			") belongs to another user; set npm.use_sudo = true to update it with sudo");
-	context.heading("npm global packages");
 	Command update{{*npm, "update", "-g"}};
-	update.sudo = info.st_uid != geteuid();
+	if (info.st_uid != geteuid()) {
+		// sudo resets the environment, so root's npm could pick another
+		// prefix (one in the user's ~/.npmrc, say): name the one found.
+		auto prefix = read_output(context, {*npm, "prefix", "-g"}, failed);
+		if (!prefix)
+			return failed;
+		update.argv.insert(update.argv.end(), {"--prefix", first_line(*prefix)});
+		update.sudo = true;
+	}
+	context.heading("npm global packages");
 	return context.run_all({update});
 }
 
@@ -57,11 +70,17 @@ StepResult step_pnpm(const StepContext &context)
 	if (!pnpm)
 		return not_installed("pnpm");
 	context.heading("pnpm");
-	std::vector<Command> commands;
-	if (user_can_replace(*pnpm))
-		commands.push_back({{*pnpm, "self-update"}});
-	commands.push_back({{*pnpm, "update", "-g"}});
-	return context.run_all(commands);
+	std::string note;
+	if (user_can_replace(*pnpm)) {
+		StepResult failed;
+		if (!run_refusable(context, {*pnpm, "self-update"}, "CANT_SELF_UPDATE_IN_COREPACK",
+			    "pnpm runs through Corepack, so it was not updated here", note, failed))
+			return failed;
+	}
+	StepResult result = context.run_all({{{*pnpm, "update", "-g"}}});
+	if (result.outcome == Outcome::Ok && !note.empty())
+		result.detail = note;
+	return result;
 }
 
 StepResult step_yarn(const StepContext &context)

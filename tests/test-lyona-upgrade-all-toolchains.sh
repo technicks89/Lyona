@@ -103,6 +103,19 @@ printf '[linux]\nenable_tlmgr = true\n' | config
 run --only tlmgr --show-skipped
 assert_contains "$out" 'TeX Live: skipped: tlmgr is not installed'
 
+# --list-steps marks all 50 implemented, so a step set back to planned fails.
+reset
+run --list-steps
+expect_status 0
+listed=$(grep -c $'\timplemented\tphase 3a, #564$' "$out" || true)
+assert_equals 50 "$listed" 'toolchain steps listed as implemented'
+for step in aqua asdf bob bun bun_packages cargo choosenim composer conda deno dotnet elan flutter gem ghcup go \
+	haxelib julia juliaup mamba miktex mise node opam pip3 pip_review pip_review_local pipupgrade pipx pipxu pixi \
+	platformio_core pnpm poetry pyenv raco ruby_gems rustup rye sdkman stack tlmgr typst uv vcpkg vite_plus \
+	volta_packages yarn zigup zvm; do
+	assert_line "$out" "$step"$'\timplemented\tphase 3a, #564'
+done
+
 # ── Tool present: the commands, in order ─────────────────────────────────
 
 # One command, or a fixed few, with nothing configured.
@@ -143,6 +156,7 @@ pipxu|pipxu||pipxu upgrade --all
 platformio_core|pio||pio upgrade
 pnpm|pnpm||pnpm self-update;pnpm update -g
 raco|raco||raco pkg update --all
+raco|raco|-y|raco pkg update --all --auto
 ruby_gems|gem||gem update --system
 rustup|rustup||rustup update
 rye|rye||rye self update
@@ -228,6 +242,28 @@ tool conda
 printf '[conda]\nenv_names = ["tools"]\nenv_paths = ["~/envs/web"]\n' | config
 run --only conda
 expect_log "conda update --all -n base" "conda update --all -n tools" "conda update --all -p $work/home/envs/web"
+
+# conda: a relative path is the folder the run started in, not the home
+# folder the step runs in.
+reset
+tool conda
+mkdir -p "$work/project"
+printf '[conda]\nenv_paths = ["./env"]\n' | config
+(
+	cd "$work/project"
+	run --only conda
+	expect_status 0
+)
+expect_log "conda update --all -n base" "conda update --all -p $work/project/env"
+reset
+tool conda
+printf '[conda]\nenv_paths = ["$HOME/envs/web"]\n' | config
+(
+	cd "$work/project"
+	run --only conda
+	expect_status 0
+)
+expect_log "conda update --all -n base" 'conda update --all -p $HOME/envs/web'
 
 # deno: a channel, a version, no_delta.
 reset
@@ -331,6 +367,21 @@ tool_in "$sysbin" pixi "case \$1 in --help) echo '  self-update  Update pixi' ;;
 chmod 555 "$sysbin"
 run --only pixi
 expect_log "pixi --help" "pixi global update"
+
+# pnpm: under Corepack its self-update refusal is a note; pnpm update -g runs.
+reset
+tool pnpm 'case $1 in self-update)
+	echo "ERR_PNPM_CANT_SELF_UPDATE_IN_COREPACK  pnpm cannot update itself when it is executed by Corepack" >&2
+	exit 1 ;; esac'
+run --only pnpm
+expect_status 0
+expect_log "pnpm self-update" "pnpm update -g"
+assert_contains "$out" 'pnpm: OK (pnpm runs through Corepack, so it was not updated here)'
+reset
+tool pnpm 'case $1 in self-update) echo "ERR_PNPM_FETCH_404" >&2; exit 1 ;; esac'
+run --only pnpm
+expect_status 1
+expect_log "pnpm self-update"
 
 # uv: its refusal to self-update (not from its own installer) is a note, and
 # the tools still update; any other failure fails the step.
@@ -441,10 +492,10 @@ run --only node --show-skipped
 assert_contains "$out" "npm: skipped: npm's global folder (/) belongs to another user; set npm.use_sudo = true"
 expect_log "npm root -g"
 reset
-tool npm "case \$1 in root) printf '%s\n' / ;; esac"
+tool npm "case \$1 in root) printf '%s\n' / ;; prefix) printf '%s\n' /usr ;; esac"
 printf '[npm]\nuse_sudo = true\n' | config
 run --only node
-expect_log "npm root -g" "sudo $fake/npm update -g" "npm update -g"
+expect_log "npm root -g" "npm prefix -g" "sudo $fake/npm update -g --prefix /usr" "npm update -g --prefix /usr"
 reset
 tool npm "case \$1 in root) printf '%s\n' '$work/nowhere' ;; esac"
 run --only node --show-skipped
@@ -482,29 +533,34 @@ assert_contains "$out" 'Volta packages: OK (no global packages)'
 
 # pip: missing pip; Arch's managed Python; a virtual environment; a Python
 # of the user's own.
+# python_stub PIP_STATUS IN_VENV MANAGED
 python_stub() {
 	tool python3 "case \$1 in
--m) [ \"\$3\" = --version ] && exit $1 ;;
--c) echo $2 ;;
+-m) if [ \"\$3\" = --version ]; then exit $1; fi ;;
+-c) printf '%s\n' $2 $3 /prefix ;;
 esac"
 }
 reset
-python_stub 1 False
+python_stub 1 False False
 run --only pip3 --show-skipped
 assert_contains "$out" "pip: skipped: pip is not installed for $fake/python3"
 reset
-python_stub 0 True
+python_stub 0 False True
 run --only pip3 --show-skipped
 assert_contains "$out" 'pip: skipped: this Python is managed by the system (PEP 668)'
 assert_not_contains "$log" 'install'
+# A virtual environment, activated or not (Python itself says so), even
+# over a managed base Python.
 reset
-python_stub 0 True
-extra_env=(VIRTUAL_ENV="$work/venv")
+python_stub 0 True True
 run --only pip3
+expect_status 0
 assert_line "$log" "python3 -m pip install --upgrade pip"
+assert_contains "$out" 'pip (virtual environment /prefix)'
 reset
-python_stub 0 False
+python_stub 0 False False
 run --only pip3
+expect_status 0
 assert_line "$log" "python3 -m pip install --upgrade --user pip"
 
 # Poetry: only its own installer's copy, unless forced.
@@ -527,6 +583,13 @@ mkdir -p "$work/poetry-home/venv/bin"
 tool_in "$work/poetry-home/venv/bin" poetry
 ln -s "$work/poetry-home/venv/bin/poetry" "$fake/poetry"
 extra_env=(POETRY_HOME="$work/poetry-home/")
+run --only poetry
+expect_log "poetry self update"
+reset
+mkdir -p "$work/data/pypoetry/venv/bin"
+tool_in "$work/data/pypoetry/venv/bin" poetry
+ln -s "$work/data/pypoetry/venv/bin/poetry" "$fake/poetry"
+extra_env=(XDG_DATA_HOME="$work/data")
 run --only poetry
 expect_log "poetry self update"
 reset
@@ -565,6 +628,13 @@ printf 'sdk() { printf "sdk %%s\\n" "$*" >>"%s"; }\n' "$log" >"$work/home/.sdkma
 run --only sdkman
 expect_status 0
 expect_log "sdk selfupdate" "sdk update" "sdk upgrade"
+# With -y the upgrade question is answered on stdin.
+printf 'sdk() { read -r answer; printf "sdk %%s %%s\\n" "$*" "$answer" >>"%s"; }\n' "$log" \
+	>"$work/home/.sdkman/bin/sdkman-init.sh"
+: >"$log"
+run --only sdkman -y
+expect_status 0
+assert_line "$log" "sdk upgrade y"
 
 # A dry run prints and runs nothing (npm's read of its folder still runs).
 reset
@@ -576,6 +646,38 @@ expect_status 0
 expect_log "npm root -g"
 assert_contains "$out" "would run: $fake/npm update -g"
 assert_contains "$out" "would run: $fake/uv tool upgrade --all"
+
+# Toolchain steps run in the home folder, whatever folder the run started in
+# (a project's mise.toml or packageManager pin must not steer them); the
+# earlier folder is back for the steps after.
+reset
+mkdir -p "$work/project"
+tool mise "case \"\$*\" in 'doctor --json') echo '{}' ;; upgrade) pwd >\"$work/mise.pwd\" ;; esac"
+tool volta "pwd >\"$work/volta.pwd\""
+(
+	cd "$work/project"
+	run --only mise,volta_packages
+	expect_status 0
+)
+assert_equals "$work/home" "$(cat "$work/mise.pwd")" 'mise runs in the home folder'
+assert_equals "$work/home" "$(cat "$work/volta.pwd")" 'volta runs in the home folder'
+# Custom commands after them are back in the starting folder, also when
+# that folder can be entered but not read (it is kept with O_PATH).
+reset
+mkdir -p "$work/locked"
+tool asdf "pwd >\"$work/asdf.pwd\""
+printf '[commands]\nwhere = "pwd >%s"\n' "$work/custom.pwd" | config
+chmod 311 "$work/locked"
+status=0
+(
+	cd "$work/locked"
+	run --only asdf,custom_commands
+	exit "$status"
+) || status=$?
+chmod 755 "$work/locked"
+expect_status 0
+assert_equals "$work/locked" "$(cat "$work/custom.pwd")" 'custom commands run in the starting folder'
+assert_equals "$work/home" "$(cat "$work/asdf.pwd")" 'asdf runs in the home folder from an unreadable folder'
 
 # Every toolchain step runs by default, after system, in name order.
 reset

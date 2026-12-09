@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <iostream>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace upgrade_all {
@@ -79,6 +80,40 @@ std::string home()
 {
 	const char *value = std::getenv("HOME");
 	return value ? value : "";
+}
+
+namespace {
+std::string started_in;
+}
+
+std::string start_folder()
+{
+	if (!started_in.empty())
+		return started_in;
+	std::error_code error;
+	return std::filesystem::current_path(error).string();
+}
+
+InHome::InHome()
+{
+	// O_PATH: a folder that can be entered but not read is kept too.
+	previous_ = open(".", O_PATH | O_DIRECTORY | O_CLOEXEC);
+	if (previous_ < 0)
+		return;
+	std::error_code error;
+	started_in = std::filesystem::current_path(error).string();
+	std::string target = home();
+	if (target.empty() || chdir(target.c_str()) != 0)
+		(void)!chdir("/");
+}
+
+InHome::~InHome()
+{
+	if (previous_ < 0)
+		return;
+	(void)!fchdir(previous_);
+	close(previous_);
+	started_in.clear();
 }
 
 } // namespace upgrade_all

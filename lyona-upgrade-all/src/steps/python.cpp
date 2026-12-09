@@ -7,7 +7,9 @@
 //   [pixi] include_release_notes; [uv] cache_force (names and meanings).
 // - pip (pip.pypa.io): `python3 -m pip install --upgrade [--user] pip`;
 //   PEP 668: a Python with EXTERNALLY-MANAGED in its stdlib folder (Arch's)
-//   refuses pip installs outside a virtual environment.
+//   refuses pip installs outside a virtual environment, which is one where
+//   sys.prefix differs from sys.base_prefix, or one from virtualenv 16 and
+//   older, which sets sys.real_prefix (activated or not).
 // - pip-review (github.com/jgonggrijp/pip-review): `--auto`; other options
 //   (`--local`) are passed to pip.
 // - pipupgrade (github.com/achillesrasquinha/pipupgrade): `-y`, `-u`
@@ -15,7 +17,8 @@
 // - pipx (pipx.pypa.io): `pipx upgrade-all`; pipxu (github.com/bulletmark/pipxu):
 //   `pipxu upgrade --all`.
 // - Poetry (python-poetry.org/docs/cli): `poetry self update`; its own
-//   installer puts it under $POETRY_HOME or ~/.local/share/pypoetry.
+//   installer (install-poetry.py, data_dir()) puts it under $POETRY_HOME,
+//   else $XDG_DATA_HOME/pypoetry, else ~/.local/share/pypoetry.
 // - pyenv (github.com/pyenv/pyenv): a git checkout under $PYENV_ROOT or
 //   ~/.pyenv; the pyenv-update plugin adds `pyenv update`.
 // - uv (docs.astral.sh/uv getting-started/installation): `uv self update`
@@ -34,6 +37,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -49,20 +53,27 @@ StepResult step_pip3(const StepContext &context)
 		return StepResult::failed("python3 -m pip --version was stopped by Ctrl-C", true);
 	if (!pip.ok())
 		return StepResult::skipped("pip is not installed for " + *python);
-	const char *venv = std::getenv("VIRTUAL_ENV");
-	if (venv && *venv) {
-		context.heading("pip (virtual environment " + std::string(venv) + ")");
+	// Three lines: in a virtual environment; managed by the system; prefix.
+	StepResult failed;
+	auto answer = read_output(context,
+		{*python, "-c",
+			"import os, sys, sysconfig; "
+			"print(sys.prefix != sys.base_prefix or hasattr(sys, 'real_prefix')); "
+			"print(os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED'))); "
+			"print(sys.prefix)"},
+		failed);
+	if (!answer)
+		return failed;
+	std::istringstream lines(*answer);
+	std::string in_venv, managed, prefix;
+	std::getline(lines, in_venv);
+	std::getline(lines, managed);
+	std::getline(lines, prefix);
+	if (in_venv == "True") {
+		context.heading("pip (virtual environment " + prefix + ")");
 		return context.run_all({{{*python, "-m", "pip", "install", "--upgrade", "pip"}}});
 	}
-	StepResult failed;
-	auto managed = read_output(context,
-		{*python, "-c",
-			"import os, sysconfig; "
-			"print(os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')))"},
-		failed);
-	if (!managed)
-		return failed;
-	if (first_line(*managed) == "True")
+	if (managed == "True")
 		return StepResult::skipped("this Python is managed by the system (PEP 668): the system step updates pip");
 	context.heading("pip");
 	return context.run_all({{{*python, "-m", "pip", "install", "--upgrade", "--user", "pip"}}});
@@ -134,7 +145,10 @@ StepResult step_poetry(const StepContext &context)
 	std::error_code error;
 	std::string resolved = fs::canonical(*poetry, error).string();
 	const char *poetry_home = std::getenv("POETRY_HOME");
-	fs::path own_path = poetry_home && *poetry_home ? fs::path(poetry_home) : fs::path(home()) / ".local/share/pypoetry";
+	const char *data_home = std::getenv("XDG_DATA_HOME");
+	fs::path own_path = poetry_home && *poetry_home ? fs::path(expand_user_path(poetry_home))
+		: data_home && *data_home                   ? fs::path(expand_user_path(data_home)) / "pypoetry"
+							    : fs::path(home()) / ".local/share/pypoetry";
 	// Both resolved the same way: a symlinked home or folder, or a trailing
 	// slash in POETRY_HOME, still matches.
 	std::string own = fs::weakly_canonical(own_path, error).string();
@@ -227,8 +241,15 @@ StepResult conda_like(const StepContext &context, const char *program, const cha
 	if (environments) {
 		for (const auto &name : config_strings(context.config, "conda", "env_names", {}))
 			commands.push_back(update({"-n", name}));
-		for (const auto &path : config_strings(context.config, "conda", "env_paths", {}))
-			commands.push_back(update({"-p", expand_user_path(path)}));
+		for (const auto &path : config_strings(context.config, "conda", "env_paths", {})) {
+			// A relative path means the folder the run started in, not
+			// the home folder the step runs in.
+			// One that starts with $ is left to conda, which expands it.
+			fs::path where = expand_user_path(path);
+			if (where.is_relative() && !path.starts_with('$'))
+				where = fs::path(start_folder()) / where;
+			commands.push_back(update({"-p", where.lexically_normal().string()}));
+		}
 	}
 	context.heading(title);
 	return context.run_all(commands);

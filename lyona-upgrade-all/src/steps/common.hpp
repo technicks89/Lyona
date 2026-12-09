@@ -38,6 +38,33 @@ bool run_refusable(const StepContext &context, const std::vector<std::string> &a
 // The user's home, or an empty string.
 std::string home();
 
+// While it lives, the working folder is the user's home (or / without one),
+// then the one before again. When the one before cannot be kept (open with
+// O_PATH fails), it stays where it is. Toolchain steps run in it, so a project folder
+// the run started in cannot change what they do: its mise.toml, pnpm's
+// packageManager pin, Volta's project packages, a ./pip.py for python -m.
+class InHome {
+public:
+	InHome();
+	~InHome();
+	InHome(const InHome &) = delete;
+	InHome &operator=(const InHome &) = delete;
+
+private:
+	int previous_ = -1;
+};
+
+// The folder the run was in before the step moved to the home folder, to
+// resolve a relative path from the configuration as it was meant.
+std::string start_folder();
+
+// A toolchain step, run in the home folder.
+template <StepResult (*Step)(const StepContext &)> StepResult in_home(const StepContext &context)
+{
+	InHome here;
+	return Step(context);
+}
+
 // Steps by group, in their files.
 StepResult step_node(const StepContext &context);
 StepResult step_pnpm(const StepContext &context);

@@ -936,16 +936,23 @@ package group yet.
   to merge.
 - **Language toolchains (#564):** 50 steps (aqua to zvm, `--list-steps`),
   after `system`, by name. Each runs the tool's own update commands, read from
-  its documentation, and is skipped when the tool is not installed. A tool
-  updates itself only when the user can write the folder it is in; one in a
-  system folder (pacman's or the AUR's) is left to `system`, while what it
-  manages is still updated. mise and pixi are also asked (`mise doctor
-  --json`'s `self_update_available`; `pixi --help` listing `self-update`),
-  and uv's refusal outside its standalone install is a note, not a failure. npm's global packages are updated only when its
-  global folder is the user's, or with `npm.use_sudo`; pip only outside a
-  system-managed Python (PEP 668); `pip_review`, `pip_review_local`,
-  `pipupgrade` and `tlmgr` only when switched on. Their Topgrade keys are
-  type-checked when the configuration loads.
+  its documentation, in the user's home folder (so a project folder the run
+  starts in, with its `mise.toml` or `packageManager` pin, does not steer
+  them), and is skipped when the tool is not installed.
+  - A tool updates itself only when the user can write the folder it is in;
+    one in a system folder (pacman's or the AUR's) is left to `system`, while
+    what it manages is still updated. mise and pixi are also asked (`mise
+    doctor --json`'s `self_update_available`; `pixi --help` listing
+    `self-update`), and a refusal from uv (not its standalone install) or pnpm
+    (run by Corepack) is a note, not a failure.
+  - The one exception is `tlmgr`, off unless `linux.enable_tlmgr = true`: in a
+    folder the user cannot write it runs `sudo tlmgr update --self --all`.
+  - npm's global packages are updated only when its global folder is the
+    user's, or with `npm.use_sudo` (then `sudo npm update -g --prefix` the
+    folder found); pip only in a virtual environment or outside a
+    system-managed Python (PEP 668); `pip_review`, `pip_review_local` and
+    `pipupgrade` only when switched on.
+  - Their Topgrade keys are type-checked when the configuration loads.
 - **`self_update`:** skipped until #569, since Lyona does not install
   `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,
