@@ -194,13 +194,13 @@ InHome::~InHome()
 std::string config_home()
 {
 	const char *value = std::getenv("XDG_CONFIG_HOME");
-	return value && *value ? std::string(value) : home() + "/.config";
+	return value && *value == '/' ? std::string(value) : home() + "/.config";
 }
 
 std::string data_home()
 {
 	const char *value = std::getenv("XDG_DATA_HOME");
-	return value && *value ? std::string(value) : home() + "/.local/share";
+	return value && *value == '/' ? std::string(value) : home() + "/.local/share";
 }
 
 bool is_file(const std::string &path)

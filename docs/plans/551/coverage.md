@@ -165,7 +165,7 @@ commands from each tool's own docs or source.
 | `fossil` | fossil-scm.org/home/help/all (`fossil all sync`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `gcloud` | `gcloud components update` (`--quiet`); `topgrade -n` (black-box: the command) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `getnf` | github.com/getnf/getnf (README: `-U`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
-| `git_repos` | git-pull(1), git-fetch(1), git-symbolic-ref(1), git-rev-parse(1); [git] `topgrade --config-reference` key names and meanings; `topgrade -n` (black-box: the predefined folders, repositories with no remote passed by) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `git_repos` | git-pull(1), git-fetch(1), git-symbolic-ref(1), git-rev-parse(1), gitcli(7) (abbreviated long options); [git] `topgrade --config-reference` key names and meanings; `topgrade -n` (black-box: the predefined folders, repositories with no remote passed by) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `github_cli_extensions` | `gh extension upgrade --help` (`--all`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `github_cli_skills` | `gh skill update --help` (`--all`, a preview command) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `gnome_shell_extensions` | gnome-shell data/dbus-interfaces/org.gnome.Shell.Extensions.xml (CheckForUpdates); `topgrade -n` (black-box: the activatable-name check and the call) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
@@ -181,7 +181,7 @@ commands from each tool's own docs or source.
 | `shell` | packer.nu install.nu; zr; antidote-update(1); Antigen wiki; zgenom, zplug, zinit, zi (lib/_zi), zimfw README; Oh My Zsh README (tools/upgrade.sh); antibody; Oh My Bash tools/upgrade.sh; Bash-it docs/commands/update.rst; fisher, Oh My Fish, plug.fish (v2, v3 README), fundle; `topgrade -n` (black-box: the marker files and fish_update_completions) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `spicetify` | spicetify/cli (spicetify.go: `upgrade` replaces it and reapplies) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `tldr` | tealdeer src/cli.rs and tlrc src/args.rs (`--update`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
-| `tmux` | tpm docs (managing_plugins_via_cmd_line.md: `bin/update_plugins all`; changing_plugins_install_dir.md: the XDG folder) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `tmux` | tpm docs (managing_plugins_via_cmd_line.md: `bin/update_plugins all`; changing_plugins_install_dir.md: the XDG folder and `TMUX_PLUGIN_MANAGER_PATH`) and scripts/helpers/plugin_functions.sh (read from `tmux start-server; show-environment -g`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `tpack` | github.com/tmuxpack/tpack (cmd/tpack/update.go: `update all`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `yadm` | yadm(1) (`pull`, $YADM_DATA/repo.git) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `yazi` | yazi-rs.github.io docs/cli.md (`ya pkg upgrade`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |

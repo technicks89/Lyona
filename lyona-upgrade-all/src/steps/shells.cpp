@@ -44,7 +44,10 @@
 //   $XDG_CONFIG_HOME/sheldon); Spicetify (spicetify.go): `spicetify upgrade`
 //   replaces the program and reapplies; tealdeer (src/cli.rs) and tlrc
 //   (src/args.rs): `tldr --update`; tpm (docs/managing_plugins_via_cmd_line.md,
-//   docs/changing_plugins_install_dir.md): `bin/update_plugins all`, under
+//   docs/changing_plugins_install_dir.md, scripts/helpers/plugin_functions.sh):
+//   `bin/update_plugins all`, in TMUX_PLUGIN_MANAGER_PATH from tmux's global
+//   environment (`tmux start-server; show-environment -g`; a leading ~ or
+//   $HOME expanded), else under
 //   $XDG_CONFIG_HOME/tmux/plugins when tmux.conf is there, else
 //   ~/.tmux/plugins; tpack (cmd/tpack/update.go): `tpack update all`; yadm
 //   (yadm(1)): `yadm pull`, the repository at $YADM_DATA/repo.git (default
@@ -52,7 +55,8 @@
 //   (git-pull(1): --ff-only, --rebase, --no-rebase and --squash are the ways
 //   to reconcile, and --ff/--no-ff ask for a merge; with --rebase, --ff-only
 //   still refuses a diverged branch, tried with git 2.56; git-fetch(1),
-//   git-symbolic-ref(1)). zsh (zshall(1), STARTUP/SHUTDOWN FILES: .zshenv
+//   git-symbolic-ref(1); gitcli(7): long options may be abbreviated to a
+//   unique prefix). zsh (zshall(1), STARTUP/SHUTDOWN FILES: .zshenv
 //   is read first and may set ZDOTDIR, where .zshrc is then read).
 // - Shell plugin managers: packer.nu (install.nu: the module at
 //   $XDG_DATA_HOME/nushell/packer/start/packer.nu/api_layer/packer.nu,
@@ -157,15 +161,34 @@ bool succeeds(const StepContext &context, const std::vector<std::string> &argv, 
 	return captured.ok();
 }
 
+const std::vector<std::pair<std::string, std::string>> kCLocale = {{"LC_ALL", "C"}};
+
+// Whether ARGUMENT is OPTION or one of its abbreviations, at least MINIMUM
+// characters long (gitcli(7): a long option may be shortened to a unique
+// prefix), with or without "=value".
+bool names(const std::string &argument, const std::string &option, std::size_t minimum)
+{
+	std::string name = argument.substr(0, argument.find('='));
+	return name.size() >= minimum && option.rfind(name, 0) == 0;
+}
+
 // Whether git.arguments choose how git pull reconciles (git-pull(1)): the
 // default --ff-only would still refuse a diverged branch, so it is left out.
+// The shortest prefixes are unique among git pull's options; a later
+// --no-squash takes back an earlier --squash.
 bool reconciles(const std::vector<std::string> &arguments)
 {
-	for (const auto &argument : arguments)
-		if (argument == "-r" || argument.rfind("--rebase", 0) == 0 || argument == "--no-rebase" ||
-			argument == "--ff" || argument == "--no-ff" || argument == "--ff-only" || argument == "--squash")
-			return true;
-	return false;
+	bool chosen = false, squash = false;
+	for (const auto &argument : arguments) {
+		if (argument == "-r" || names(argument, "--rebase", 5) || names(argument, "--no-rebase", 8) ||
+			names(argument, "--ff-only", 5) || argument == "--ff" || argument == "--no-ff")
+			chosen = true;
+		else if (names(argument, "--squash", 4))
+			squash = true;
+		else if (names(argument, "--no-squash", 7))
+			squash = false;
+	}
+	return chosen || squash;
 }
 
 // The repositories git_repos looks at: the predefined folders, then each
@@ -284,23 +307,42 @@ StepResult step_git_repos(const StepContext &context)
 	bool fallback = config_bool(context.config, "git", "fallback_to_fetch_default", false);
 	auto arguments = config_arguments(context.config, "git", "arguments", {});
 	std::vector<Part> parts;
-	std::vector<std::string> notes;
+	std::vector<std::string> notes, failures;
 	std::set<std::string> seen;
-	StepResult failed;
+	auto failure = [&](const std::string &where, const std::vector<std::string> &argv, const Captured &captured) {
+		std::string said = first_line(captured.output);
+		failures.push_back(where + ": " + display(argv) + " exited with " + std::to_string(captured.exit.status) +
+			(said.empty() ? "" : " (" + said + ")"));
+	};
 	for (const auto &folder : git_candidates(context)) {
 		if (!is_dir(folder))
 			continue;
-		// With its error output, so a folder that is no repository says nothing.
-		Captured top = context.executor.capture({*git, "-C", folder, "rev-parse", "--show-toplevel"}, true);
+		// With its error output, read in the C locale (git translates its
+		// messages): a folder that is no repository, or a bare one with no work
+		// tree to pull into, says nothing; any other refusal (a repository git
+		// will not trust) is a failure.
+		std::vector<std::string> toplevel = {*git, "-C", folder, "rev-parse", "--show-toplevel"};
+		Captured top = context.executor.capture(toplevel, true, kCLocale);
 		if (top.exit.interrupted)
 			return StepResult::failed("git rev-parse was stopped by Ctrl-C", true);
-		std::string root = top.ok() ? first_line(top.output) : std::string();
+		if (!top.ok()) {
+			if (top.output.find("not a git repository") == std::string::npos &&
+				top.output.find("must be run in a work tree") == std::string::npos)
+				failure(folder, toplevel, top);
+			continue;
+		}
+		std::string root = first_line(top.output);
 		if (root.empty() || !seen.insert(root).second)
 			continue;
-		auto remotes = read_output(context, {*git, "-C", root, "remote"}, failed);
-		if (!remotes)
-			return failed;
-		if (blank(*remotes)) {
+		std::vector<std::string> list = {*git, "-C", root, "remote"};
+		Captured remotes = context.executor.capture(list, true, kCLocale);
+		if (remotes.exit.interrupted)
+			return StepResult::failed("git remote was stopped by Ctrl-C", true);
+		if (!remotes.ok()) {
+			failure(root, list, remotes);
+			continue;
+		}
+		if (blank(remotes.output)) {
 			notes.push_back(root + " has no remote");
 			continue;
 		}
@@ -309,26 +351,32 @@ StepResult step_git_repos(const StepContext &context)
 			part.commands.push_back({{*git, "-C", root, "fetch", "--recurse-submodules"}});
 		} else {
 			// Off the default branch, fetch the default branch into its local
-			// ref (refused unless it fast-forwards) instead of pulling.
+			// ref (refused unless it fast-forwards) instead of pulling. Full
+			// refs, so a tag of the same name cannot stand in for a branch.
 			if (fallback) {
-				std::istringstream names(*remotes);
+				std::istringstream words(remotes.output);
 				std::string remote, name;
-				while (names >> name)
+				while (words >> name)
 					if (remote.empty() || name == "origin")
 						remote = name;
-				Captured branch = context.executor.capture({*git, "-C", root, "symbolic-ref", "--quiet", "--short", "HEAD"});
+				Captured branch = context.executor.capture({*git, "-C", root, "symbolic-ref", "--quiet", "HEAD"});
 				Captured head = context.executor.capture(
-					{*git, "-C", root, "symbolic-ref", "--quiet", "--short", "refs/remotes/" + remote + "/HEAD"});
+					{*git, "-C", root, "symbolic-ref", "--quiet", "refs/remotes/" + remote + "/HEAD"});
 				if (branch.exit.interrupted || head.exit.interrupted)
 					return StepResult::failed("git symbolic-ref was stopped by Ctrl-C", true);
 				std::string current = branch.ok() ? first_line(branch.output) : std::string();
-				std::string fallback_ref = head.ok() ? first_line(head.output) : std::string();
-				std::string prefix = remote + "/";
+				std::string remote_head = head.ok() ? first_line(head.output) : std::string();
+				std::string prefix = "refs/remotes/" + remote + "/";
 				std::string default_branch =
-					fallback_ref.rfind(prefix, 0) == 0 ? fallback_ref.substr(prefix.size()) : std::string();
-				if (!default_branch.empty() && current != default_branch) {
-					part.commands.push_back(
-						{{*git, "-C", root, "fetch", remote, default_branch + ":" + default_branch}});
+					remote_head.rfind(prefix, 0) == 0 ? remote_head.substr(prefix.size()) : std::string();
+				if (default_branch.empty()) {
+					notes.push_back(root + ": " + remote + "'s default branch is not known here (git remote set-head " +
+						remote + " --auto), so it was pulled");
+				} else if (current != "refs/heads/" + default_branch) {
+					std::string ref = "refs/heads/" + default_branch;
+					// Not git.arguments: they are pull options (--rebase), which
+					// git fetch refuses.
+					part.commands.push_back({{*git, "-C", root, "fetch", remote, ref + ":" + ref}});
 					parts.push_back(part);
 					continue;
 				}
@@ -343,12 +391,17 @@ StepResult step_git_repos(const StepContext &context)
 		argv.insert(argv.end(), arguments.begin(), arguments.end());
 		parts.push_back(part);
 	}
-	if (parts.empty())
+	if (parts.empty() && failures.empty())
 		return StepResult::skipped(
 			"no git repositories with a remote to update" + (notes.empty() ? "" : " (" + joined(notes) + ")"));
 	StepResult result = run_each(context, parts);
-	if (result.outcome == Outcome::Ok)
-		result.detail = joined(notes);
+	if (result.interrupted)
+		return result;
+	if (result.outcome == Outcome::Failed)
+		failures.push_back(result.detail);
+	if (!failures.empty())
+		return StepResult::failed(joined(failures));
+	result.detail = joined(notes);
 	return result;
 }
 
@@ -482,8 +535,25 @@ StepResult step_sheldon(const StepContext &context)
 StepResult step_shell(const StepContext &context)
 {
 	std::vector<Part> parts;
-	StepResult failed;
+	std::vector<std::string> notes, failures;
 	auto add = [&](const std::string &name, Command command) { parts.push_back({name, {std::move(command)}}); };
+	// A dry run starts no shell: its startup files are the user's code. What
+	// only a shell can say is then left unchecked, and said so.
+	bool dry = context.executor.dry();
+	// What a shell says to SCRIPT, or nothing: a shell that cannot run is that
+	// shell's failure, and the others still update. Ctrl-C sets STOPPED.
+	std::optional<StepResult> stopped;
+	auto ask = [&](const char *shell, const std::vector<std::string> &argv) -> std::optional<std::string> {
+		StepResult failed;
+		auto answer = probe(context, argv, failed);
+		if (!answer) {
+			if (failed.interrupted)
+				stopped = failed;
+			else
+				failures.push_back(std::string(shell) + ": " + failed.detail);
+		}
+		return answer;
+	};
 
 	if (auto nu = which("nu")) {
 		std::string packer = data_home() + "/nushell/packer/start/packer.nu/api_layer/packer.nu";
@@ -494,45 +564,55 @@ StepResult step_shell(const StepContext &context)
 
 	if (auto zsh = which("zsh")) {
 		// .zshenv may set ZDOTDIR, which a non-interactive zsh reads alone.
-		auto startup = probe(context, {*zsh, "-c", kZshStartup}, failed);
-		if (!startup)
-			return failed;
-		std::string zdotdir = marked(*startup, "lyona-zdotdir:").value_or("");
+		std::optional<std::string> startup;
+		if (!dry)
+			startup = ask("zsh", {*zsh, "-c", kZshStartup});
+		if (stopped)
+			return *stopped;
+		std::string zdotdir = startup ? marked(*startup, "lyona-zdotdir:").value_or("") : std::string();
 		if (zdotdir.empty())
 			zdotdir = env_or("ZDOTDIR", home());
-		if (is_file(zdotdir + "/.zshrc")) {
+		if ((dry || startup) && is_file(zdotdir + "/.zshrc")) {
 			// One interactive zsh reads .zshrc for what only it knows: whether
 			// antidote is loaded, and where zim and Oh My Zsh were put.
-			auto answer = probe(context, {*zsh, "-i", "-c", kZshProbe}, failed);
-			if (!answer)
-				return failed;
-			auto in_zsh = [&](const std::string &script) { return Command{{*zsh, "-i", "-c", script}}; };
-			if (which("zr"))
-				add("zr", in_zsh("zr +update"));
-			if (marked(*answer, "lyona-has:antidote"))
-				add("antidote", in_zsh("antidote update"));
-			if (is_file(home() + "/antigen.zsh"))
-				add("Antigen", in_zsh("antigen selfupdate && antigen update"));
-			if (is_dir(zdotdir + "/.zgenom"))
-				add("zgenom", in_zsh("zgenom selfupdate && zgenom update"));
-			if (is_dir(env_or("ZPLUG_HOME", home() + "/.zplug")))
-				add("zplug", in_zsh("zplug update"));
-			if (is_dir(data_home() + "/zinit"))
-				add("zinit", in_zsh("zinit self-update && zinit update --all"));
-			if (is_dir(home() + "/.zi"))
-				add("zi", in_zsh("zi self-update && zi update --all"));
-			std::string zim = marked(*answer, "lyona-zim:").value_or("");
-			if (zim.empty())
-				zim = zdotdir + "/.zim";
-			if (is_file(zim + "/zimfw.zsh"))
-				add("zim", in_zsh("zimfw upgrade && zimfw update"));
-			std::string omz = marked(*answer, "lyona-zsh:").value_or("");
-			if (omz.empty())
-				omz = home() + "/.oh-my-zsh";
-			if (is_file(omz + "/tools/upgrade.sh")) {
-				Command upgrade{{*zsh, omz + "/tools/upgrade.sh"}};
-				upgrade.env = {{"ZSH", omz}};
-				add("Oh My Zsh", upgrade);
+			std::optional<std::string> answer;
+			if (dry)
+				notes.push_back("dry run: zsh's startup files were not read, so ZDOTDIR from .zshenv and antidote "
+						"were not checked");
+			else
+				answer = ask("zsh", {*zsh, "-i", "-c", kZshProbe});
+			if (stopped)
+				return *stopped;
+			if (dry || answer) {
+				std::string said = answer.value_or("");
+				auto in_zsh = [&](const std::string &script) { return Command{{*zsh, "-i", "-c", script}}; };
+				if (which("zr"))
+					add("zr", in_zsh("zr +update"));
+				if (marked(said, "lyona-has:antidote"))
+					add("antidote", in_zsh("antidote update"));
+				if (is_file(home() + "/antigen.zsh"))
+					add("Antigen", in_zsh("antigen selfupdate && antigen update"));
+				if (is_dir(zdotdir + "/.zgenom"))
+					add("zgenom", in_zsh("zgenom selfupdate && zgenom update"));
+				if (is_dir(env_or("ZPLUG_HOME", home() + "/.zplug")))
+					add("zplug", in_zsh("zplug update"));
+				if (is_dir(data_home() + "/zinit"))
+					add("zinit", in_zsh("zinit self-update && zinit update --all"));
+				if (is_dir(home() + "/.zi"))
+					add("zi", in_zsh("zi self-update && zi update --all"));
+				std::string zim = marked(said, "lyona-zim:").value_or("");
+				if (zim.empty())
+					zim = env_or("ZIM_HOME", zdotdir + "/.zim");
+				if (is_file(zim + "/zimfw.zsh"))
+					add("zim", in_zsh("zimfw upgrade && zimfw update"));
+				std::string omz = marked(said, "lyona-zsh:").value_or("");
+				if (omz.empty())
+					omz = env_or("ZSH", home() + "/.oh-my-zsh");
+				if (is_file(omz + "/tools/upgrade.sh")) {
+					Command upgrade{{*zsh, omz + "/tools/upgrade.sh"}};
+					upgrade.env = {{"ZSH", omz}};
+					add("Oh My Zsh", upgrade);
+				}
 			}
 		}
 	}
@@ -551,32 +631,48 @@ StepResult step_shell(const StepContext &context)
 	}
 
 	if (auto fish = which("fish")) {
-		auto answer = probe(context, {*fish, "-c", kFishProbe}, failed);
-		if (!answer)
-			return failed;
-		std::string config = marked(*answer, "lyona-config:").value_or("");
-		std::string data = marked(*answer, "lyona-data:").value_or("");
-		if (config.empty())
-			config = config_home() + "/fish";
-		if (data.empty())
-			data = data_home() + "/fish";
-		auto in_fish = [&](const std::string &script) { return Command{{*fish, "-c", script}}; };
-		if (marked(*answer, "lyona-has:fisher") && is_file(config + "/fish_plugins"))
-			add("fisher", in_fish("fisher update"));
-		if (is_file(env_or("OMF_PATH", data_home() + "/omf") + "/pkg/omf/functions/omf.fish"))
-			add("Oh My Fish", in_fish("omf update"));
-		if (is_file(data + "/plug/kidonng/fish-plug/functions/plug.fish"))
-			add("fish-plug", in_fish("plug update"));
-		if (is_file(data + "/plugins/plug.fish/functions/plugin_update.fish"))
-			add("plug.fish", in_fish("plugin_update"));
-		if (is_dir(config + "/fundle"))
-			add("fundle", in_fish("fundle self-update && fundle update"));
-		add("fish completions", in_fish("fish_update_completions"));
+		std::optional<std::string> answer;
+		if (dry)
+			notes.push_back("dry run: fish's startup files were not read, so its folders and fisher were not checked");
+		else
+			answer = ask("fish", {*fish, "-c", kFishProbe});
+		if (stopped)
+			return *stopped;
+		if (dry || answer) {
+			std::string said = answer.value_or("");
+			std::string config = marked(said, "lyona-config:").value_or("");
+			std::string data = marked(said, "lyona-data:").value_or("");
+			if (config.empty())
+				config = config_home() + "/fish";
+			if (data.empty())
+				data = data_home() + "/fish";
+			auto in_fish = [&](const std::string &script) { return Command{{*fish, "-c", script}}; };
+			if (marked(said, "lyona-has:fisher") && is_file(config + "/fish_plugins"))
+				add("fisher", in_fish("fisher update"));
+			if (is_file(env_or("OMF_PATH", data_home() + "/omf") + "/pkg/omf/functions/omf.fish"))
+				add("Oh My Fish", in_fish("omf update"));
+			if (is_file(data + "/plug/kidonng/fish-plug/functions/plug.fish"))
+				add("fish-plug", in_fish("plug update"));
+			if (is_file(data + "/plugins/plug.fish/functions/plugin_update.fish"))
+				add("plug.fish", in_fish("plugin_update"));
+			if (is_dir(config + "/fundle"))
+				add("fundle", in_fish("fundle self-update && fundle update"));
+			add("fish completions", in_fish("fish_update_completions"));
+		}
 	}
 
-	if (parts.empty())
-		return StepResult::skipped("no shell plugin manager found");
-	return run_each(context, parts);
+	std::string noted = notes.empty() ? "" : " (" + joined(notes) + ")";
+	if (parts.empty() && failures.empty())
+		return StepResult::skipped("no shell plugin manager found" + noted);
+	StepResult result = run_each(context, parts);
+	if (result.interrupted)
+		return result;
+	if (result.outcome == Outcome::Failed)
+		failures.push_back(result.detail);
+	if (!failures.empty())
+		return StepResult::failed(joined(failures) + noted);
+	result.detail = joined(notes);
+	return result;
 }
 
 StepResult step_spicetify(const StepContext &context)
@@ -599,8 +695,29 @@ StepResult step_tldr(const StepContext &context) { return one_command(context, "
 
 StepResult step_tmux(const StepContext &context)
 {
-	std::string xdg = config_home() + "/tmux";
-	std::string plugins = is_file(xdg + "/tmux.conf") ? xdg + "/plugins" : home() + "/.tmux/plugins";
+	// tpm's own folder setting lives in tmux's global environment, set by
+	// tmux.conf; tpm reads it the same way. Not in a dry run, which runs no
+	// startup file.
+	std::string plugins;
+	if (auto tmux = which("tmux"); tmux && !context.executor.dry()) {
+		StepResult failed;
+		auto said = probe(context, {*tmux, "start-server", ";", "show-environment", "-g", "TMUX_PLUGIN_MANAGER_PATH"},
+			failed);
+		if (!said && failed.interrupted)
+			return failed;
+		if (said)
+			plugins = marked(*said, "TMUX_PLUGIN_MANAGER_PATH=").value_or("");
+		// As tpm expands it: a leading ~ or $HOME.
+		if (plugins.rfind("$HOME", 0) == 0)
+			plugins = home() + plugins.substr(5);
+		plugins = expand_user_path(plugins);
+		while (plugins.size() > 1 && plugins.back() == '/')
+			plugins.pop_back();
+	}
+	if (plugins.empty()) {
+		std::string xdg = config_home() + "/tmux";
+		plugins = is_file(xdg + "/tmux.conf") ? xdg + "/plugins" : home() + "/.tmux/plugins";
+	}
 	std::string update = plugins + "/tpm/bin/update_plugins";
 	if (!is_file(update) || access(update.c_str(), X_OK) != 0)
 		return StepResult::skipped("tpm is not installed (no " + update + ")");

@@ -190,20 +190,23 @@ git_repos pulls, fast-forward only unless
 choose another way such as
 .BR \-\-rebase ,
 each repository with a remote in
-~/.config/{i3,fish,openbox,bspwm,sway} (unless
+${XDG_CONFIG_HOME:\-~/.config}/{i3,fish,openbox,bspwm,sway} (unless
 .B git.pull_predefined
 is false) and in
 .B git.repos
 (globs), one at a time, adding
 .BR git.arguments ;
 .B git.fetch_only
-fetches instead, and
+fetches instead (also with them), and
 .B git.fallback_to_fetch_default
-fetches the default branch of a repository that is on another.
+fetches the default branch of a repository that is on another (without
+them: they are pull options).
 shell updates the zsh, bash, fish and Nushell plugin managers it finds
 (zinit, zim, antidote, Antigen, zgenom, zplug, zi, zr, Oh My Zsh, antibody,
 Oh My Bash, Bash-it, fisher, Oh My Fish, plug.fish, fundle, packer.nu), each
 on its own, and regenerates fish's completions.
+A dry run starts no shell, so it does not check what only the shell's
+startup files say.
 maza uses sudo.
 atuin, gcloud and spicetify update themselves only from a folder of yours.
 powershell runs

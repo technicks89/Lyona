@@ -281,6 +281,29 @@ run --only tmux
 expect_status 0
 assert_equals xdg "$(cat "$h/ran")" 'the XDG tpm ran'
 
+# tpm's own folder, from tmux's global environment (set by tmux.conf); not
+# asked in a dry run.
+reset
+tool tmux 'case "$*" in *show-environment*) echo "TMUX_PLUGIN_MANAGER_PATH=~/custom/" ;; esac'
+mkdir -p "$h/custom/tpm/bin"
+tool_in "$h/custom/tpm/bin" update_plugins
+run --only tmux
+expect_status 0
+expect_log "tmux start-server ; show-environment -g TMUX_PLUGIN_MANAGER_PATH" "update_plugins all"
+: >"$log"
+run --only tmux -n --show-skipped
+expect_status 0
+expect_log
+assert_contains "$out" "tpm is not installed (no $h/.tmux/plugins/tpm/bin/update_plugins)"
+# Unset there: the default folders.
+reset
+tool tmux 'echo "unknown variable: TMUX_PLUGIN_MANAGER_PATH" >&2; exit 1'
+mkdir -p "$h/.tmux/plugins/tpm/bin"
+tool_in "$h/.tmux/plugins/tpm/bin" update_plugins
+run --only tmux
+expect_status 0
+expect_log "tmux start-server ; show-environment -g TMUX_PLUGIN_MANAGER_PATH" "update_plugins all"
+
 # yadm: only with a repository (yadm 3's, or yadm 2's).
 reset
 tool yadm
@@ -298,22 +321,38 @@ mkdir -p "$x/yadm/repo.git"
 run --only yadm
 expect_status 0
 expect_log "yadm pull"
+# A relative XDG_DATA_HOME is ignored (XDG Base Directory spec).
+reset
+tool yadm
+mkdir -p "$h/.local/share/yadm/repo.git" "$h/rel/yadm"
+extra_env=(XDG_DATA_HOME=rel)
+run --only yadm
+expect_status 0
+expect_log "yadm pull"
 
 # ── Git repositories ─────────────────────────────────────────────────────
 
 # A fake git: a folder is a repository when it has .git; .remote lists its
-# remotes, .branch its branch, .fail makes pull fail. Only shell builtins:
-# PATH has nothing but the fakes.
+# remotes, .branch its branch, .fail makes pull fail, .bare makes it bare;
+# .distrust and .remote-fail make rev-parse and remote fail, .no-head hides
+# the remote's default branch. Only shell builtins: PATH has nothing but the
+# fakes.
 git_body='
 show() { [ -e "$1" ] || return 1; while IFS= read -r line; do printf "%s\n" "$line"; done <"$1"; }
 [ "$1" = -C ] && { dir=$2; shift 2; }
 case "$1" in
-rev-parse) [ -e "$dir/.git" ] || { echo "fatal: not a git repository" >&2; exit 128; }; printf "%s\n" "$dir" ;;
-remote) show "$dir/.remote" || : ;;
+rev-parse)
+	# Translated unless in the C locale, as git does.
+	[ "${LC_ALL:-}" = C ] || { echo "fatal: kein Git-Repository" >&2; exit 128; }
+	[ ! -e "$dir/.bare" ] || { echo "fatal: this operation must be run in a work tree" >&2; exit 128; }
+	[ -e "$dir/.git" ] || { echo "fatal: not a git repository" >&2; exit 128; }
+	[ ! -e "$dir/.distrust" ] || { echo "fatal: detected dubious ownership in repository" >&2; exit 128; }
+	printf "%s\n" "$dir" ;;
+remote) [ ! -e "$dir/.remote-fail" ] || exit 1; show "$dir/.remote" || : ;;
 symbolic-ref)
-	case "$4" in
-	HEAD) show "$dir/.branch" ;;
-	refs/remotes/origin/HEAD) echo origin/main ;;
+	case "$3" in
+	HEAD) printf "refs/heads/"; show "$dir/.branch" ;;
+	refs/remotes/origin/HEAD) [ ! -e "$dir/.no-head" ] || exit 1; echo refs/remotes/origin/main ;;
 	*) exit 1 ;;
 	esac ;;
 pull) [ ! -e "$dir/.fail" ] || exit 1 ;;
@@ -326,17 +365,20 @@ repo_at() {
 }
 
 # The predefined folders: one with a remote pulled, one without noted, a
-# folder that is no repository passed by.
+# folder that is no repository and a bare one passed by, whatever the
+# locale.
 reset
 tool git "$git_body"
 repo_at "$x/i3"
 repo_at "$x/fish" origin
-mkdir -p "$x/sway"
+mkdir -p "$x/sway" "$x/bspwm"
+: >"$x/bspwm/.bare"
+extra_env=(LANG=de_DE.UTF-8)
 run --only git_repos
 expect_status 0
 expect_log "git -C $x/i3 rev-parse --show-toplevel" "git -C $x/i3 remote" \
 	"git -C $x/fish rev-parse --show-toplevel" "git -C $x/fish remote" \
-	"git -C $x/sway rev-parse --show-toplevel" \
+	"git -C $x/bspwm rev-parse --show-toplevel" "git -C $x/sway rev-parse --show-toplevel" \
 	"git -C $x/fish pull --ff-only --recurse-submodules"
 assert_contains "$out" "$x/i3 has no remote"
 ! grep -q "not a git repository" "$out" || fail "git rev-parse error output was shown"
@@ -367,22 +409,65 @@ expect_status 0
 expect_log "git -C $h/src/a rev-parse --show-toplevel" "git -C $h/src/a remote" \
 	"git -C $h/src/a fetch --recurse-submodules"
 
-# fallback_to_fetch_default: off the default branch, fetch it; on it, pull.
+# fallback_to_fetch_default: off the default branch, fetch it (full refs,
+# without git.arguments); on it, pull; with the default branch unknown, pull
+# and say so.
 reset
 tool git "$git_body"
 repo_at "$h/src/a" "$(printf 'upstream\norigin')" feature
 repo_at "$h/src/b" origin main
-printf '[git]\npull_predefined = false\nrepos = ["~/src/*"]\nfallback_to_fetch_default = true\n' | config
+repo_at "$h/src/c" origin feature
+: >"$h/src/c/.no-head"
+printf '[git]\npull_predefined = false\nrepos = ["~/src/*"]\nfallback_to_fetch_default = true\narguments = "--autostash"\n' | config
 run --only git_repos
 expect_status 0
 expect_log "git -C $h/src/a rev-parse --show-toplevel" "git -C $h/src/a remote" \
-	"git -C $h/src/a symbolic-ref --quiet --short HEAD" \
-	"git -C $h/src/a symbolic-ref --quiet --short refs/remotes/origin/HEAD" \
+	"git -C $h/src/a symbolic-ref --quiet HEAD" \
+	"git -C $h/src/a symbolic-ref --quiet refs/remotes/origin/HEAD" \
 	"git -C $h/src/b rev-parse --show-toplevel" "git -C $h/src/b remote" \
-	"git -C $h/src/b symbolic-ref --quiet --short HEAD" \
-	"git -C $h/src/b symbolic-ref --quiet --short refs/remotes/origin/HEAD" \
-	"git -C $h/src/a fetch origin main:main" \
-	"git -C $h/src/b pull --ff-only --recurse-submodules"
+	"git -C $h/src/b symbolic-ref --quiet HEAD" \
+	"git -C $h/src/b symbolic-ref --quiet refs/remotes/origin/HEAD" \
+	"git -C $h/src/c rev-parse --show-toplevel" "git -C $h/src/c remote" \
+	"git -C $h/src/c symbolic-ref --quiet HEAD" \
+	"git -C $h/src/c symbolic-ref --quiet refs/remotes/origin/HEAD" \
+	"git -C $h/src/a fetch origin refs/heads/main:refs/heads/main" \
+	"git -C $h/src/b pull --ff-only --recurse-submodules --autostash" \
+	"git -C $h/src/c pull --ff-only --recurse-submodules --autostash"
+assert_contains "$out" "$h/src/c: origin's default branch is not known here (git remote set-head origin --auto), so it was pulled"
+
+# Which git.arguments replace --ff-only: later options win, abbreviations count.
+while IFS='|' read -r arguments wanted; do
+	reset
+	tool git "$git_body"
+	repo_at "$h/src/a" origin
+	printf '[git]\npull_predefined = false\nrepos = ["~/src/a"]\narguments = "%s"\n' "$arguments" | config
+	run --only git_repos
+	expect_status 0
+	assert_contains "$log" "git -C $h/src/a pull $wanted"
+done <<'EOF'
+--squash --no-squash|--ff-only --recurse-submodules --squash --no-squash
+--no-squash --squash|--recurse-submodules --no-squash --squash
+--reb|--recurse-submodules --reb
+--rebase=merges|--recurse-submodules --rebase=merges
+--no-ff|--recurse-submodules --no-ff
+--verbose|--ff-only --recurse-submodules --verbose
+EOF
+
+# A repository git will not trust, or whose remotes cannot be listed, fails
+# the step naming it; the others are still pulled.
+reset
+tool git "$git_body"
+repo_at "$h/src/a" origin
+repo_at "$h/src/b" origin
+repo_at "$h/src/c" origin
+: >"$h/src/a/.distrust"
+: >"$h/src/b/.remote-fail"
+printf '[git]\npull_predefined = false\nrepos = ["~/src/*"]\n' | config
+run --only git_repos
+expect_status 1
+assert_contains "$log" "git -C $h/src/c pull --ff-only --recurse-submodules"
+assert_contains "$out" "$h/src/a: $fake/git -C $h/src/a rev-parse --show-toplevel exited with 128 (fatal: detected dubious ownership in repository)"
+assert_contains "$out" "$h/src/b: $fake/git -C $h/src/b remote exited with 1"
 
 # One repository failing does not stop the next; the step fails naming it.
 reset
@@ -542,11 +627,35 @@ expect_status 1
 expect_log "fish -c $fish_probe" "antibody update" "fish -c fish_update_completions"
 assert_contains "$out" 'Shell plugins: FAILED (antibody:'
 
-# A dry run asks the shells but updates nothing.
+# A dry run starts no shell (their startup files are the user's code): it
+# shows what files say, and what it could not check.
 reset
 tool fish
+tool zsh "$zsh_body"
+touch "$h/.zshrc"
+mkdir -p "$h/.zgenom"
 run --only shell -n
 expect_status 0
-expect_log "fish -c $fish_probe"
+expect_log
+assert_contains "$out" "would run: $fake/zsh -i -c 'zgenom selfupdate && zgenom update'"
+assert_contains "$out" "would run: $fake/fish -c fish_update_completions"
+assert_contains "$out" "dry run: zsh's startup files were not read, so ZDOTDIR from .zshenv and antidote were not checked"
+assert_contains "$out" "dry run: fish's startup files were not read, so its folders and fisher were not checked"
+# With nothing found by files, the skip still says what was not checked.
+reset
+tool zsh "$zsh_body"
+touch "$h/.zshrc"
+run --only shell -n --show-skipped
+expect_status 0
+assert_contains "$out" "Shell plugins: skipped: no shell plugin manager found (dry run: zsh's startup files were not read"
+
+# A shell that cannot run is that shell's failure; the others still update.
+reset
+tool zsh 'exit 126'
+tool fish
+run --only shell
+expect_status 1
+expect_log "zsh -c $zsh_startup" "fish -c $fish_probe" "fish -c fish_update_completions"
+assert_contains "$out" "Shell plugins: FAILED (zsh: $fake/zsh -c '$zsh_startup' could not run (exit 126))"
 
 printf 'PASS: lyona-upgrade-all shells\n'

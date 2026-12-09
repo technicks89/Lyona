@@ -827,8 +827,10 @@ std::string config_reference_text()
 
 [git]
 # repos = []                    # more repositories to pull (globs; ~ is home)
-# pull_predefined = true        # also ~/.config/{i3,fish,openbox,bspwm,sway}
-# arguments = ""                # added to each git pull (or fetch)
+# pull_predefined = true        # also ${XDG_CONFIG_HOME:-~/.config}/{i3,fish,
+#                               # openbox,bspwm,sway}
+# arguments = ""                # added to each git pull, or to the fetch with
+#                               # fetch_only (not the fallback's fetch)
 # fetch_only = false            # git fetch instead of git pull
 # fallback_to_fetch_default = false # off the default branch: fetch that branch
 # max_concurrency = 5           # accepted; repositories are pulled one by one

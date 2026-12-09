@@ -84,7 +84,8 @@ private:
 // resolve a relative path from the configuration as it was meant.
 std::string start_folder();
 
-// $XDG_CONFIG_HOME, or ~/.config; $XDG_DATA_HOME, or ~/.local/share.
+// $XDG_CONFIG_HOME, or ~/.config; $XDG_DATA_HOME, or ~/.local/share. An
+// empty or relative value is ignored, as the XDG Base Directory spec says.
 std::string config_home();
 std::string data_home();
 bool is_file(const std::string &path);
