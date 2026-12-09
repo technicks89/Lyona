@@ -934,6 +934,29 @@ package group yet.
   used. paru's and yay's news check never stops the upgrade. Pi-hole is
   updated with `sudo pihole -up` when installed, and `pacdiff -o` lists files
   to merge.
+- **Language toolchains (#564):** 50 steps (aqua to zvm, `--list-steps`),
+  after `system`, by name. Each runs the tool's own update commands, read from
+  its documentation, in the user's home folder (so a project folder the run
+  starts in, with its `mise.toml` or `packageManager` pin, does not steer
+  them), and is skipped when the tool is not installed.
+  - A tool updates itself only when the user can write the folder it is in
+    and no package owns the file (`pacman -Qqo`), so one from pacman or the
+    AUR is left to `system` even when run as root or from a group-writable
+    folder such as `/opt`, while what it manages is still updated. Steps with
+    a check of their own (Poetry: its installer's folder; pyenv: a git
+    checkout) use that instead, and `python.poetry_force_self_update = true`
+    runs `poetry self update` without any check, by the user's choice. mise and pixi are also asked (`mise
+    doctor --json`'s `self_update_available`; `pixi --help` listing
+    `self-update`), and a refusal from uv (not its standalone install) or pnpm
+    (run by Corepack) is a note, not a failure.
+  - The one exception is `tlmgr`, off unless `linux.enable_tlmgr = true`: in a
+    folder the user cannot write it runs `sudo tlmgr update --self --all`.
+  - npm's global packages are updated only when its global folder is the
+    user's, or with `npm.use_sudo` (then `sudo npm update -g --prefix` the
+    folder found); pip only in a virtual environment or outside a
+    system-managed Python (PEP 668); `pip_review`, `pip_review_local` and
+    `pipupgrade` only when switched on.
+  - Their Topgrade keys are type-checked when the configuration loads.
 - **`self_update`:** skipped until #569, since Lyona does not install
   `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,
@@ -954,8 +977,9 @@ package group yet.
   Ctrl-C stops the command, then it asks whether to retry, continue or stop;
   with no terminal it stops. Exit status: 0, 1 when a step failed (not one in
   `misc.ignore_failures`), 2 for a bad flag or configuration, 130 when stopped.
-- **Tests:** `tests/test-lyona-upgrade-all.sh` (`make check-lyona-upgrade-all`)
-  runs it against fake tools on `PATH`; the step names are pinned in
+- **Tests:** `tests/test-lyona-upgrade-all.sh` and one file per phase
+  (`tests/test-lyona-upgrade-all-toolchains.sh`), all under
+  `make check-lyona-upgrade-all`, run it against fake tools on `PATH`; the step names are pinned in
   `tests/fixtures/topgrade-18.0.0-steps.txt`, and when `topgrade` is installed
   every step it lists must be in `--list-steps`. Tests are not installed.
 

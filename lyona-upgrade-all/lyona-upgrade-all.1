@@ -55,6 +55,44 @@ When Pi-hole is installed, this step also runs
 Settings > System updates with yay, or else pacman; this step deliberately
 chooses differently.
 .TP
+.B Language toolchains
+One step each for aqua, asdf, bob, bun, bun_packages, cargo, choosenim,
+composer, conda, deno, dotnet, elan, flutter, gem, ghcup, go, haxelib, julia,
+juliaup, mamba, miktex, mise, node (npm), opam, pip3, pip_review,
+pip_review_local, pipupgrade, pipx, pipxu, pixi, platformio_core, pnpm,
+poetry, pyenv, raco, ruby_gems, rustup, rye, sdkman, stack, tlmgr, typst, uv,
+vcpkg, vite_plus, volta_packages, yarn, zigup and zvm, after
+.BR system ,
+in that order. Each runs the tool's own update commands, in your home folder
+(so a project folder you start in does not steer them), and is skipped when
+the tool is not installed. A tool that updates itself does so only when it is
+in a folder you can write and no package owns it
+.RB ( "pacman \-Qqo" );
+one pacman or the AUR installed, even in a folder you can write, is left to the
+.B system
+step, while the packages it manages are still updated.
+Poetry and pyenv have checks of their own (Poetry's installer folder; a pyenv
+git checkout), and
+.B python.poetry_force_self_update
+runs
+.B poetry self update
+without any check.
+mise and pixi are also asked whether they can update themselves (mise's
+doctor, and whether pixi's help lists self-update), and a refusal from uv
+(not installed by its own installer) or pnpm (run by Corepack) is noted, not
+a failure.
+The one exception is tlmgr, off unless
+.B linux.enable_tlmgr
+is set: in a folder you cannot write it runs
+.BR "sudo tlmgr update \-\-self \-\-all" .
+npm's global packages are updated only when npm's global folder is yours,
+or with
+.BR npm.use_sudo .
+pip is upgraded only in a virtual environment or outside a Python the system
+manages (PEP 668).
+pip_review, pip_review_local, pipupgrade and tlmgr are off until switched on
+in the configuration.
+.TP
 .B custom_commands
 Runs each entry of
 .B [commands]

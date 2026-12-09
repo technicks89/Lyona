@@ -81,6 +81,20 @@ std::string topgrade_config_path();
 // line to show, or nothing.
 std::optional<std::string> offer_topgrade_import(const std::string &path, bool interactive, bool dry);
 
+// A step's own key, read from the merged document. Every key a step reads is
+// in the schema in config.cpp, which checks its type when the file loads, so
+// these only fall back to FALLBACK when the key is absent.
+bool config_bool(const Config &config, const char *section, const char *key, bool fallback);
+int config_int(const Config &config, const char *section, const char *key, int fallback);
+std::string config_string(const Config &config, const char *section, const char *key, const std::string &fallback);
+std::vector<std::string> config_strings(const Config &config, const char *section, const char *key,
+	const std::vector<std::string> &fallback);
+// A string of arguments split on spaces, or an array of them.
+std::vector<std::string> config_arguments(const Config &config, const char *section, const char *key,
+	const std::vector<std::string> &fallback);
+// "~" and "~/..." made absolute.
+std::string expand_user_path(const std::string &path);
+
 // A short starting file, for --edit-config when there is none.
 std::string default_config_text();
 // --config-reference: every key this program reads, with what it does.

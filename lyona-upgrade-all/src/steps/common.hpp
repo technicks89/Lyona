@@ -1,0 +1,137 @@
+// lyona-upgrade-all: what the steps share (#564).
+//
+// Clean-room: see executor.hpp.
+#pragma once
+
+#include "../steps.hpp"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace upgrade_all {
+
+// The tool's own skip: not on PATH.
+StepResult not_installed(const std::string &name);
+
+// Whose PROGRAM is. The user's when the folder of the file it resolves to is
+// writable by them and no package owns that file (`pacman -Qqo` exits 1
+// saying so, read in the C locale, when pacman is there). A tool updates itself only then; one from pacman or
+// the AUR is the system step's, also when run as root or from a
+// group-writable folder such as /opt. A query that cannot answer counts as
+// the system's. Stopped: Ctrl-C during the query, so the step must stop
+// (ownership_stopped()) before it runs anything else.
+enum class Owner { User, System, Stopped };
+Owner owner_of(const StepContext &context, const std::string &program);
+StepResult ownership_stopped();
+
+// Whether the user can write the folder of the file PROGRAM resolves to.
+bool folder_writable(const std::string &program);
+StepResult installed_by_system(const std::string &name, const std::string &program);
+
+// The first line of OUTPUT, without its newline.
+std::string first_line(const std::string &output);
+
+// Runs ARGV to read it (also in a dry run): its output, or a failed step
+// result for a Ctrl-C or a failure, in RESULT.
+std::optional<std::string> read_output(const StepContext &context, const std::vector<std::string> &argv,
+	StepResult &result);
+
+// Runs ARGV (printed only in a dry run) with its output read, then shown.
+// When it fails and its output has REFUSAL, the tool's own message that it
+// cannot do this here, that is not a failure: NOTE is set instead and the
+// step goes on. Ctrl-C or any other failure fails the step, in RESULT.
+bool run_refusable(const StepContext &context, const std::vector<std::string> &argv, const std::string &refusal,
+	const std::string &note_text, std::string &note, StepResult &result);
+
+// The user's home, or an empty string.
+std::string home();
+
+// While it lives, the working folder is the user's home (or / without one),
+// then the one before again. When the one before cannot be kept (open with
+// O_PATH fails), it stays where it is. PATH entries that are empty or
+// relative (they meant that folder) are made absolute for the step's lookups
+// and commands, and PATH is put back after; when that folder is unknown or
+// its name has a colon (which PATH cannot hold), those entries are left out
+// for the step. Toolchain steps run in it, so a project folder
+// the run started in cannot change what they do: its mise.toml, pnpm's
+// packageManager pin, Volta's project packages, a ./pip.py for python -m.
+class InHome {
+public:
+	InHome();
+	~InHome();
+	InHome(const InHome &) = delete;
+	InHome &operator=(const InHome &) = delete;
+
+private:
+	int previous_ = -1;
+	bool had_path_ = false;
+	std::string path_;
+};
+
+// The folder the run was in before the step moved to the home folder, to
+// resolve a relative path from the configuration as it was meant.
+std::string start_folder();
+
+// A toolchain step, run in the home folder.
+template <StepResult (*Step)(const StepContext &)> StepResult in_home(const StepContext &context)
+{
+	InHome here;
+	return Step(context);
+}
+
+// Steps by group, in their files.
+StepResult step_node(const StepContext &context);
+StepResult step_pnpm(const StepContext &context);
+StepResult step_yarn(const StepContext &context);
+StepResult step_bun(const StepContext &context);
+StepResult step_bun_packages(const StepContext &context);
+StepResult step_deno(const StepContext &context);
+StepResult step_volta_packages(const StepContext &context);
+StepResult step_vite_plus(const StepContext &context);
+
+StepResult step_pip3(const StepContext &context);
+StepResult step_pip_review(const StepContext &context);
+StepResult step_pip_review_local(const StepContext &context);
+StepResult step_pipupgrade(const StepContext &context);
+StepResult step_pipx(const StepContext &context);
+StepResult step_pipxu(const StepContext &context);
+StepResult step_poetry(const StepContext &context);
+StepResult step_pyenv(const StepContext &context);
+StepResult step_uv(const StepContext &context);
+StepResult step_rye(const StepContext &context);
+StepResult step_conda(const StepContext &context);
+StepResult step_mamba(const StepContext &context);
+StepResult step_pixi(const StepContext &context);
+
+StepResult step_aqua(const StepContext &context);
+StepResult step_asdf(const StepContext &context);
+StepResult step_bob(const StepContext &context);
+StepResult step_cargo(const StepContext &context);
+StepResult step_choosenim(const StepContext &context);
+StepResult step_composer(const StepContext &context);
+StepResult step_dotnet(const StepContext &context);
+StepResult step_elan(const StepContext &context);
+StepResult step_flutter(const StepContext &context);
+StepResult step_gem(const StepContext &context);
+StepResult step_ghcup(const StepContext &context);
+StepResult step_go(const StepContext &context);
+StepResult step_haxelib(const StepContext &context);
+StepResult step_julia(const StepContext &context);
+StepResult step_juliaup(const StepContext &context);
+StepResult step_miktex(const StepContext &context);
+StepResult step_mise(const StepContext &context);
+StepResult step_opam(const StepContext &context);
+StepResult step_platformio_core(const StepContext &context);
+StepResult step_raco(const StepContext &context);
+StepResult step_ruby_gems(const StepContext &context);
+StepResult step_rustup(const StepContext &context);
+StepResult step_sdkman(const StepContext &context);
+StepResult step_stack(const StepContext &context);
+StepResult step_tlmgr(const StepContext &context);
+StepResult step_typst(const StepContext &context);
+StepResult step_vcpkg(const StepContext &context);
+StepResult step_zigup(const StepContext &context);
+StepResult step_zvm(const StepContext &context);
+
+} // namespace upgrade_all
