@@ -169,8 +169,18 @@ Captured Executor::capture(const std::vector<std::string> &argv, bool with_stder
 	}
 	if (pid == 0) {
 		dup2(pipe_fds[1], STDOUT_FILENO);
-		if (with_stderr)
+		if (with_stderr) {
 			dup2(pipe_fds[1], STDERR_FILENO);
+		} else if (verbose_ < 2) {
+			// A read that fails says so in its exit status: what it prints
+			// about it (flatpak info's "not installed", python -m pip's "No
+			// module named pip") is not for the terminal. -vv shows it.
+			int null_fd = open("/dev/null", O_WRONLY);
+			if (null_fd >= 0) {
+				dup2(null_fd, STDERR_FILENO);
+				close(null_fd);
+			}
+		}
 		for (const auto &[name, value] : env)
 			setenv(name.c_str(), value.c_str(), 1);
 		int null_fd = open("/dev/null", O_RDONLY);

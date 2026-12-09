@@ -62,4 +62,38 @@ if dwm_packages arch build | grep -Fx -e tomlplusplus -e cli11; then
 	exit 1
 fi
 
+# The live-install check (lyona-install-verify.sh, used by dev-sync-install.sh
+# and lyona-update) compares the built tool and its man page with the
+# installed ones, and backs them up; a tree without the build skips both.
+verify_lines() { # PREFIX: the lines verify_install prints about the tool
+	USER_HOME=$work/home PREFIX=$1 DATADIR=$1/share XSESSIONSDIR=$1/xsessions \
+		XDG_DATA_HOME=$work/data XDG_STATE_HOME=$work/state XDG_CONFIG_HOME=$work/config \
+		LYONA_INSTALL_REPO_DIR=$repo lyona_lib=$repo/scripts bash --posix -c '
+		. "$LYONA_INSTALL_REPO_DIR/scripts/lyona-install-verify.sh"
+		prepare_expected_files
+		verify_install 2>&1 || :
+		[ "${2:-}" != backup ] || { backup_live_install >/dev/null; tar -tf "$backup_dir/system-files.tar"; }
+	' bash "$1" "${2:-}" | grep -F lyona-upgrade-all || :
+}
+built=$repo/lyona-upgrade-all/build/lyona-upgrade-all
+if [[ -x $built ]]; then
+	live=$work/live
+	mkdir -p "$live/bin" "$live/share/man/man1"
+	grep -Fq 'MISSING INSTALL: lyona-upgrade-all (' <<<"$(verify_lines "$live")"
+	cp "$built" "$live/bin/lyona-upgrade-all"
+	version=$(awk '$1 == "VERSION" && $2 == "=" { print $3; exit }' "$repo/config.mk")
+	sed "s/VERSION/$version/g" "$repo/lyona-upgrade-all/lyona-upgrade-all.1" >"$live/share/man/man1/lyona-upgrade-all.1"
+	[[ -z $(verify_lines "$live") ]] || {
+		printf 'a current install was reported:\n%s\n' "$(verify_lines "$live")" >&2
+		exit 1
+	}
+	printf 'changed\n' >>"$live/bin/lyona-upgrade-all"
+	grep -Fq 'MISMATCH: lyona-upgrade-all (' <<<"$(verify_lines "$live")"
+	backed_up=$(verify_lines "$live" backup)
+	grep -Eq 'bin/lyona-upgrade-all$' <<<"$backed_up"
+	grep -Eq 'man1/lyona-upgrade-all\.1$' <<<"$backed_up"
+else
+	printf 'SKIP: the live-install check (lyona-upgrade-all is not built)\n'
+fi
+
 printf 'upgrade-all install tests: PASS\n'

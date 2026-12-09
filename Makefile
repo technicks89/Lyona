@@ -1147,7 +1147,10 @@ ${UPGRADE_ALL}: ${UPGRADE_ALL_OBJ}
 	${CXX} ${UPGRADE_ALL_CXXFLAGS} -o $@ ${UPGRADE_ALL_OBJ} ${LDFLAGS}
 
 # `all` too: the packaging test runs install-system, which needs every program.
-check-lyona-upgrade-all: all lyona-upgrade-all
+# `all` builds the tool when it can; the recipe then requires it, after `all`,
+# so two builds of it never run at once under make -j.
+check-lyona-upgrade-all: all
+	@$(MAKE) --no-print-directory lyona-upgrade-all
 	@$(call run_managed_test,tests/test-lyona-upgrade-all.sh)
 	@$(call run_managed_test,tests/test-lyona-upgrade-all-toolchains.sh)
 	@$(call run_managed_test,tests/test-lyona-upgrade-all-editors.sh)

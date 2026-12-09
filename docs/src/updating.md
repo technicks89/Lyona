@@ -154,7 +154,7 @@ Topgrade's table and key names.
 ### Coming from Topgrade
 
 - **Your Topgrade settings:** on its first run in a terminal, when you have a
-  `~/.config/topgrade.toml`, `lyona-upgrade-all` asks once whether to import
+  `${XDG_CONFIG_HOME:-~/.config}/topgrade.toml`, `lyona-upgrade-all` asks once whether to import
   it. Topgrade's file is never changed or removed.
 - **A "lyona" command:** if your Topgrade configuration had a `[commands]`
   entry that runs `lyona-update`, as this guide used to suggest, delete it from

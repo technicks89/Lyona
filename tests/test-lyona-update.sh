@@ -632,8 +632,13 @@ status=$(apply_source --dry-run 2>"$work/err") || {
 	lyona_show_file "$work/err"
 	fail 'a missing terminal package blocked the update'
 }
-assert_contains "$work/err" 'terminal packages not installed (Super+X opens another terminal): ghostty tmux'
-assert_contains "$work/err" 'install them with: sudo pacman -S --needed ghostty tmux'
+# Only those this machine's package map lists: Ghostty is not packaged for Arch
+# Linux ARM, so on aarch64 only tmux is missing.
+# shellcheck disable=SC2016 # expanded by the child bash
+missing_terminals=$(bash -c '. "$1" && dwm_packages arch terminal-primary' bash "$repo/scripts/dwm-packages.sh" |
+	grep -Fx -e ghostty -e tmux | paste -sd ' ' -)
+assert_contains "$work/err" "terminal packages not installed (Super+X opens another terminal): $missing_terminals"
+assert_contains "$work/err" "install them with: sudo pacman -S --needed $missing_terminals"
 # #569: lyona-upgrade-all's headers only warn too (an install from before it
 # has not got them, and its own lyona-update does not ask for them). The one
 # build here that includes lyona-upgrade-all: the release builds it.
