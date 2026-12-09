@@ -124,6 +124,35 @@ InHome::InHome()
 		return;
 	std::error_code error;
 	started_in = std::filesystem::current_path(error).string();
+	if (error)
+		started_in.clear();
+	if (const char *path = std::getenv("PATH")) {
+		// A relative or empty entry means the starting folder. It can be
+		// written as an absolute one only when that folder is known and its
+		// name has no colon (PATH cannot hold one); else it is left out for
+		// the step, so it is never looked up in the home folder instead.
+		bool anchorable = !started_in.empty() && started_in.find(':') == std::string::npos;
+		had_path_ = true;
+		path_ = path;
+		std::string rewritten;
+		std::size_t start = 0;
+		for (;;) {
+			auto end = path_.find(':', start);
+			std::string entry = path_.substr(start, end == std::string::npos ? std::string::npos : end - start);
+			if (entry.empty() || entry.front() != '/')
+				entry = !anchorable ? "" : entry.empty() ? started_in : started_in + "/" + entry;
+			if (!entry.empty())
+				rewritten += (rewritten.empty() ? "" : ":") + entry;
+			if (end == std::string::npos)
+				break;
+			start = end + 1;
+		}
+		// None left: an empty PATH would mean the working folder, so name
+		// one that holds nothing.
+		if (rewritten.empty())
+			rewritten = "/dev/null";
+		setenv("PATH", rewritten.c_str(), 1);
+	}
 	std::string target = home();
 	if (target.empty() || chdir(target.c_str()) != 0)
 		(void)!chdir("/");
@@ -135,6 +164,8 @@ InHome::~InHome()
 		return;
 	(void)!fchdir(previous_);
 	close(previous_);
+	if (had_path_)
+		setenv("PATH", path_.c_str(), 1);
 	started_in.clear();
 }
 

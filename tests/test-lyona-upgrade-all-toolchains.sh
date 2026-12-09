@@ -322,6 +322,11 @@ printf '[conda]\nenv_paths = ["$HOME/envs/web"]\n' | config
 	expect_status 0
 )
 expect_log "conda update --all -n base" 'conda update --all -p $HOME/envs/web'
+reset
+tool conda
+printf '[conda]\nenv_paths = ["$HOME/envs/../web"]\n' | config
+run --only conda
+expect_log "conda update --all -n base" 'conda update --all -p $HOME/envs/../web'
 
 # deno: a channel, a version, no_delta.
 reset
@@ -727,6 +732,57 @@ tool volta "pwd >\"$work/volta.pwd\""
 )
 assert_equals "$work/home" "$(cat "$work/mise.pwd")" 'mise runs in the home folder'
 assert_equals "$work/home" "$(cat "$work/volta.pwd")" 'volta runs in the home folder'
+# A relative PATH entry means the starting folder, for the lookup and for
+# the step's commands; PATH is as it was for the custom commands after.
+reset
+mkdir -p "$work/project/relbin"
+tool_in "$work/project/relbin" asdf "printf '%s\\n' \"\$PATH\" >\"$work/asdf.path\""
+printf '[commands]\npath = "printf %%s \\"$PATH\\" >%s"\n' "$work/custom.path" | config
+extra_env=(PATH="$fake:relbin")
+(
+	cd "$work/project"
+	run --only asdf,custom_commands
+	expect_status 0
+)
+expect_log "asdf plugin update --all"
+assert_equals "$fake:$work/project/relbin" "$(cat "$work/asdf.path")" 'the step sees PATH made absolute'
+assert_equals "$fake:relbin" "$(cat "$work/custom.path")" 'PATH is put back after the step'
+# A starting folder with a colon in its name, or one that was removed,
+# cannot go into PATH: the relative entry is left out for the step, which
+# still runs in the home folder.
+reset
+mkdir -p "$work/build:2026" "$work/gone"
+tool asdf "pwd >\"$work/asdf.pwd\"; printf '%s\\n' \"\$PATH\" >\"$work/asdf.path\""
+extra_env=(PATH="$fake:relbin")
+(
+	cd "$work/build:2026"
+	run --only asdf
+	expect_status 0
+)
+assert_equals "$work/home" "$(cat "$work/asdf.pwd")" 'a folder with a colon: the step runs in the home folder'
+assert_equals "$fake" "$(cat "$work/asdf.path")" 'a folder with a colon: the relative entry is left out'
+rm -f "$work/asdf.pwd" "$work/asdf.path"
+(
+	cd "$work/gone"
+	rmdir "$work/gone"
+	run --only asdf
+	expect_status 0
+)
+assert_equals "$work/home" "$(cat "$work/asdf.pwd")" 'a removed folder: the step runs in the home folder'
+assert_equals "$fake" "$(cat "$work/asdf.path")" 'a removed folder: the relative entry is left out'
+# With no entry left, nothing is looked up in the home folder either.
+reset
+mkdir -p "$work/only:rel"
+tool_in "$work/home" asdf
+extra_env=(PATH="relbin")
+(
+	cd "$work/only:rel"
+	run --only asdf --show-skipped
+	expect_status 0
+)
+assert_contains "$out" 'asdf: skipped: asdf is not installed'
+expect_log
+
 # Custom commands after them are back in the starting folder, also when
 # that folder can be entered but not read (it is kept with O_PATH).
 reset

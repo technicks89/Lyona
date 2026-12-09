@@ -71,6 +71,12 @@ in a folder you can write and no package owns it
 one pacman or the AUR installed, even in a folder you can write, is left to the
 .B system
 step, while the packages it manages are still updated.
+Poetry and pyenv have checks of their own (Poetry's installer folder; a pyenv
+git checkout), and
+.B python.poetry_force_self_update
+runs
+.B poetry self update
+without any check.
 mise and pixi are also asked whether they can update themselves (mise's
 doctor, and whether pixi's help lists self-update), and a refusal from uv
 (not installed by its own installer) or pnpm (run by Corepack) is noted, not

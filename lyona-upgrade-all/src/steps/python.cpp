@@ -248,11 +248,15 @@ StepResult conda_like(const StepContext &context, const char *program, const cha
 		for (const auto &name : config_strings(context.config, "conda", "env_names", {}))
 			commands.push_back(update({"-n", name}));
 		for (const auto &path : config_strings(context.config, "conda", "env_paths", {})) {
-			// A relative path means the folder the run started in, not
-			// the home folder the step runs in.
-			// One that starts with $ is left to conda, which expands it.
+			// One that starts with $ is passed as written: conda
+			// expands it. Another relative path means the folder the
+			// run started in, not the home folder the step runs in.
+			if (path.starts_with('$')) {
+				commands.push_back(update({"-p", path}));
+				continue;
+			}
 			fs::path where = expand_user_path(path);
-			if (where.is_relative() && !path.starts_with('$'))
+			if (where.is_relative())
 				where = fs::path(start_folder()) / where;
 			commands.push_back(update({"-p", where.lexically_normal().string()}));
 		}

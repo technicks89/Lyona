@@ -942,7 +942,10 @@ package group yet.
   - A tool updates itself only when the user can write the folder it is in
     and no package owns the file (`pacman -Qqo`), so one from pacman or the
     AUR is left to `system` even when run as root or from a group-writable
-    folder such as `/opt`, while what it manages is still updated. mise and pixi are also asked (`mise
+    folder such as `/opt`, while what it manages is still updated. Steps with
+    a check of their own (Poetry: its installer's folder; pyenv: a git
+    checkout) use that instead, and `python.poetry_force_self_update = true`
+    runs `poetry self update` without any check, by the user's choice. mise and pixi are also asked (`mise
     doctor --json`'s `self_update_available`; `pixi --help` listing
     `self-update`), and a refusal from uv (not its standalone install) or pnpm
     (run by Corepack) is a note, not a failure.

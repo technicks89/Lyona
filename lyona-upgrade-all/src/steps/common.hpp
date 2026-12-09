@@ -49,7 +49,11 @@ std::string home();
 
 // While it lives, the working folder is the user's home (or / without one),
 // then the one before again. When the one before cannot be kept (open with
-// O_PATH fails), it stays where it is. Toolchain steps run in it, so a project folder
+// O_PATH fails), it stays where it is. PATH entries that are empty or
+// relative (they meant that folder) are made absolute for the step's lookups
+// and commands, and PATH is put back after; when that folder is unknown or
+// its name has a colon (which PATH cannot hold), those entries are left out
+// for the step. Toolchain steps run in it, so a project folder
 // the run started in cannot change what they do: its mise.toml, pnpm's
 // packageManager pin, Volta's project packages, a ./pip.py for python -m.
 class InHome {
@@ -61,6 +65,8 @@ public:
 
 private:
 	int previous_ = -1;
+	bool had_path_ = false;
+	std::string path_;
 };
 
 // The folder the run was in before the step moved to the home folder, to
