@@ -48,6 +48,10 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   Atom's apm. With files to merge and a terminal, `pacdiff` merges
   .pacnew files. JetBrains Toolbox and Zed update themselves, so they are
   left out.
+  And the package managers beside pacman, containers and VMs (#566):
+  Flatpak, Snap, Nix and Home Manager, Homebrew, Guix, AM/AppMan, Gear Lever,
+  soar, stew and more; Docker or Podman images, distrobox and Toolbx
+  containers, Vagrant boxes and machines, Waydroid and Colima.
   `lyona-upgrade-all --list-steps` shows which of Topgrade's steps are
   written yet. Topgrade stays installed until every step is done (#569).
 

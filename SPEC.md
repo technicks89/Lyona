@@ -918,9 +918,10 @@ package group yet.
   `misc.first` and `misc.last` move steps. A step whose tool is not installed
   is skipped, with the reason under `--show-skipped`. `--list-steps` lists
   every Topgrade 18.0.0 step name with its state: implemented, planned (with
-  its phase issue, #566-#568) or left out (it runs only on Windows, macOS,
-  BSD or Debian, or the tool updates itself and has no command line for it:
-  JetBrains Toolbox, Zed). An unknown name is an error.
+  its phase issue, #567-#568) or left out (it runs only on Windows, macOS,
+  BSD or Debian; the tool updates itself and has no command line for it:
+  JetBrains Toolbox, Zed; or Topgrade 18 deprecated it: `app_man`,
+  `nix_helper`). An unknown name is an error.
 - **`lyona`:** `lyona-update check --json`; `lyona-update apply` only when the
   state is `behind` (`-y` adds `--yes`). With `-n` the check runs and apply is
   only printed: `apply --dry-run` downloads and builds the release and touches
@@ -980,6 +981,41 @@ package group yet.
   `.pacnew` and `.pacsave` files, only when `pacdiff -o` lists some, in a
   terminal, and with pacdiff's diff program (`DIFFPROG`, else `vim -d`, or
   `nvim -d` with `EDITOR=nvim`).
+- **Containers, VMs and other package managers (#566):** 27 steps after the
+  editors, by name, in the home folder, each skipped when its tool is not
+  installed.
+  - Package managers: each runs its own update commands (Flatpak `--user`
+    then `--system`, with sudo only with `flatpak.use_sudo`, else polkit;
+    `sudo snap refresh` when snapd runs; Homebrew formulae with
+    `brew.autoremove` and `brew.fetch_head`; AM or AppMan; Guix, LURE, soar,
+    stew, zerobrew and others). cpak and soar update themselves only from a
+    folder of the user's (as the toolchains). pkgfile is off unless
+    `pkgfile.enable`; pacdef (archived) runs `pacdef package sync`, 1.0 and
+    later.
+  - Nix: `nix profile upgrade --all` for a `nix profile` profile, else
+    `nix-channel --update` and `nix-env --upgrade` (`linux.nix_env_arguments`).
+    Nix itself only when its installer put it in the Nix store:
+    `nix upgrade-nix`, with sudo and `--profile` for the multi-user install in
+    `/nix/var/nix/profiles/default`; pacman's nix is `system`'s. Home Manager:
+    `nh home switch` when nh is installed (`misc.nix_handler`), else
+    `home-manager switch` with `linux.home_manager_arguments`; those are
+    home-manager's, so with `autodetect` they pick it over nh.
+  - Containers and VMs: every tagged Docker (or `containers.runtime`) image is
+    pulled again for its own platform, except `containers.ignored_containers`;
+    `containers.system_prune` and `containers.use_sudo`. distrobox: `distrobox
+    upgrade --all` (or `distrobox.containers`, `--root` with
+    `distrobox.use_root`). Toolbx: in each container, the host's
+    lyona-upgrade-all (through /run/host) with `--only system`, which only
+    supports Arch containers. Vagrant: in each `vagrant.directories` project,
+    each created machine runs lyona-upgrade-all over `vagrant ssh` when it has it
+    (started first and halted or, with `vagrant.always_suspend`, suspended
+    after, unless `vagrant.power_on = false`); then outdated boxes are updated
+    and old ones pruned (`vagrant box prune` asks before removing a version
+    in use; `--force` is never passed). `sudo waydroid upgrade` once Waydroid is set up;
+    `colima update` (a stopped VM is a note).
+  - `LYONA_UPGRADE_ALL_TEST_ROOT`, for the tests only, puts the fixed system
+    paths these check (/run/snapd.socket, /var/lib/waydroid, /nix) under a
+    test folder.
 - **`self_update`:** skipped until #569, since Lyona does not install
   `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,
@@ -1002,7 +1038,8 @@ package group yet.
   `misc.ignore_failures`), 2 for a bad flag or configuration, 130 when stopped.
 - **Tests:** `tests/test-lyona-upgrade-all.sh` and one file per phase
   (`tests/test-lyona-upgrade-all-toolchains.sh`,
-  `tests/test-lyona-upgrade-all-editors.sh`), all under
+  `tests/test-lyona-upgrade-all-editors.sh`,
+  `tests/test-lyona-upgrade-all-packages.sh`), all under
   `make check-lyona-upgrade-all`, run it against fake tools on `PATH`; the step names are pinned in
   `tests/fixtures/topgrade-18.0.0-steps.txt`, and when `topgrade` is installed
   every step it lists must be in `--list-steps`. Tests are not installed.

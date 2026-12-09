@@ -114,6 +114,12 @@ bool run_refusable(const StepContext &context, const std::vector<std::string> &a
 	return false;
 }
 
+std::string system_path(const std::string &path)
+{
+	const char *root = std::getenv("LYONA_UPGRADE_ALL_TEST_ROOT");
+	return root && *root ? std::string(root) + path : path;
+}
+
 std::string home()
 {
 	const char *value = std::getenv("HOME");

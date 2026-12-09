@@ -400,6 +400,22 @@ constexpr KeySpec kStepKeys[] = {
 	{"mise", "verbose", 'b'},
 	{"linux", "enable_tlmgr", 'b'},
 	{"vim", "force_plug_update", 'b'},
+	{"brew", "autoremove", 'b'},
+	{"brew", "fetch_head", 'b'},
+	{"flatpak", "use_sudo", 'b'},
+	{"pkgfile", "enable", 'b'},
+	{"linux", "nix_env_arguments", 'w'},
+	{"linux", "home_manager_arguments", 'w'},
+	{"misc", "nix_handler", 's'},
+	{"containers", "ignored_containers", 'a'},
+	{"containers", "runtime", 's'},
+	{"containers", "system_prune", 'b'},
+	{"containers", "use_sudo", 'b'},
+	{"distrobox", "use_root", 'b'},
+	{"distrobox", "containers", 'a'},
+	{"vagrant", "directories", 'a'},
+	{"vagrant", "power_on", 'b'},
+	{"vagrant", "always_suspend", 'b'},
 	{"vim", "vim_pack_prune", 'b'},
 	{"vscode", "profile", 's'},
 };
@@ -677,6 +693,8 @@ std::string config_reference_text()
 # notify_each_step = false      # a desktop notification after each step
 # notify_end = "always"         # "always", "never" or "on_failure"
 # show_distribution_summary = true  # list .pacnew/.pacsave files at the end
+# nix_handler = "autodetect"    # home_manager: autodetect (nh if installed), nh
+#                               # or vanilla (home-manager)
 
 [pre_commands]                  # run once, before the first step, in name order
 # "Name" = "command"
@@ -699,6 +717,9 @@ std::string config_reference_text()
 # aura_aur_arguments = ""       # aura's AUR upgrade (-Au)
 # garuda_update_arguments = ""
 # enable_tlmgr = false          # the tlmgr step (TeX Live), with sudo if needed
+# nix_env_arguments = ""        # extra arguments for nix-env --upgrade
+# home_manager_arguments = []   # extra arguments for home-manager switch (with
+#                               # nix_handler = "autodetect", they pick it over nh)
 
 # The language toolchain steps (lyona-upgrade-all --list-steps):
 
@@ -767,6 +788,33 @@ std::string config_reference_text()
 # quiet = false
 # silent = false
 # verbose = false
+
+# Containers, VMs and other package managers:
+
+[brew]
+# autoremove = false            # brew autoremove after upgrading formulae
+# fetch_head = false            # brew upgrade --fetch-HEAD
+
+[flatpak]
+# use_sudo = false              # sudo for the system installation (else polkit)
+
+[pkgfile]
+# enable = false                # the pkgfile step (sudo pkgfile --update)
+
+[containers]
+# runtime = "docker"            # or "podman"
+# ignored_containers = []       # images not to pull (wildcards allowed)
+# system_prune = false          # system prune --force after pulling
+# use_sudo = false              # for a runtime that is not rootless
+
+[distrobox]
+# containers = []               # only these (default: all)
+# use_root = false              # distrobox upgrade --root
+
+[vagrant]
+# directories = []              # projects whose machines run lyona-upgrade-all
+# power_on = true               # start stopped machines for that, then stop them
+# always_suspend = false        # suspend them instead of halting
 )";
 }
 
