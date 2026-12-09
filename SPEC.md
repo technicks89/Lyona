@@ -1023,6 +1023,60 @@ package group yet.
   - `LYONA_UPGRADE_ALL_TEST_ROOT`, for the tests only, puts the fixed system
     paths these check (/run/snapd.socket, /var/lib/waydroid, /nix) under a
     test folder.
+- **Shells, plugins, dotfiles and CLI extensions (#567):** 27 steps after
+  the containers, by name, in the home folder, each skipped when its tool is
+  not installed or has nothing to update.
+  - Git: `git_repos` pulls (`git pull --ff-only --recurse-submodules`, then
+    `git.arguments`; without `--ff-only` when they choose another way to
+    reconcile, such as `--rebase`; later options win and abbreviations
+    count) each repository with a remote in
+    `${XDG_CONFIG_HOME:-~/.config}/{i3,fish,openbox,bspwm,sway}` (only an
+    absolute `XDG_CONFIG_HOME` counts; unless `git.pull_predefined =
+    false`) and in `git.repos` (globs, `~`), each once, one after another
+    (`git.max_concurrency` is accepted, not used).
+    One failing does not stop the rest, nor does a repository git will not
+    trust or whose remotes cannot be listed; each fails the step, named.
+    Folders that are no repository, and bare ones, are passed by (git's
+    messages are read in the C locale).
+    `git.fetch_only` fetches instead (with `git.arguments`); with
+    `git.fallback_to_fetch_default`, a repository off its default branch
+    fetches that branch into its local ref (full refs, fast-forward only,
+    without `git.arguments`, which are pull options) instead of pulling; when
+    the remote's default branch is not known locally it is pulled, with a
+    note to run `git remote set-head`.
+  - Shell plugins (`shell`): when there is a .zshrc (in `ZDOTDIR`, also as
+    .zshenv sets it), one interactive zsh says
+    whether antidote is loaded and where zim and Oh My Zsh are; then zr,
+    antidote, Antigen, zgenom, zplug, zinit, zi and zim update in an
+    interactive zsh, and Oh My Zsh with `$ZSH/tools/upgrade.sh`. Also
+    packer.nu, antibody, Oh My Bash (`tools/upgrade.sh`), Bash-it (`update
+    stable`, `--silent` with `-y`), and in fish: fisher, Oh My Fish,
+    fish-plug and plug.fish, fundle, and `fish_update_completions` whenever
+    fish is installed. Each manager is a part of its own: one failing, or a
+    shell that cannot run, does not stop the rest. A dry run starts no shell
+    (their startup files are the user's code): it goes by files only and
+    says what it could not check (ZDOTDIR from .zshenv, antidote, fish's
+    folders, fisher).
+  - Dotfiles: `chezmoi update` with a source folder
+    (`chezmoi.exclude_encrypted` adds `--exclude=encrypted`), `yadm pull`
+    with a repository, `rcup -v`, `mr --directory ~ update` with
+    ~/.mrconfig, `pearl update` (`--no-confirm` with `-y`).
+  - Plugins and extensions: sheldon (`lock --update` with a plugins.toml,
+    `sheldon.quiet`, `sheldon.verbose`), tpm (`update_plugins all`, in tmux's
+    `TMUX_PLUGIN_MANAGER_PATH` when tmux.conf sets it, not asked in a dry
+    run; else under $XDG_CONFIG_HOME/tmux when tmux.conf is there, else
+    ~/.tmux), tpack, `ya pkg upgrade`,
+    `gh extension upgrade --all` when some are installed, `gh skill update
+    --all` when gh has it, `kubectl-krew upgrade`, `helm repo update` (no
+    repositories is a note), `hyprpm update`, `dms plugins update --all`
+    when dms has `--all`, `cinnamon-spice-updater --update-all`, and GNOME
+    Shell's CheckForUpdates over D-Bus in a GNOME session whose bus has the
+    extensions service. PowerShell: `Update-Module`, with `-Confirm:$false
+    -AcceptLicense` for `-y` (never `-Force`, which reinstalls).
+  - Others: `fossil all sync`, `getnf -U`, `tldr --update`, `sudo maza
+    update`. Atuin (`atuin update`, or the older `atuin-update`; a
+    package's atuin is a note), gcloud (`components update`, `--quiet` with
+    `-y`) and Spicetify (`upgrade`) update only from a folder of the user's.
 - **`self_update`:** skipped until #569, since Lyona does not install
   `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,

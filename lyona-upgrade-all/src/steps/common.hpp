@@ -84,6 +84,21 @@ private:
 // resolve a relative path from the configuration as it was meant.
 std::string start_folder();
 
+// $XDG_CONFIG_HOME, or ~/.config; $XDG_DATA_HOME, or ~/.local/share. An
+// empty or relative value is ignored, as the XDG Base Directory spec says.
+std::string config_home();
+std::string data_home();
+bool is_file(const std::string &path);
+bool is_dir(const std::string &path);
+
+// The common shape: the tool updates itself, and only when the user can
+// replace it.
+StepResult self_updating(const StepContext &context, const char *program, const char *title,
+	std::vector<std::string> arguments);
+// The other common shape: one command that updates what the tool manages.
+StepResult one_command(const StepContext &context, const char *program, const char *title,
+	std::vector<std::string> arguments);
+
 // A toolchain step, run in the home folder.
 template <StepResult (*Step)(const StepContext &)> StepResult in_home(const StepContext &context)
 {
@@ -206,5 +221,34 @@ StepResult step_toolbx(const StepContext &context);
 StepResult step_vagrant(const StepContext &context);
 StepResult step_waydroid(const StepContext &context);
 StepResult step_zerobrew(const StepContext &context);
+
+// Shells, plugins, dotfiles and CLI extensions (#567).
+StepResult step_atuin(const StepContext &context);
+StepResult step_chezmoi(const StepContext &context);
+StepResult step_cinnamon_spices(const StepContext &context);
+StepResult step_dms_plugins(const StepContext &context);
+StepResult step_fossil(const StepContext &context);
+StepResult step_gcloud(const StepContext &context);
+StepResult step_getnf(const StepContext &context);
+StepResult step_git_repos(const StepContext &context);
+StepResult step_github_cli_extensions(const StepContext &context);
+StepResult step_github_cli_skills(const StepContext &context);
+StepResult step_gnome_shell_extensions(const StepContext &context);
+StepResult step_helm(const StepContext &context);
+StepResult step_hyprpm(const StepContext &context);
+StepResult step_krew(const StepContext &context);
+StepResult step_maza(const StepContext &context);
+StepResult step_myrepos(const StepContext &context);
+StepResult step_pearl(const StepContext &context);
+StepResult step_powershell(const StepContext &context);
+StepResult step_rcm(const StepContext &context);
+StepResult step_sheldon(const StepContext &context);
+StepResult step_shell(const StepContext &context);
+StepResult step_spicetify(const StepContext &context);
+StepResult step_tldr(const StepContext &context);
+StepResult step_tmux(const StepContext &context);
+StepResult step_tpack(const StepContext &context);
+StepResult step_yadm(const StepContext &context);
+StepResult step_yazi(const StepContext &context);
 
 } // namespace upgrade_all

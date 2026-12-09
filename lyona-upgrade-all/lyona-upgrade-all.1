@@ -177,6 +177,45 @@ projects that has it, starting and stopping it as needed, then updates
 outdated boxes and prunes old ones.
 app_man and nix_helper, deprecated in Topgrade, are left out.
 .TP
+.B Shells, plugins, dotfiles and CLI extensions
+One step each for atuin, chezmoi, cinnamon_spices, dms_plugins, fossil,
+gcloud, getnf, git_repos, github_cli_extensions, github_cli_skills,
+gnome_shell_extensions, helm, hyprpm, krew, maza, myrepos, pearl,
+powershell, rcm, sheldon, shell, spicetify, tldr, tmux, tpack, yadm and yazi,
+after the containers, by name.
+Each runs the tool's own update command, and is skipped when the tool has
+nothing set up to update.
+git_repos pulls, fast-forward only unless
+.B git.arguments
+choose another way such as
+.BR \-\-rebase ,
+each repository with a remote in
+${XDG_CONFIG_HOME:\-~/.config}/{i3,fish,openbox,bspwm,sway} (only an
+absolute XDG_CONFIG_HOME counts; unless
+.B git.pull_predefined
+is false) and in
+.B git.repos
+(globs), one at a time, adding
+.BR git.arguments ;
+.B git.fetch_only
+fetches instead (also with them), and
+.B git.fallback_to_fetch_default
+fetches the default branch of a repository that is on another (without
+them: they are pull options).
+shell updates the zsh, bash, fish and Nushell plugin managers it finds
+(zinit, zim, antidote, Antigen, zgenom, zplug, zi, zr, Oh My Zsh, antibody,
+Oh My Bash, Bash-it, fisher, Oh My Fish, plug.fish, fundle, packer.nu), each
+on its own, and regenerates fish's completions.
+A dry run starts no shell, so it does not check what only the shell's
+startup files say.
+maza uses sudo.
+atuin, gcloud and spicetify update themselves only from a folder of yours.
+powershell runs
+.BR Update-Module ,
+which asks before each module unless
+.B \-y
+is given.
+.TP
 .B custom_commands
 Runs each entry of
 .B [commands]

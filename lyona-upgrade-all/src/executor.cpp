@@ -12,6 +12,7 @@
 #include <sstream>
 
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -190,6 +191,73 @@ Captured Executor::capture(const std::vector<std::string> &argv, bool with_stder
 	close(pipe_fds[0]);
 	result.exit = wait_child(pid);
 	result.output = std::move(output);
+	return result;
+}
+
+Captured Executor::capture_apart(const std::vector<std::string> &argv,
+	const std::vector<std::pair<std::string, std::string>> &env) const
+{
+	Captured result;
+	result.exit.status = 127;
+	if (argv.empty())
+		return result;
+	if (verbose_ >= 2)
+		std::cout << "reading: " << display(argv) << '\n';
+	int out_fds[2], err_fds[2];
+	if (pipe2(out_fds, O_CLOEXEC) < 0)
+		return result;
+	if (pipe2(err_fds, O_CLOEXEC) < 0) {
+		close(out_fds[0]);
+		close(out_fds[1]);
+		return result;
+	}
+	InterruptGuard guard;
+	pid_t pid = fork();
+	if (pid < 0) {
+		for (int fd : {out_fds[0], out_fds[1], err_fds[0], err_fds[1]})
+			close(fd);
+		return result;
+	}
+	if (pid == 0) {
+		dup2(out_fds[1], STDOUT_FILENO);
+		dup2(err_fds[1], STDERR_FILENO);
+		for (const auto &[name, value] : env)
+			setenv(name.c_str(), value.c_str(), 1);
+		int null_fd = open("/dev/null", O_RDONLY);
+		if (null_fd >= 0)
+			dup2(null_fd, STDIN_FILENO);
+		exec_child(argv);
+	}
+	close(out_fds[1]);
+	close(err_fds[1]);
+	// Both at once, so neither pipe fills while the other is read.
+	struct pollfd fds[2] = {{out_fds[0], POLLIN, 0}, {err_fds[0], POLLIN, 0}};
+	std::string *into[2] = {&result.output, &result.error};
+	int open_fds = 2;
+	char buffer[4096];
+	while (open_fds > 0) {
+		if (poll(fds, 2, -1) < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		for (int k = 0; k < 2; ++k) {
+			if (fds[k].fd < 0 || !(fds[k].revents & (POLLIN | POLLHUP | POLLERR)))
+				continue;
+			ssize_t n = read(fds[k].fd, buffer, sizeof buffer);
+			if (n > 0)
+				into[k]->append(buffer, static_cast<size_t>(n));
+			else if (n == 0 || errno != EINTR) {
+				close(fds[k].fd);
+				fds[k].fd = -1;
+				--open_fds;
+			}
+		}
+	}
+	for (const auto &fd : fds)
+		if (fd.fd >= 0)
+			close(fd.fd);
+	result.exit = wait_child(pid);
 	return result;
 }
 

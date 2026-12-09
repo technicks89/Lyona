@@ -15,7 +15,7 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | 3a: language toolchains | #564 | 50 | 50 |
 | 3b: editors and IDEs (and `config_update`, which needs Vim) | #565 | 31 | 31 |
 | 3c: containers, VMs, other package managers | #566 | 27 | 27 |
-| 3d: shells, plugins, dotfiles, CLI extensions | #567 | 27 | 0 |
+| 3d: shells, plugins, dotfiles, CLI extensions | #567 | 27 | 27 |
 | 3e: the rest | #568 | 30 | 0 |
 | Left out: runs only on Windows, macOS, BSD or Debian; or updates itself with no command line (`jetbrains_toolbox`, `zed`, from 3b); or deprecated in Topgrade 18 (`app_man`, `nix_helper`, from 3c) | - | 20 | - |
 
@@ -151,6 +151,40 @@ the commands from each tool's own docs or source.
 | `vagrant` | Vagrant docs (cli/box.mdx, machine-readable.mdx; templates/locales/en.yml); [vagrant] `topgrade --config-reference` key names; `topgrade -n` (black-box: boxes, prune, the updater inside each project's machines) | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `waydroid` | github.com/waydroid/waydroid (tools/__init__.py: upgrade needs root; tools/actions/upgrader.py) | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 | `zerobrew` | github.com/zerobrewhq/zerobrew (`zb update`, `zb upgrade`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+
+Phase 3d (#567). Program names, and the files that mark each shell plugin
+manager, came from black-box `topgrade -n` runs with fake tools; the
+commands from each tool's own docs or source.
+
+| Step | Sources | File | Test |
+| --- | --- | --- | --- |
+| `atuin` | Atuin source (crates/atuin/src/command/client/update.rs: `atuin update` and its refusal; dist-workspace.toml: atuin-update no longer shipped); `topgrade -n` (black-box: the `atuin-update` name) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `chezmoi` | chezmoi docs (reference/commands/update.md, source-path.md; snippets/common-flags/exclude.md: `--exclude=encrypted`); [chezmoi] `topgrade --config-reference` key names | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `cinnamon_spices` | linuxmint/cinnamon (files/usr/bin/cinnamon-spice-updater: `--update-all`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `dms_plugins` | DankMaterialShell, now duxlabs-dev/dux-shell (core/cmd/dms/commands_common.go: `plugins update --all`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `fossil` | fossil-scm.org/home/help/all (`fossil all sync`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `gcloud` | `gcloud components update` (`--quiet`); `topgrade -n` (black-box: the command) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `getnf` | github.com/getnf/getnf (README: `-U`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `git_repos` | git-pull(1), git-fetch(1), git-symbolic-ref(1), git-rev-parse(1), gitcli(7) (abbreviated long options); [git] `topgrade --config-reference` key names and meanings; `topgrade -n` (black-box: the predefined folders, repositories with no remote passed by) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `github_cli_extensions` | `gh extension upgrade --help` (`--all`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `github_cli_skills` | `gh skill update --help` (`--all`, a preview command) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `gnome_shell_extensions` | gnome-shell data/dbus-interfaces/org.gnome.Shell.Extensions.xml (CheckForUpdates); `topgrade -n` (black-box: the activatable-name check and the call) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `helm` | helm/helm (pkg/cmd/repo_update.go: `repo update`, "no repositories found") | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `hyprpm` | Hyprland wiki (hyprland-plugins/using-plugins.md: `hyprpm update`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `krew` | kubernetes-sigs/krew (cmd/krew/cmd/upgrade.go: `upgrade` renews the index first); `topgrade -n` (black-box: the `kubectl-krew` name) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `maza` | github.com/tanrax/maza-ad-blocking (README: `sudo maza update`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `myrepos` | mr's manual (`--directory`, `update` checks out missing repositories) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `pearl` | github.com/pearl-core/pearl (src/pearllib/parser.py, pearl.py, system.py: `update` with no names, `--no-confirm`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `powershell` | PowerShellGet Update-Module.md (MicrosoftDocs/PowerShell-Docs-PSGet: no names updates all, `-Confirm`, `-AcceptLicense`, `-Force` reinstalls) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `rcm` | rcup(1) (thoughtbot/rcm man/rcup.1: `-v`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `sheldon` | sheldon README (`lock --update`, config file and folder) and src/cli/raw.rs (`--quiet`, `--verbose`); [sheldon] `topgrade --config-reference` key names | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `shell` | packer.nu install.nu; zr; antidote-update(1); Antigen wiki; zgenom, zplug, zinit, zi (lib/_zi), zimfw README; Oh My Zsh README (tools/upgrade.sh); antibody; Oh My Bash tools/upgrade.sh; Bash-it docs/commands/update.rst; fisher, Oh My Fish, plug.fish (v2, v3 README), fundle; `topgrade -n` (black-box: the marker files and fish_update_completions) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `spicetify` | spicetify/cli (spicetify.go: `upgrade` replaces it and reapplies) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `tldr` | tealdeer src/cli.rs and tlrc src/args.rs (`--update`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `tmux` | tpm docs (managing_plugins_via_cmd_line.md: `bin/update_plugins all`; changing_plugins_install_dir.md: the XDG folder and `TMUX_PLUGIN_MANAGER_PATH`) and scripts/helpers/plugin_functions.sh (read from `tmux start-server; show-environment -g`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `tpack` | github.com/tmuxpack/tpack (cmd/tpack/update.go: `update all`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `yadm` | yadm(1) (`pull`, $YADM_DATA/repo.git) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+| `yazi` | yazi-rs.github.io docs/cli.md (`ya pkg upgrade`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 
 The core (flags, configuration, retry, Ctrl-C, summary) was written from
 `topgrade --help` and `topgrade --config-reference` (18.0.0) only.
