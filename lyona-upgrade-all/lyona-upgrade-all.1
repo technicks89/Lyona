@@ -93,6 +93,55 @@ manages (PEP 668).
 pip_review, pip_review_local, pipupgrade and tlmgr are off until switched on
 in the configuration.
 .TP
+.B config_update
+After
+.BR system ,
+runs
+.B pacdiff \-\-sudo
+to merge .pacnew and .pacsave files, only when
+.B pacdiff \-o
+lists some, in a terminal, and when pacdiff's diff program is installed
+.RB ( DIFFPROG ,
+or else vim, or nvim with EDITOR=nvim).
+.TP
+.B Editors and IDEs
+One step each for android_studio, antigravity, antigravity_ide, atom, cursor,
+emacs, helix, helix_db, the jetbrains_* IDEs (aqua, clion, datagrip,
+dataspell, gateway, goland, idea, mps, phpstorm, pycharm, rider, rubymine,
+rustrover, webstorm), kakoune, micro, vim, vscode, vscode_insiders, vscodium,
+vscodium_insiders and windsurf, after the toolchains, in your home folder.
+VS Code and its forks run
+.BR \-\-update\-extensions ,
+with
+.B vscode.profile
+as
+.BR \-\-profile ,
+when their help lists it.
+The JetBrains IDEs and Android Studio run
+.BR update ,
+which updates their plugins.
+Helix fetches and builds its grammars; HelixDB runs
+.BR "helix update" .
+Emacs runs Doom's
+.BR "doom upgrade" ,
+or else
+.B package\-upgrade\-all
+with your init file.
+The vim step runs the plugin managers Vim's ~/.vimrc and Neovim's init.lua
+load (vim-plug, Vundle, NeoBundle, dein, minpac, lazy.nvim, packer, vim.pack),
+The Ultimate vimrc and voom;
+.B vim.force_plug_update
+uses
+.BR PlugUpdate! ,
+and
+.B vim.vim_pack_prune
+removes inactive vim.pack packages first.
+kakoune runs plug.kak's
+.BR plug\-update ,
+micro updates its plugins, and atom runs
+.BR "apm upgrade" .
+JetBrains Toolbox and Zed update themselves and are left out.
+.TP
 .B custom_commands
 Runs each entry of
 .B [commands]

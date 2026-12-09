@@ -34,6 +34,12 @@ std::string first_line(const std::string &output);
 
 // Runs ARGV to read it (also in a dry run): its output, or a failed step
 // result for a Ctrl-C or a failure, in RESULT.
+// What ARGV prints (stdout and stderr), to tell which tool a program is.
+// Unlike read_output, a non-zero exit is still an answer; only Ctrl-C, a
+// program that could not be run (126, 127) or one killed by a signal fails
+// (RESULT is set).
+std::optional<std::string> probe(const StepContext &context, const std::vector<std::string> &argv,
+	StepResult &result);
 std::optional<std::string> read_output(const StepContext &context, const std::vector<std::string> &argv,
 	StepResult &result);
 
@@ -133,5 +139,38 @@ StepResult step_typst(const StepContext &context);
 StepResult step_vcpkg(const StepContext &context);
 StepResult step_zigup(const StepContext &context);
 StepResult step_zvm(const StepContext &context);
+
+// Editors and IDEs, and config_update (#565).
+StepResult step_android_studio(const StepContext &context);
+StepResult step_antigravity(const StepContext &context);
+StepResult step_antigravity_ide(const StepContext &context);
+StepResult step_atom(const StepContext &context);
+StepResult step_cursor(const StepContext &context);
+StepResult step_emacs(const StepContext &context);
+StepResult step_helix(const StepContext &context);
+StepResult step_helix_db(const StepContext &context);
+StepResult step_jetbrains_aqua(const StepContext &context);
+StepResult step_jetbrains_clion(const StepContext &context);
+StepResult step_jetbrains_datagrip(const StepContext &context);
+StepResult step_jetbrains_dataspell(const StepContext &context);
+StepResult step_jetbrains_gateway(const StepContext &context);
+StepResult step_jetbrains_goland(const StepContext &context);
+StepResult step_jetbrains_idea(const StepContext &context);
+StepResult step_jetbrains_mps(const StepContext &context);
+StepResult step_jetbrains_phpstorm(const StepContext &context);
+StepResult step_jetbrains_pycharm(const StepContext &context);
+StepResult step_jetbrains_rider(const StepContext &context);
+StepResult step_jetbrains_rubymine(const StepContext &context);
+StepResult step_jetbrains_rustrover(const StepContext &context);
+StepResult step_jetbrains_webstorm(const StepContext &context);
+StepResult step_kakoune(const StepContext &context);
+StepResult step_micro(const StepContext &context);
+StepResult step_vim(const StepContext &context);
+StepResult step_vscode(const StepContext &context);
+StepResult step_vscode_insiders(const StepContext &context);
+StepResult step_vscodium(const StepContext &context);
+StepResult step_vscodium_insiders(const StepContext &context);
+StepResult step_windsurf(const StepContext &context);
+StepResult step_config_update(const StepContext &context);
 
 } // namespace upgrade_all

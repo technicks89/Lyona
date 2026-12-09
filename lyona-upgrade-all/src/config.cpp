@@ -399,6 +399,9 @@ constexpr KeySpec kStepKeys[] = {
 	{"mise", "silent", 'b'},
 	{"mise", "verbose", 'b'},
 	{"linux", "enable_tlmgr", 'b'},
+	{"vim", "force_plug_update", 'b'},
+	{"vim", "vim_pack_prune", 'b'},
+	{"vscode", "profile", 's'},
 };
 
 void check_step_keys(const toml::table &document)
@@ -749,6 +752,13 @@ std::string config_reference_text()
 
 [uv]
 # cache_force = false           # uv cache prune --force (with -c)
+
+[vim]
+# force_plug_update = false     # vim-plug: PlugUpdate! instead of PlugUpdate
+# vim_pack_prune = false        # Neovim vim.pack: remove inactive packages first
+
+[vscode]
+# profile = ""                  # the profile whose extensions are updated
 
 [mise]
 # bump = false

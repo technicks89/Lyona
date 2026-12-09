@@ -1110,6 +1110,7 @@ uninstall-upgrade-all:
 check-lyona-upgrade-all: ${UPGRADE_ALL}
 	@$(call run_managed_test,tests/test-lyona-upgrade-all.sh)
 	@$(call run_managed_test,tests/test-lyona-upgrade-all-toolchains.sh)
+	@$(call run_managed_test,tests/test-lyona-upgrade-all-editors.sh)
 
 .PHONY: check-tomlparser
 check-tomlparser:
