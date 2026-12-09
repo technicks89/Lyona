@@ -196,6 +196,64 @@ run --only ruby_gems --show-skipped
 assert_contains "$out" "RubyGems: skipped: RubyGems comes with the system's Ruby ($sysbin/gem)"
 expect_log
 
+# A file a package owns is the system step's even in a folder the user can
+# write (as root, or an AUR package's group-writable /opt folder): pacman
+# -Qqo says so. One no package owns updates itself.
+reset
+tool deno
+tool pacman "case \$1 in -Qqo) echo deno ;; esac"
+run --only deno --show-skipped
+expect_status 0
+assert_contains "$out" "Deno: skipped: deno is installed in a system folder ($fake/deno)"
+expect_log "pacman -Qqo $fake/deno"
+reset
+tool deno
+tool pacman 'case $1 in -Qqo) echo "error: No package owns $2" >&2; exit 1 ;; esac'
+run --only deno
+expect_status 0
+expect_log "pacman -Qqo $fake/deno" "deno upgrade"
+reset
+tool uv
+tool pacman "case \$1 in -Qqo) echo uv ;; esac"
+run --only uv
+expect_status 0
+expect_log "pacman -Qqo $fake/uv" "uv tool upgrade --all"
+# Only pacman's "no owner" (exit 1) makes it the user's: a pacman that
+# fails another way leaves it to the system step.
+reset
+tool deno
+tool pacman 'case $1 in -Qqo) exit 2 ;; esac'
+run --only deno --show-skipped
+expect_status 0
+assert_contains "$out" 'Deno: skipped: deno is installed in a system folder'
+expect_log "pacman -Qqo $fake/deno"
+# Exit 1 for another reason (a config pacman cannot read) is not "no owner".
+reset
+tool deno
+tool pacman 'case $1 in -Qqo) echo "error: config file /etc/pacman.conf could not be read" >&2; exit 1 ;; esac'
+run --only deno --show-skipped
+expect_status 0
+assert_contains "$out" 'Deno: skipped: deno is installed in a system folder'
+expect_log "pacman -Qqo $fake/deno"
+# The query runs in the C locale, so the message it looks for is English.
+reset
+tool deno
+tool pacman 'case $1 in -Qqo) [ "$LC_ALL" = C ] && echo "error: No package owns $2" >&2; exit 1 ;; esac'
+extra_env=(LC_ALL=de_DE.UTF-8)
+run --only deno
+expect_status 0
+expect_log "pacman -Qqo $fake/deno" "deno upgrade"
+
+# Ctrl-C during the query stops the step before its next command, and the
+# run (nobody to ask) stops with 130.
+reset
+tool uv
+tool pacman 'case $1 in -Qqo) kill -INT $PPID 2>/dev/null; exit 1 ;; esac'
+run --only uv
+expect_status 130
+expect_log "pacman -Qqo $fake/uv"
+assert_contains "$out" 'pacman -Qqo was stopped by Ctrl-C'
+
 # Tools that also manage packages keep that part, without the self-update.
 while IFS='|' read -r step program wanted; do
 	[[ -n $step ]] || continue
@@ -447,6 +505,14 @@ system_tool tlmgr
 printf '[linux]\nenable_tlmgr = true\n' | config
 run --only tlmgr
 expect_log "sudo $sysbin/tlmgr update --self --all" "tlmgr update --self --all"
+# A package's tlmgr in a folder the user can write: no sudo (only the
+# folder decides).
+reset
+tool tlmgr
+tool pacman "case \$1 in -Qqo) echo texlive-basic ;; esac"
+printf '[linux]\nenable_tlmgr = true\n' | config
+run --only tlmgr
+expect_log "tlmgr update --self --all"
 
 # The switched-on Python helpers.
 reset
@@ -683,8 +749,8 @@ assert_equals "$work/home" "$(cat "$work/asdf.pwd")" 'asdf runs in the home fold
 reset
 tool asdf
 tool zvm
-tool pacman
+tool pacman 'case $1 in -Qqo) echo "error: No package owns $2" >&2; exit 1 ;; esac'
 run
-expect_log "sudo $fake/pacman -Syu" "pacman -Syu" "asdf plugin update --all" "zvm upgrade"
+expect_log "sudo $fake/pacman -Syu" "pacman -Syu" "asdf plugin update --all" "pacman -Qqo $fake/zvm" "zvm upgrade"
 
 printf 'PASS: lyona-upgrade-all toolchains\n'

@@ -71,7 +71,10 @@ StepResult step_pnpm(const StepContext &context)
 		return not_installed("pnpm");
 	context.heading("pnpm");
 	std::string note;
-	if (user_can_replace(*pnpm)) {
+	Owner owner = owner_of(context, *pnpm);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::User) {
 		StepResult failed;
 		if (!run_refusable(context, {*pnpm, "self-update"}, "CANT_SELF_UPDATE_IN_COREPACK",
 			    "pnpm runs through Corepack, so it was not updated here", note, failed))
@@ -106,7 +109,10 @@ StepResult step_bun(const StepContext &context)
 	auto bun = which("bun");
 	if (!bun)
 		return not_installed("bun");
-	if (!user_can_replace(*bun))
+	Owner owner = owner_of(context, *bun);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::System)
 		return installed_by_system("bun", *bun);
 	context.heading("Bun");
 	return context.run_all({{{*bun, "upgrade"}}});
@@ -126,7 +132,10 @@ StepResult step_deno(const StepContext &context)
 	auto deno = which("deno");
 	if (!deno)
 		return not_installed("deno");
-	if (!user_can_replace(*deno))
+	Owner owner = owner_of(context, *deno);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::System)
 		return installed_by_system("deno", *deno);
 	Command upgrade{{*deno, "upgrade"}};
 	std::string version = config_string(context.config, "deno", "version", "");
@@ -182,7 +191,10 @@ StepResult step_vite_plus(const StepContext &context)
 		return not_installed("Vite+ (vp)");
 	context.heading("Vite+");
 	std::vector<Command> commands;
-	if (user_can_replace(*vp))
+	Owner owner = owner_of(context, *vp);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::User)
 		commands.push_back({{*vp, "upgrade"}});
 	Command update{{*vp, "update", "-g"}};
 	update.sudo = config_bool(context.config, "viteplus", "use_sudo", false);

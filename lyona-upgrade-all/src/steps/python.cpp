@@ -191,7 +191,10 @@ StepResult step_uv(const StepContext &context)
 		return not_installed("uv");
 	context.heading("uv");
 	std::string note;
-	if (user_can_replace(*uv)) {
+	Owner owner = owner_of(context, *uv);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::User) {
 		StepResult failed;
 		if (!run_refusable(context, {*uv, "self", "update"},
 			    "Self-update is only available for uv binaries installed via the standalone installation scripts",
@@ -217,7 +220,10 @@ StepResult step_rye(const StepContext &context)
 	auto rye = which("rye");
 	if (!rye)
 		return not_installed("rye");
-	if (!user_can_replace(*rye))
+	Owner owner = owner_of(context, *rye);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::System)
 		return installed_by_system("rye", *rye);
 	context.heading("Rye");
 	return context.run_all({{{*rye, "self", "update"}}});
@@ -271,7 +277,10 @@ StepResult step_pixi(const StepContext &context)
 	Captured help = context.executor.capture({*pixi, "--help"});
 	if (help.exit.interrupted)
 		return StepResult::failed("pixi --help was stopped by Ctrl-C", true);
-	if (help.output.find("self-update") != std::string::npos && user_can_replace(*pixi)) {
+	Owner owner = help.output.find("self-update") != std::string::npos ? owner_of(context, *pixi) : Owner::System;
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::User) {
 		Command self{{*pixi, "self-update"}};
 		if (!config_bool(context.config, "pixi", "include_release_notes", false))
 			self.argv.push_back("--no-release-note");

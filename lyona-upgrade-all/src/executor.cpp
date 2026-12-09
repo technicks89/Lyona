@@ -147,7 +147,8 @@ Exit Executor::run(const Command &command) const
 	return wait_child(pid);
 }
 
-Captured Executor::capture(const std::vector<std::string> &argv, bool with_stderr) const
+Captured Executor::capture(const std::vector<std::string> &argv, bool with_stderr,
+	const std::vector<std::pair<std::string, std::string>> &env) const
 {
 	Captured result;
 	result.exit.status = 127;
@@ -169,6 +170,8 @@ Captured Executor::capture(const std::vector<std::string> &argv, bool with_stder
 		dup2(pipe_fds[1], STDOUT_FILENO);
 		if (with_stderr)
 			dup2(pipe_fds[1], STDERR_FILENO);
+		for (const auto &[name, value] : env)
+			setenv(name.c_str(), value.c_str(), 1);
 		int null_fd = open("/dev/null", O_RDONLY);
 		if (null_fd >= 0)
 			dup2(null_fd, STDIN_FILENO);

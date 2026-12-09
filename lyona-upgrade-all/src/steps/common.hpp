@@ -14,10 +14,19 @@ namespace upgrade_all {
 // The tool's own skip: not on PATH.
 StepResult not_installed(const std::string &name);
 
-// Whether the user can replace PROGRAM: the folder of the file it resolves to
-// is writable by them. A tool that updates itself only does so then; one in
-// a system folder (/usr/bin, from pacman or the AUR) is the system step's.
-bool user_can_replace(const std::string &program);
+// Whose PROGRAM is. The user's when the folder of the file it resolves to is
+// writable by them and no package owns that file (`pacman -Qqo` exits 1
+// saying so, read in the C locale, when pacman is there). A tool updates itself only then; one from pacman or
+// the AUR is the system step's, also when run as root or from a
+// group-writable folder such as /opt. A query that cannot answer counts as
+// the system's. Stopped: Ctrl-C during the query, so the step must stop
+// (ownership_stopped()) before it runs anything else.
+enum class Owner { User, System, Stopped };
+Owner owner_of(const StepContext &context, const std::string &program);
+StepResult ownership_stopped();
+
+// Whether the user can write the folder of the file PROGRAM resolves to.
+bool folder_writable(const std::string &program);
 StepResult installed_by_system(const std::string &name, const std::string &program);
 
 // The first line of OUTPUT, without its newline.

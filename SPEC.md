@@ -939,9 +939,10 @@ package group yet.
   its documentation, in the user's home folder (so a project folder the run
   starts in, with its `mise.toml` or `packageManager` pin, does not steer
   them), and is skipped when the tool is not installed.
-  - A tool updates itself only when the user can write the folder it is in;
-    one in a system folder (pacman's or the AUR's) is left to `system`, while
-    what it manages is still updated. mise and pixi are also asked (`mise
+  - A tool updates itself only when the user can write the folder it is in
+    and no package owns the file (`pacman -Qqo`), so one from pacman or the
+    AUR is left to `system` even when run as root or from a group-writable
+    folder such as `/opt`, while what it manages is still updated. mise and pixi are also asked (`mise
     doctor --json`'s `self_update_available`; `pixi --help` listing
     `self-update`), and a refusal from uv (not its standalone install) or pnpm
     (run by Corepack) is a note, not a failure.

@@ -15,7 +15,7 @@ namespace upgrade_all {
 
 StepResult not_installed(const std::string &name) { return StepResult::skipped(name + " is not installed"); }
 
-bool user_can_replace(const std::string &program)
+bool folder_writable(const std::string &program)
 {
 	char resolved[PATH_MAX];
 	if (!realpath(program.c_str(), resolved))
@@ -23,6 +23,28 @@ bool user_can_replace(const std::string &program)
 	std::string dir = std::filesystem::path(resolved).parent_path().string();
 	return access(dir.c_str(), W_OK) == 0;
 }
+
+Owner owner_of(const StepContext &context, const std::string &program)
+{
+	char resolved[PATH_MAX];
+	if (!realpath(program.c_str(), resolved) || !folder_writable(resolved))
+		return Owner::System;
+	// pacman(8): -Qo names the package that owns a file (exit 0), and exits 1
+	// with "error: No package owns PATH" when none does. Exit 1 also covers
+	// its other errors (a config it cannot read), so only that message, in
+	// the C locale, makes the file the user's; anything else leaves it to
+	// the system step.
+	auto pacman = which("pacman");
+	if (!pacman)
+		return Owner::User;
+	Captured owner = context.executor.capture({*pacman, "-Qqo", resolved}, true, {{"LC_ALL", "C"}});
+	if (owner.exit.interrupted)
+		return Owner::Stopped;
+	bool unowned = owner.exit.status == 1 && owner.output.find("No package owns") != std::string::npos;
+	return unowned ? Owner::User : Owner::System;
+}
+
+StepResult ownership_stopped() { return StepResult::failed("pacman -Qqo was stopped by Ctrl-C", true); }
 
 StepResult installed_by_system(const std::string &name, const std::string &program)
 {

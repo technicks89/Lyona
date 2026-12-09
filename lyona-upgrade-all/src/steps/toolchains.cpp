@@ -71,7 +71,10 @@ StepResult self_updating(const StepContext &context, const char *program, const 
 	auto tool = which(program);
 	if (!tool)
 		return not_installed(program);
-	if (!user_can_replace(*tool))
+	Owner owner = owner_of(context, *tool);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::System)
 		return installed_by_system(program, *tool);
 	Command command{{*tool}};
 	command.argv.insert(command.argv.end(), arguments.begin(), arguments.end());
@@ -138,7 +141,10 @@ StepResult step_choosenim(const StepContext &context)
 		return not_installed("choosenim");
 	context.heading("choosenim (Nim)");
 	std::vector<Command> commands;
-	if (user_can_replace(*choosenim))
+	Owner owner = owner_of(context, *choosenim);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::User)
 		commands.push_back({{*choosenim, "update", "self"}});
 	commands.push_back({{*choosenim, "update", "stable"}});
 	return context.run_all(commands);
@@ -151,7 +157,11 @@ StepResult step_composer(const StepContext &context)
 		return not_installed("composer");
 	context.heading("Composer");
 	std::vector<Command> commands;
-	if (config_bool(context.config, "composer", "self_update", true) && user_can_replace(*composer))
+	Owner owner = config_bool(context.config, "composer", "self_update", true) ? owner_of(context, *composer)
+										  : Owner::System;
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::User)
 		commands.push_back({{*composer, "self-update"}});
 	Command update{{*composer, "global", "update"}};
 	if (context.yes)
@@ -235,7 +245,10 @@ StepResult step_juliaup(const StepContext &context)
 		return not_installed("juliaup");
 	context.heading("juliaup");
 	std::vector<Command> commands;
-	if (user_can_replace(*juliaup))
+	Owner owner = owner_of(context, *juliaup);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::User)
 		commands.push_back({{*juliaup, "self", "update"}});
 	commands.push_back({{*juliaup, "update"}});
 	return context.run_all(commands);
@@ -261,7 +274,10 @@ StepResult step_mise(const StepContext &context)
 	std::string json = doctor.output;
 	std::erase_if(json, [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; });
 	bool can_self_update = json.find("\"self_update_available\":true") != std::string::npos;
-	if (can_self_update && user_can_replace(*mise)) {
+	Owner owner = can_self_update ? owner_of(context, *mise) : Owner::System;
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::User) {
 		Command self{{*mise, "self-update"}};
 		if (context.yes)
 			self.argv.push_back("-y");
@@ -301,7 +317,10 @@ StepResult step_platformio_core(const StepContext &context)
 		pio = which("platformio");
 	if (!pio)
 		return not_installed("PlatformIO Core (pio)");
-	if (!user_can_replace(*pio))
+	Owner owner = owner_of(context, *pio);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::System)
 		return installed_by_system("pio", *pio);
 	context.heading("PlatformIO Core");
 	return context.run_all({{{*pio, "upgrade"}}});
@@ -320,7 +339,10 @@ StepResult step_ruby_gems(const StepContext &context)
 	auto gem = which("gem");
 	if (!gem)
 		return not_installed("gem");
-	if (!user_can_replace(*gem))
+	Owner owner = owner_of(context, *gem);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::System)
 		return StepResult::skipped("RubyGems comes with the system's Ruby (" + *gem + "): the system step updates it");
 	context.heading("RubyGems");
 	return context.run_all({{{*gem, "update", "--system"}}});
@@ -363,7 +385,9 @@ StepResult step_tlmgr(const StepContext &context)
 	if (!tlmgr)
 		return not_installed("tlmgr");
 	Command update{{*tlmgr, "update", "--self", "--all"}};
-	update.sudo = !user_can_replace(*tlmgr);
+	// Only whether its folder can be written decides sudo (tlmgr updates
+	// itself; this step is opt-in), not whether a package owns it.
+	update.sudo = !folder_writable(*tlmgr);
 	context.heading("TeX Live (tlmgr)");
 	return context.run_all({update});
 }

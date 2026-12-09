@@ -66,8 +66,9 @@ vcpkg, vite_plus, volta_packages, yarn, zigup and zvm, after
 in that order. Each runs the tool's own update commands, in your home folder
 (so a project folder you start in does not steer them), and is skipped when
 the tool is not installed. A tool that updates itself does so only when it is
-in a folder you can write; one in a system folder, as pacman installs it, is
-left to the
+in a folder you can write and no package owns it
+.RB ( "pacman \-Qqo" );
+one pacman or the AUR installed, even in a folder you can write, is left to the
 .B system
 step, while the packages it manages are still updated.
 mise and pixi are also asked whether they can update themselves (mise's
