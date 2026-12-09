@@ -216,6 +216,51 @@ which asks before each module unless
 .B \-y
 is given.
 .TP
+.B The rest
+One step each for adless, antigravity_cli, auto_cpufreq, certbot,
+clam_av_db, claude_code, claude_code_plugins, codex, crowdsec_hub,
+cursor_agent, firmware, hermes_agent, jetpack, lensfun, lerd, lucid_link,
+mandb, ollama, opencode, pi, pre_commit_gc, protonplus, protonup, remotes,
+restarts, rtcl and skills, after those, by name.
+remotes runs
+.B lyona-upgrade-all
+(or
+.BR misc.remote_topgrade_path ,
+a command line) in the login shell of each host in
+.B misc.remote_topgrades
+over
+.BR "ssh \-t" ,
+with
+.B misc.ssh_arguments
+before the host; one host failing does not stop the rest.
+certbot, clam_av_db (freshclam), crowdsec_hub, adless, auto_cpufreq (only
+the installer's copy in /opt/auto-cpufreq), lucid_link and restarts use
+sudo; restarts runs
+.BR "needrestart \-r l" ,
+which only lists what needs a restart.
+firmware refreshes fwupd's metadata and lists updates, or installs them with
+.BR firmware.upgrade .
+mandb runs only with
+.BR mandb.enable ,
+and pre_commit_gc only with
+.BR \-c .
+claude_code, codex, antigravity_cli, hermes_agent, opencode and lerd update
+themselves only from a folder of yours; cursor_agent only from
+~/.local/bin.
+claude_code_plugins updates the marketplaces, then each of your plugins
+from one; ollama pulls each model it has; skills updates the global skills
+(through
+.BR npx ,
+.BR pnpx ,
+.B bunx
+or
+.B yarn dlx
+when skills is not installed, as
+.B skills.package_manager
+says).
+audit and tailscale (Topgrade 18 does not run them on Linux) and sera (not
+identified) are left out.
+.TP
 .B custom_commands
 Runs each entry of
 .B [commands]
@@ -296,6 +341,10 @@ Set environment variables for every step.
 .TP
 .B \-\-show-skipped
 List skipped steps and the reason in the summary.
+.TP
+.BI \-\-remote-host-limit " REGEX"
+Run the remotes step only on hosts whose name matches the regular expression
+.IR REGEX .
 .TP
 .BI \-\-config " PATH"
 Read this file instead of the default. Topgrade's settings are not offered

@@ -64,14 +64,19 @@ run --only nope
 expect_status 2
 assert_contains "$out" 'no step called nope'
 reset
-run --only tailscale
-expect_status 0
-assert_contains "$out" 'tailscale is not written yet (#568)'
-assert_contains "$out" 'Nothing to run'
-reset
 run --only winget
 expect_status 0
 assert_contains "$out" 'winget is left out: it runs only on Windows'
+assert_contains "$out" 'Nothing to run'
+# Each reason reads after "it".
+reset
+run --only tailscale,app_man,jetbrains_toolbox,zed,sera
+expect_status 0
+assert_contains "$out" 'tailscale is left out: it is not run by Topgrade 18 on Linux'
+assert_contains "$out" 'app_man is left out: it is deprecated in Topgrade 18'
+assert_contains "$out" 'jetbrains_toolbox is left out: it is the Toolbox App, which updates itself'
+assert_contains "$out" 'zed is left out: it updates itself, or through the package manager'
+assert_contains "$out" 'sera is left out: it could not be identified'
 
 # ── system ───────────────────────────────────────────────────────────────
 

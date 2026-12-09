@@ -427,6 +427,13 @@ constexpr KeySpec kStepKeys[] = {
 	{"chezmoi", "exclude_encrypted", 'b'},
 	{"sheldon", "quiet", 'b'},
 	{"sheldon", "verbose", 'b'},
+	{"misc", "remote_topgrades", 'a'},
+	{"misc", "remote_topgrade_path", 's'},
+	{"misc", "ssh_arguments", 'w'},
+	{"firmware", "upgrade", 'b'},
+	{"lensfun", "use_sudo", 'b'},
+	{"mandb", "enable", 'b'},
+	{"skills", "package_manager", 's'},
 };
 
 void check_step_keys(const toml::table &document)
@@ -704,6 +711,10 @@ std::string config_reference_text()
 # show_distribution_summary = true  # list .pacnew/.pacsave files at the end
 # nix_handler = "autodetect"    # home_manager: autodetect (nh if installed), nh
 #                               # or vanilla (home-manager)
+# remote_topgrades = []         # hosts the remotes step updates over ssh
+# remote_topgrade_path = "lyona-upgrade-all"  # the command run there, in the
+#                               # login shell (for example "topgrade")
+# ssh_arguments = ""            # ssh options, before the host
 
 [pre_commands]                  # run once, before the first step, in name order
 # "Name" = "command"
@@ -842,6 +853,22 @@ std::string config_reference_text()
 [sheldon]
 # quiet = false                 # sheldon --quiet
 # verbose = false               # sheldon --verbose
+
+# The rest:
+
+[firmware]
+# upgrade = false               # fwupdmgr update; false only lists updates
+
+[lensfun]
+# use_sudo = false              # update the system's database, not yours
+
+[mandb]
+# enable = false                # the mandb step (man-db.timer usually does it)
+
+[skills]
+# package_manager = "npm"       # runs skills when it is not installed: npm
+#                               # (npx), pnpm (pnpx), bun (bunx) or yarn
+#                               # (yarn dlx)
 )";
 }
 

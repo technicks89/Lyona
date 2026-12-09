@@ -88,8 +88,8 @@ run --list-steps
 expect_status 0
 listed=$(grep -c $'\timplemented\tphase 3b, #565$' "$out" || true)
 assert_equals 31 "$listed" 'editor steps listed as implemented'
-assert_contains "$out" $'jetbrains_toolbox\tleft-out\tthe Toolbox App updates itself'
-assert_contains "$out" $'zed\tleft-out\tZed updates itself'
+assert_contains "$out" $'jetbrains_toolbox\tleft-out\tis the Toolbox App, which updates itself'
+assert_contains "$out" $'zed\tleft-out\tupdates itself, or through the package manager'
 
 # ── VS Code and its forks: extensions, when --help has the option ────────
 

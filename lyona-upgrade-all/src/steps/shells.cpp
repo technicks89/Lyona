@@ -112,31 +112,6 @@ std::string joined(const std::vector<std::string> &parts)
 
 bool blank(const std::string &text) { return text.find_first_not_of(" \t\r\n") == std::string::npos; }
 
-// One part of a step that updates several things on its own: one failing does
-// not stop the others.
-struct Part {
-	std::string name;
-	std::vector<Command> commands;
-};
-
-// Runs each part under its own heading. Fails naming each part that failed;
-// Ctrl-C stops at once.
-StepResult run_each(const StepContext &context, const std::vector<Part> &parts)
-{
-	std::vector<std::string> failures;
-	for (const auto &part : parts) {
-		context.heading(part.name);
-		StepResult result = context.run_all(part.commands);
-		if (result.interrupted)
-			return result;
-		if (result.outcome == Outcome::Failed)
-			failures.push_back(part.name + ": " + result.detail);
-	}
-	if (failures.empty())
-		return StepResult::ok();
-	return StepResult::failed(joined(failures));
-}
-
 // One command whose refusal (REFUSAL in its output) is a note, not a failure.
 StepResult refusable(const StepContext &context, const std::string &title, const std::vector<std::string> &argv,
 	const std::string &refusal, const std::string &note_text)

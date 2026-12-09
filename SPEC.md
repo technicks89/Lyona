@@ -918,10 +918,11 @@ package group yet.
   `misc.first` and `misc.last` move steps. A step whose tool is not installed
   is skipped, with the reason under `--show-skipped`. `--list-steps` lists
   every Topgrade 18.0.0 step name with its state: implemented, planned (with
-  its phase issue, #567-#568) or left out (it runs only on Windows, macOS,
-  BSD or Debian; the tool updates itself and has no command line for it:
-  JetBrains Toolbox, Zed; or Topgrade 18 deprecated it: `app_man`,
-  `nix_helper`). An unknown name is an error.
+  its phase issue) or left out (it runs only on Windows, macOS,
+  BSD or Debian; Topgrade 18 does not run it on Linux: `audit`, `tailscale`;
+  the tool updates itself and has no command line for it: JetBrains
+  Toolbox, Zed; the tool could not be identified: `sera`; or Topgrade 18
+  deprecated it: `app_man`, `nix_helper`). An unknown name is an error.
 - **`lyona`:** `lyona-update check --json`; `lyona-update apply` only when the
   state is `behind` (`-y` adds `--yes`). With `-n` the check runs and apply is
   only printed: `apply --dry-run` downloads and builds the release and touches
@@ -1077,6 +1078,45 @@ package group yet.
     update`. Atuin (`atuin update`, or the older `atuin-update`; a
     package's atuin is a note), gcloud (`components update`, `--quiet` with
     `-y`) and Spicetify (`upgrade`) update only from a folder of the user's.
+- **The rest (#568):** 27 steps after those, by name, in the home folder,
+  each skipped when its tool is not installed or has nothing to update.
+  - Remote hosts (`remotes`): for each host in `misc.remote_topgrades`
+    (only those matching `--remote-host-limit`, a regular expression), `ssh
+    [misc.ssh_arguments] -t -- HOST '$SHELL -lc '<program>''`, the program
+    being `misc.remote_topgrade_path` (default `lyona-upgrade-all`), a
+    command line run in the host's login shell. One host failing does not
+    stop the rest; a dry run only shows the ssh lines.
+  - As root, the tool's own update: `certbot renew`, `freshclam` (it drops
+    to the clamav user), `cscli hub update` then `hub upgrade`, `adless
+    update` (it rewrites /etc/hosts; `--config-file` names the user's
+    configuration when there is one), `auto-cpufreq --update` (only the
+    installer's copy, in /opt/auto-cpufreq), `lucid update`, and `needrestart
+    -r l`, which lists what needs a restart and restarts nothing (a restart
+    could end the desktop session).
+  - Firmware: `fwupdmgr refresh`, then `get-updates`, or with
+    `firmware.upgrade` `update` (`-y` with `-y`); exit status 2 (nothing to
+    do) is not a failure. Lensfun: `lensfun-update-data` (exit 1 saying no
+    newer database is a note, any other failure fails; `lensfun.use_sudo`
+    updates the system's). With `mandb.enable`: `sudo mandb`, then `mandb
+    --user-db`. With cleanup (`-c`): `pre-commit gc`.
+  - AI tools: Claude Code (`update`), Codex (`update`), Antigravity
+    (`agy update`), Hermes Agent (`update`), OpenCode (`upgrade`) and Lerd
+    (`update`, which asks) update only from a folder of the user's; Cursor
+    Agent (`update`) only from ~/.local/bin, where its installer links it;
+    Pi (only when `pi update --help` has `--extensions`): `pi update --all`,
+    or `--extensions` for a package's Pi. Claude Code plugins: `plugin
+    marketplace update`, then `plugin update <id> --scope user` for each of
+    the user's plugins from a configured marketplace (`plugin marketplace
+    list`), one failing not stopping the rest
+    (never `--yes`, which would accept a changed install command). Ollama:
+    `ollama pull` for each model `ollama list` shows. Skills: with a global
+    lock ($XDG_STATE_HOME/skills/.skill-lock.json, else
+    ~/.agents/.skill-lock.json), `skills update -g`, through `npx --yes`,
+    `pnpx`, `bunx` or `yarn dlx` (`skills.package_manager`) when skills is not
+    installed.
+  - Others: ProtonPlus (`update all`, native or its Flatpak, only when
+    `--help` lists it), `protonup` (`--yes` with `-y`), `jetpack global
+    update`, rtcl's `rupdate`.
 - **`self_update`:** skipped until #569, since Lyona does not install
   `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,

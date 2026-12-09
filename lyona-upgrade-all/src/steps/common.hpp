@@ -99,6 +99,17 @@ StepResult self_updating(const StepContext &context, const char *program, const 
 StepResult one_command(const StepContext &context, const char *program, const char *title,
 	std::vector<std::string> arguments);
 
+// One part of a step that updates several things on its own: one failing does
+// not stop the others.
+struct Part {
+	std::string name;
+	std::vector<Command> commands;
+};
+
+// Runs each part under its own heading. Fails naming each part that failed
+// ("name: detail; ..."); Ctrl-C stops at once.
+StepResult run_each(const StepContext &context, const std::vector<Part> &parts);
+
 // A toolchain step, run in the home folder.
 template <StepResult (*Step)(const StepContext &)> StepResult in_home(const StepContext &context)
 {
@@ -250,5 +261,34 @@ StepResult step_tmux(const StepContext &context);
 StepResult step_tpack(const StepContext &context);
 StepResult step_yadm(const StepContext &context);
 StepResult step_yazi(const StepContext &context);
+
+// The rest (#568).
+StepResult step_adless(const StepContext &context);
+StepResult step_antigravity_cli(const StepContext &context);
+StepResult step_auto_cpufreq(const StepContext &context);
+StepResult step_certbot(const StepContext &context);
+StepResult step_clam_av_db(const StepContext &context);
+StepResult step_claude_code(const StepContext &context);
+StepResult step_claude_code_plugins(const StepContext &context);
+StepResult step_codex(const StepContext &context);
+StepResult step_crowdsec_hub(const StepContext &context);
+StepResult step_cursor_agent(const StepContext &context);
+StepResult step_firmware(const StepContext &context);
+StepResult step_hermes_agent(const StepContext &context);
+StepResult step_jetpack(const StepContext &context);
+StepResult step_lensfun(const StepContext &context);
+StepResult step_lerd(const StepContext &context);
+StepResult step_lucid_link(const StepContext &context);
+StepResult step_mandb(const StepContext &context);
+StepResult step_ollama(const StepContext &context);
+StepResult step_opencode(const StepContext &context);
+StepResult step_pi(const StepContext &context);
+StepResult step_pre_commit_gc(const StepContext &context);
+StepResult step_protonplus(const StepContext &context);
+StepResult step_protonup(const StepContext &context);
+StepResult step_remotes(const StepContext &context);
+StepResult step_restarts(const StepContext &context);
+StepResult step_rtcl(const StepContext &context);
+StepResult step_skills(const StepContext &context);
 
 } // namespace upgrade_all

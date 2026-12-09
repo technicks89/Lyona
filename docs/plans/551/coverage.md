@@ -16,8 +16,8 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | 3b: editors and IDEs (and `config_update`, which needs Vim) | #565 | 31 | 31 |
 | 3c: containers, VMs, other package managers | #566 | 27 | 27 |
 | 3d: shells, plugins, dotfiles, CLI extensions | #567 | 27 | 27 |
-| 3e: the rest | #568 | 30 | 0 |
-| Left out: runs only on Windows, macOS, BSD or Debian; or updates itself with no command line (`jetbrains_toolbox`, `zed`, from 3b); or deprecated in Topgrade 18 (`app_man`, `nix_helper`, from 3c) | - | 20 | - |
+| 3e: the rest | #568 | 27 | 27 |
+| Left out: runs only on Windows, macOS, BSD or Debian; or updates itself with no command line (`jetbrains_toolbox`, `zed`, from 3b); or deprecated in Topgrade 18 (`app_man`, `nix_helper`, from 3c); or not run by Topgrade on Linux (`audit`, `tailscale`, from 3e); or not identified (`sera`, from 3e) | - | 23 | - |
 
 ## Written
 
@@ -185,6 +185,43 @@ commands from each tool's own docs or source.
 | `tpack` | github.com/tmuxpack/tpack (cmd/tpack/update.go: `update all`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `yadm` | yadm(1) (`pull`, $YADM_DATA/repo.git) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
 | `yazi` | yazi-rs.github.io docs/cli.md (`ya pkg upgrade`) | `src/steps/shells.cpp` | `tests/test-lyona-upgrade-all-shells.sh` |
+
+Phase 3e (#568). Program names, and which steps Topgrade runs on Linux,
+came from black-box `topgrade -n` runs with fake tools; the commands from
+each tool's own docs or source, except `cursor_agent` and `lucid_link`,
+whose update commands no vendor page documents (kept as Topgrade runs them,
+by decision). Left out: `audit` and `tailscale` (Topgrade 18 does not run
+them on Linux) and `sera` (the tool could not be identified).
+
+| Step | Sources | File | Test |
+| --- | --- | --- | --- |
+| `adless` | github.com/WIttyJudge/adless (README: `update`, the configuration's places, `--config-file`; internal/hostsfile: it rewrites /etc/hosts) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `antigravity_cli` | Antigravity CLI docs (`agy update`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `auto_cpufreq` | github.com/AdnanHodzic/auto-cpufreq (README: the installer's copy in /opt/auto-cpufreq, `sudo auto-cpufreq --update`); `topgrade -n` (black-box: a package's copy is passed by) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `certbot` | Certbot docs (`certbot renew`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `clam_av_db` | freshclam(1) (Cisco-Talos/clamav docs/man/freshclam.1.in: started by root it drops to the clamav user) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `claude_code` | `claude update --help` | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `claude_code_plugins` | `claude plugin --help`, `plugin marketplace --help`, `plugin list --help` (`--json`; IDs are plugin@marketplace), `plugin marketplace list --json`, `plugin update --help` (`--scope`; `-y` accepts a changed install command, so it is not passed) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `codex` | github.com/openai/codex (codex-rs/cli/src/main.rs: `update`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `crowdsec_hub` | github.com/crowdsecurity/crowdsec (cmd/crowdsec-cli/clihub/hub.go: `hub update`, `hub upgrade`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `cursor_agent` | Cursor's install script (cursor.com/install: links ~/.local/bin/cursor-agent); `topgrade -n` (black-box: `cursor-agent update`; no Cursor page documents it) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `firmware` | fwupdmgr(1) (`refresh`, `get-updates`, `update`; exit status 2: nothing to do); [firmware] `topgrade --config-reference` key names | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `hermes_agent` | github.com/NousResearch/hermes-agent (README: `hermes update`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `jetpack` | github.com/ankane/jetpack (README: `jetpack global update`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `lensfun` | lensfun-update-data (its docstring and exit codes: as root the system's database; exit 1 with "No newer database was found" when nothing is newer, but also on an uncaught error); [lensfun] `topgrade --config-reference` key names | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `lerd` | github.com/lerd-env/lerd (docs/reference/commands.md, getting-started/installation.md: `lerd update`; internal/cli/update.go: it asks, no flag to skip that) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `lucid_link` | LucidLink CLI reference (developer.lucidlink.com: `lucid update` documents only `--check`, `--download`); `topgrade -n` (black-box: `sudo lucid update`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `mandb` | mandb(8) (`--user-db`); [mandb] `topgrade --config-reference` key names | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `ollama` | Ollama docs (`ollama list`, `ollama pull`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `opencode` | github.com/anomalyco/opencode (packages/cli/src/commands/handlers/upgrade.ts, services/updater.ts: `upgrade` detects the install method) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `pi` | github.com/earendil-works/pi (packages/coding-agent/docs/cli.md: `pi update --all`, `--extensions`, a package manager's Pi); `topgrade -n` (black-box: `pi update --help` tells it apart) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `pre_commit_gc` | pre-commit docs (`pre-commit gc`); `topgrade -n` (black-box: only with cleanup) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `protonplus` | github.com/Vysp3r/ProtonPlus (docs/usage.md: `update all`, `flatpak run com.vysp3r.ProtonPlus`); `topgrade -n` (black-box: a check before it) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `protonup` | github.com/AUNaseef/protonup (protonup/cli.py: no arguments updates, `--yes`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `remotes` | ssh(1); [misc] `topgrade --config-reference` key names (remote_topgrades, remote_topgrade_path, ssh_arguments); `topgrade --help` (`--remote-host-limit`); `topgrade -n` (black-box: the program runs in `$SHELL -lc`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `restarts` | github.com/liske/needrestart (its usage text: `-r l` lists only) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `rtcl` | github.com/rdatsci/rtcl (README: `rupdate`) | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
+| `skills` | github.com/vercel-labs/skills (docs/commands.md: `update -g`; src/lock/global.ts: the global lock's place); [skills] `topgrade --config-reference` key names | `src/steps/rest.cpp` | `tests/test-lyona-upgrade-all-rest.sh` |
 
 The core (flags, configuration, retry, Ctrl-C, summary) was written from
 `topgrade --help` and `topgrade --config-reference` (18.0.0) only.

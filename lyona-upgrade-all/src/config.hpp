@@ -45,6 +45,9 @@ struct Config {
 	bool notify_each_step = false;
 	NotifyEnd notify_end = NotifyEnd::Always;
 	bool show_distribution_summary = true;
+	// --remote-host-limit: a regular expression the remotes step's hosts
+	// must match (ECMAScript, searched anywhere in the name).
+	std::string remote_host_limit;
 
 	// [linux], the Arch keys
 	std::string arch_package_manager = "autodetect";

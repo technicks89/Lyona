@@ -244,4 +244,20 @@ StepResult one_command(const StepContext &context, const char *program, const ch
 	return context.run_all({command});
 }
 
+StepResult run_each(const StepContext &context, const std::vector<Part> &parts)
+{
+	std::string failures;
+	for (const auto &part : parts) {
+		context.heading(part.name);
+		StepResult result = context.run_all(part.commands);
+		if (result.interrupted)
+			return result;
+		if (result.outcome == Outcome::Failed)
+			failures += (failures.empty() ? "" : "; ") + part.name + ": " + result.detail;
+	}
+	if (failures.empty())
+		return StepResult::ok();
+	return StepResult::failed(failures);
+}
+
 } // namespace upgrade_all
