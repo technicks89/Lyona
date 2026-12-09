@@ -14,10 +14,10 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | 2: core, config, `lyona`, `system` | #563 | 4 | 4 |
 | 3a: language toolchains | #564 | 50 | 50 |
 | 3b: editors and IDEs (and `config_update`, which needs Vim) | #565 | 31 | 31 |
-| 3c: containers, VMs, other package managers | #566 | 29 | 0 |
+| 3c: containers, VMs, other package managers | #566 | 27 | 27 |
 | 3d: shells, plugins, dotfiles, CLI extensions | #567 | 27 | 0 |
 | 3e: the rest | #568 | 30 | 0 |
-| Left out: runs only on Windows, macOS, BSD or Debian; or updates itself with no command line (`jetbrains_toolbox`, `zed`, from 3b) | - | 18 | - |
+| Left out: runs only on Windows, macOS, BSD or Debian; or updates itself with no command line (`jetbrains_toolbox`, `zed`, from 3b); or deprecated in Topgrade 18 (`app_man`, `nix_helper`, from 3c) | - | 20 | - |
 
 ## Written
 
@@ -108,7 +108,7 @@ commands from each tool's own docs or source.
 | `jetbrains_rubymine` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
 | `jetbrains_rustrover` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
 | `jetbrains_webstorm` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
-| `kakoune` | kak(1) (`-ui dummy`, `-e`); plug.kak README (`plug-update`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `kakoune` | kak(1) (`-ui dummy`, `-e`, `-p`); Kakoune doc/pages/commands.asciidoc (`kill [<exit status>]`, `echo -to-file`); plug.kak README (`plug-update`) and rc/plug.sh (`plug_list`, `plug_fifo_update`); tested with Kakoune 2026.05.21 and plug.kak aa31e3b (#573) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
 | `micro` | micro runtime/help/commands.md, plugins.md (`micro -plugin update`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
 | `vim` | Vim `:help -s-ex`, `:help vimrc`; READMEs of vim-plug, Vundle, NeoBundle, dein.vim, minpac, packer.nvim, The Ultimate vimrc, voom; lazy.folke.io/usage; neovim.io/doc/user/pack; [vim] key names from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
 | `vscode` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
@@ -116,6 +116,41 @@ commands from each tool's own docs or source.
 | `vscodium` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
 | `vscodium_insiders` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
 | `windsurf` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names; docs.devin.ai/desktop/getting-started (`devin-desktop`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+
+
+Phase 3c (#566). Program names, and what Topgrade's containers, toolbx and
+vagrant steps do, came from black-box `topgrade -n` runs with fake tools;
+the commands from each tool's own docs or source.
+
+| Step | Sources | File | Test |
+| --- | --- | --- | --- |
+| `am` | github.com/ivan-hc/AM (APP-MANAGER: `-u`, `reinstall`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `app_manager` | github.com/kem-a/AppManager (`--update-all`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `bin` | github.com/marcosnils/bin (`bin update`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `brew_formula` | docs.brew.sh/Manpage (`update`, `upgrade --formula`, `--fetch-HEAD`, `autoremove`); [brew] `topgrade --config-reference` key names | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `colima` | github.com/abiosoft/colima (cmd/update.go, app/app.go: "is not running") | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `containers` | Docker CLI reference (`image ls`/`inspect --format` with Variant and RepoDigests, `pull --platform`, `system prune --force`); podman-pull(1), podman-system-prune(1); [containers] `topgrade --config-reference` key names; `topgrade -n` (black-box: pulls each tagged image for its platform) | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `cpak` | github.com/Containerpak/cpak (`update`, `self-update`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `distrobox` | distrobox docs/usage/distrobox-upgrade.md (`--all`, `--root`); [distrobox] `topgrade --config-reference` key names | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `dkp_pacman` | pacman(8) (`-Syu`, `--noconfirm`); `topgrade -n` (black-box: the `dkp-pacman` name) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `falconf` | github.com/GideonBear/falconf (`falconf sync`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `flatpak` | flatpak-update(1) (flatpak/flatpak doc/flatpak-update.xml: `--user`, `--system`, `-y`); [flatpak] `topgrade --config-reference` key names | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `gearlever` | github.com/mijorus/gearlever (src/Cli.py: `--update --all`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `guix` | GNU Guix manual (doc/guix.texi on codeberg.org/guix/guix: `guix pull`, `guix package --upgrade`, `hash guix`); guix/utils.scm (`config-directory`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `home_manager` | Home Manager manual (`home-manager switch`); github.com/nix-community/nh (`nh home switch`); `home_manager_arguments`, `nix_handler` `topgrade --config-reference` key names | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `install_release` | github.com/Rishang/install-release (`upgrade`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `lure` | github.com/Arsen6331/lure (upgrade.go: `upgrade`, alias `up`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `nix` | Nix manual (nix-env, nix3-profile-upgrade, src/nix/upgrade-nix.md); `nix_env_arguments` `topgrade --config-reference` key names (`nix_arguments` is NixOS's, not read) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `pacdef` | github.com/steven-omaha/pacdef (archived; `version`, `package sync [--noconfirm]`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `pkgfile` | pkgfile(1) (`--update`); [pkgfile] `topgrade --config-reference` key names | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `pkgit` | codeberg.org/RealFCC/pkgit (`-u`, `--update`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `snap` | snapd source (dirs/dirs.go: /run/snapd.socket); `snap refresh` | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `soar` | github.com/pkgforge/soar (README; crates/soar-cli/src/cli.rs: `self update -y`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `stew` | github.com/marwanhawari/stew (`upgrade --all`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `toolbx` | containers/toolbox doc/toolbox-list.1.md, toolbox-run.1.md; `topgrade -n` (black-box: the updater with `--only system` inside each container) | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `vagrant` | Vagrant docs (cli/box.mdx, machine-readable.mdx; templates/locales/en.yml); [vagrant] `topgrade --config-reference` key names; `topgrade -n` (black-box: boxes, prune, the updater inside each project's machines) | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `waydroid` | github.com/waydroid/waydroid (tools/__init__.py: upgrade needs root; tools/actions/upgrader.py) | `src/steps/containers.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
+| `zerobrew` | github.com/zerobrewhq/zerobrew (`zb update`, `zb upgrade`) | `src/steps/packages.cpp` | `tests/test-lyona-upgrade-all-packages.sh` |
 
 The core (flags, configuration, retry, Ctrl-C, summary) was written from
 `topgrade --help` and `topgrade --config-reference` (18.0.0) only.

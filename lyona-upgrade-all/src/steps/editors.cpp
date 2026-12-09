@@ -49,8 +49,12 @@
 // - Kakoune (doc/kak.1: -ui dummy, -e, -p) and plug.kak (its README:
 //   `plug-update`, installed in ~/.config/kak/plugins/plug.kak; rc/plug.sh:
 //   the pulls and post-update hooks run in background jobs, waited for only
-//   with plug_block_ui; hooks are sent back to the session with `kak -p`;
-//   results go to the *plug* buffer, never to an exit status).
+//   with plug_block_ui; hooks and statuses are sent back to the session
+//   with `kak -p`; results go to the *plug* buffer, never to an exit status;
+//   plug_fifo_update edits a line only when it is there; `plug-list
+//   noupdate`). Kakoune's `kill [<exit status>]` and `echo -to-file`
+//   (doc/pages/commands.asciidoc). Tested with real Kakoune 2026.05.21 and
+//   plug.kak aa31e3b (#573).
 // - micro (runtime/help/commands.md, plugins.md): `micro -plugin update`.
 // - apm (github.com/atom/apm, src/upgrade.coffee): `apm upgrade`,
 //   `--confirm` (default true). Atom was archived in December 2022.
@@ -64,8 +68,10 @@
 //   passed.
 #include "common.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 
 #include <unistd.h>
 
@@ -396,6 +402,108 @@ StepResult step_vim(const StepContext &context)
 	return context.run_all(commands);
 }
 
+// Run in the session, in the background, by step_kakoune (#573). plug.kak
+// sends its statuses to the *plug* buffer through `kak -p`, and Kakoune does
+// not handle those in the order sent: an edit that comes before the buffer
+// has its lines is lost, and a `kill` can come before all of them. So the
+// buffer is filled first (plug-list noupdate), plug-update starts once it
+// has, and the session is killed only when no plugin is still Installed,
+// Updating, Running post-update hooks or Waiting (each look at the buffer is
+// a round trip, so it comes after what was sent before it; each is waited
+// for, as plug-update holds the session while it waits for its jobs). Any
+// Error line goes to the file $LYONA_PLUG_KAK_ERRORS and makes the exit
+// status 1. Ten minutes at most: a session held by a hung pull or hook
+// cannot take a kill, so then the session and every process under it get
+// SIGTERM, and SIGKILL five seconds later, the session itself last. The look at the buffer runs no
+// hooks (a user's write hooks would run on it). A session that ends some other way ends the script too.
+// LYONA_PLUG_KAK_TIMEOUT (seconds) is for the tests only.
+const char *const kPlugKakUpdate = R"kak((
+	kak_pid=$PPID
+	limit=${LYONA_PLUG_KAK_TIMEOUT:-600}
+	start=$(date +%s)
+	dir=
+	report() { printf '%s\n' "$1" >>"$LYONA_PLUG_KAK_ERRORS"; }
+	# A session gone some other way (a crash, a signal): leave quietly.
+	still_there() {
+		kill -0 "$kak_pid" 2>/dev/null && return
+		[ -z "$dir" ] || rm -rf "$dir"
+		exit
+	}
+	end_session() {
+		[ -z "$dir" ] || rm -rf "$dir"
+		printf 'kill %s\n' "$1" | kak -p "$kak_session"
+		exit
+	}
+	# The processes under one, deepest first (a subshell: each call keeps
+	# its own child).
+	under() (
+		for child in $(ps -o pid= --ppid "$1" 2>/dev/null); do
+			under "$child"
+			printf '%s\n' "$child"
+		done
+	)
+	# SIGTERM, then SIGKILL for what is left after five seconds.
+	stop() {
+		kill -TERM "$@" 2>/dev/null
+		n=0
+		while [ $n -lt 50 ]; do
+			alive=
+			for pid in "$@"; do kill -0 "$pid" 2>/dev/null && alive="$alive $pid"; done
+			[ -n "$alive" ] || return 0
+			sleep 0.1
+			n=$((n + 1))
+		done
+		kill -KILL $alive 2>/dev/null
+	}
+	timed_out() {
+		still_there
+		report "not finished after ${limit}s"
+		[ -z "$dir" ] || rm -rf "$dir"
+		# What runs under the session first, then the session.
+		pids=$(under "$kak_pid")
+		[ -z "$pids" ] || stop $pids
+		stop "$kak_pid"
+		exit
+	}
+	dir=$(mktemp -d "${TMPDIR:-/tmp}/lyona-plug.XXXXXX") || { dir=; report 'cannot make a temporary folder'; end_session 1; }
+	snapshot() {
+		rm -f "$dir/buffer" "$dir/done"
+		printf '%s\n' "try %{ evaluate-commands -no-hooks -buffer *plug* %{ write -force %{$dir/buffer} } }; echo -to-file %{$dir/done} done" | kak -p "$kak_session"
+		while [ ! -e "$dir/done" ]; do
+			still_there
+			[ $(($(date +%s) - start)) -lt "$limit" ] || timed_out
+			sleep 0.1
+		done
+		current=$(cat "$dir/buffer" 2>/dev/null)
+	}
+	snapshot
+	while [ -z "$current" ]; do
+		still_there
+		if [ $(($(date +%s) - start)) -ge 30 ]; then
+			report 'its *plug* buffer did not fill'
+			end_session 1
+		fi
+		sleep 0.1
+		snapshot
+	done
+	printf '%s\n' 'set-option global plug_block_ui true; plug-update' | kak -p "$kak_session"
+	snapshot
+	while printf '%s\n' "$current" | grep -Eq ': (Installed|Updating|Running post-update hooks|Waiting for .plug.kak.lock)$'; do
+		still_there
+		[ $(($(date +%s) - start)) -lt "$limit" ] || timed_out
+		sleep 0.1
+		snapshot
+	done
+	if [ -z "$current" ]; then
+		report 'its *plug* buffer is gone'
+		end_session 1
+	fi
+	errors=$(printf '%s\n' "$current" | grep -E ': .*Error')
+	[ -z "$errors" ] && end_session 0
+	printf '%s\n' "$errors" >>"$LYONA_PLUG_KAK_ERRORS"
+	end_session 1
+) >/dev/null 2>&1 </dev/null &)kak";
+
 StepResult step_kakoune(const StepContext &context)
 {
 	auto kak = which("kak");
@@ -403,14 +511,32 @@ StepResult step_kakoune(const StepContext &context)
 		return not_installed("kak");
 	if (!is_dir(config_home() + "/kak/plugins/plug.kak"))
 		return StepResult::skipped("plug.kak is not installed (~/.config/kak/plugins/plug.kak)");
-	// plug_block_ui makes plug-update wait for its pulls and hooks. The hooks
-	// come back to the session through `kak -p`, so the kill is sent the same
-	// way, after them. plug.kak reports failures only in its *plug* buffer.
-	// That Kakoune runs them in that order is not documented (#573).
+	// The script writes plug.kak's Error lines to a private file of ours.
+	const char *tmpdir = std::getenv("TMPDIR");
+	std::string errors = (tmpdir && *tmpdir ? std::string(tmpdir) : std::string("/tmp")) + "/lyona-upgrade-all-plug.XXXXXX";
+	// (Not made in a dry run, which only prints the command.)
+	if (!context.executor.dry()) {
+		int fd = mkstemp(errors.data());
+		if (fd < 0)
+			return StepResult::failed("cannot make a temporary file in " + errors.substr(0, errors.rfind('/')));
+		close(fd);
+	}
 	context.heading("Kakoune plugins (plug.kak)");
-	return context.run_all({{{*kak, "-ui", "dummy", "-e",
-		"set-option global plug_block_ui true; plug-update; "
-		"nop %sh{ (printf 'kill\\n' | kak -p \"$kak_session\") >/dev/null 2>&1 </dev/null & }"}}});
+	StepResult result = context.run_all({{{*kak, "-ui", "dummy", "-e",
+		std::string("plug-list noupdate; nop %sh{ ") + kPlugKakUpdate + " }"},
+		false, false, false, {{"LYONA_PLUG_KAK_ERRORS", errors}}}});
+	if (context.executor.dry())
+		return result;
+	std::ifstream file(errors);
+	std::string line, lines;
+	while (std::getline(file, line))
+		if (!line.empty())
+			lines += (lines.empty() ? "" : "; ") + line;
+	file.close();
+	std::remove(errors.c_str());
+	if (!result.interrupted && !lines.empty())
+		result = StepResult::failed("plug.kak: " + lines);
+	return result;
 }
 
 StepResult step_micro(const StepContext &context)

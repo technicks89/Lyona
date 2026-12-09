@@ -137,10 +137,45 @@ and
 .B vim.vim_pack_prune
 removes inactive vim.pack packages first.
 kakoune runs plug.kak's
-.BR plug\-update ,
+.B plug\-update
+and waits for every plugin's result, failing when plug.kak reports an error;
 micro updates its plugins, and atom runs
 .BR "apm upgrade" .
 JetBrains Toolbox and Zed update themselves and are left out.
+.TP
+.B Package managers, containers and VMs
+One step each for am, app_manager, bin, brew_formula, colima, containers,
+cpak, distrobox, dkp_pacman, falconf, flatpak, gearlever, guix,
+home_manager, install_release, lure, nix, pacdef, pkgfile, pkgit, snap, soar,
+stew, toolbx, vagrant, waydroid and zerobrew, after the editors, by name.
+Each runs the tool's own update commands.
+Flatpak updates your installation, then the system one (with sudo only when
+.B flatpak.use_sudo
+is set); snap and waydroid use sudo; pkgfile is off until
+.B pkgfile.enable
+is set.
+Nix upgrades a
+.B nix profile
+profile, or else runs
+.B nix-channel \-\-update
+and
+.BR "nix-env \-\-upgrade" ;
+Nix itself is upgraded only from a nix-env profile (one with manifest.nix),
+as nix upgrade-nix allows.
+home_manager uses nh when installed
+.RB ( misc.nix_handler ),
+else home-manager.
+containers pulls every tagged Docker (or
+.BR containers.runtime )
+image again, except
+.BR containers.ignored_containers .
+toolbx runs this program's system step inside each Toolbx container (Arch
+containers only).
+vagrant runs lyona-upgrade-all inside each machine of the
+.B vagrant.directories
+projects that has it, starting and stopping it as needed, then updates
+outdated boxes and prunes old ones.
+app_man and nix_helper, deprecated in Topgrade, are left out.
 .TP
 .B custom_commands
 Runs each entry of

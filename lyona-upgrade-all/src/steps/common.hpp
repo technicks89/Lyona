@@ -53,6 +53,11 @@ bool run_refusable(const StepContext &context, const std::vector<std::string> &a
 // The user's home, or an empty string.
 std::string home();
 
+// PATH, a fixed system path (/run/snapd.socket, /nix/store/), under
+// LYONA_UPGRADE_ALL_TEST_ROOT when that is set: for the tests only, which
+// cannot create those paths. Normally it is PATH itself.
+std::string system_path(const std::string &path);
+
 // While it lives, the working folder is the user's home (or / without one),
 // then the one before again. When the one before cannot be kept (open with
 // O_PATH fails), it stays where it is. PATH entries that are empty or
@@ -172,5 +177,34 @@ StepResult step_vscodium(const StepContext &context);
 StepResult step_vscodium_insiders(const StepContext &context);
 StepResult step_windsurf(const StepContext &context);
 StepResult step_config_update(const StepContext &context);
+
+// Containers, VMs and other package managers (#566).
+StepResult step_am(const StepContext &context);
+StepResult step_app_manager(const StepContext &context);
+StepResult step_bin(const StepContext &context);
+StepResult step_brew_formula(const StepContext &context);
+StepResult step_colima(const StepContext &context);
+StepResult step_containers(const StepContext &context);
+StepResult step_cpak(const StepContext &context);
+StepResult step_distrobox(const StepContext &context);
+StepResult step_dkp_pacman(const StepContext &context);
+StepResult step_falconf(const StepContext &context);
+StepResult step_flatpak(const StepContext &context);
+StepResult step_gearlever(const StepContext &context);
+StepResult step_guix(const StepContext &context);
+StepResult step_home_manager(const StepContext &context);
+StepResult step_install_release(const StepContext &context);
+StepResult step_lure(const StepContext &context);
+StepResult step_nix(const StepContext &context);
+StepResult step_pacdef(const StepContext &context);
+StepResult step_pkgfile(const StepContext &context);
+StepResult step_pkgit(const StepContext &context);
+StepResult step_snap(const StepContext &context);
+StepResult step_soar(const StepContext &context);
+StepResult step_stew(const StepContext &context);
+StepResult step_toolbx(const StepContext &context);
+StepResult step_vagrant(const StepContext &context);
+StepResult step_waydroid(const StepContext &context);
+StepResult step_zerobrew(const StepContext &context);
 
 } // namespace upgrade_all
