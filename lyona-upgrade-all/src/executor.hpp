@@ -36,6 +36,7 @@ struct Exit {
 // What a command printed, and how it ended.
 struct Captured {
 	std::string output;
+	std::string error; // standard error, from capture_apart only
 	Exit exit;
 	bool ok() const { return exit.ok(); }
 };
@@ -56,6 +57,10 @@ public:
 	// WITH_STDERR: its error output too, in the same string. ENV: set in its
 	// environment only.
 	Captured capture(const std::vector<std::string> &argv, bool with_stderr = false,
+		const std::vector<std::pair<std::string, std::string>> &env = {}) const;
+	// The same, with standard error read apart into Captured::error, so what
+	// a program says on it cannot be taken for its output.
+	Captured capture_apart(const std::vector<std::string> &argv,
 		const std::vector<std::pair<std::string, std::string>> &env = {}) const;
 
 	// The sudo command as argv, or empty when running as root.

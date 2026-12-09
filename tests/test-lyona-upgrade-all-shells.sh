@@ -294,7 +294,7 @@ expect_log "tmux start-server ; show-environment -g TMUX_PLUGIN_MANAGER_PATH" "u
 run --only tmux -n --show-skipped
 expect_status 0
 expect_log
-assert_contains "$out" "tpm is not installed (no $h/.tmux/plugins/tpm/bin/update_plugins)"
+assert_contains "$out" "tpm is not installed (no $h/.tmux/plugins/tpm/bin/update_plugins) (dry run: tmux was not asked for TMUX_PLUGIN_MANAGER_PATH, so only the default folder was checked)"
 # Unset there: the default folders.
 reset
 tool tmux 'echo "unknown variable: TMUX_PLUGIN_MANAGER_PATH" >&2; exit 1'
@@ -335,8 +335,9 @@ expect_log "yadm pull"
 # A fake git: a folder is a repository when it has .git; .remote lists its
 # remotes, .branch its branch, .fail makes pull fail, .bare makes it bare;
 # .distrust and .remote-fail make rev-parse and remote fail, .no-head hides
-# the remote's default branch. Only shell builtins: PATH has nothing but the
-# fakes.
+# the remote's default branch. rev-parse and remote also warn on standard
+# error, which must not be taken for their output. Only shell builtins: PATH
+# has nothing but the fakes.
 git_body='
 show() { [ -e "$1" ] || return 1; while IFS= read -r line; do printf "%s\n" "$line"; done <"$1"; }
 [ "$1" = -C ] && { dir=$2; shift 2; }
@@ -347,8 +348,9 @@ rev-parse)
 	[ ! -e "$dir/.bare" ] || { echo "fatal: this operation must be run in a work tree" >&2; exit 128; }
 	[ -e "$dir/.git" ] || { echo "fatal: not a git repository" >&2; exit 128; }
 	[ ! -e "$dir/.distrust" ] || { echo "fatal: detected dubious ownership in repository" >&2; exit 128; }
+	echo "warning: /not/the/root" >&2
 	printf "%s\n" "$dir" ;;
-remote) [ ! -e "$dir/.remote-fail" ] || exit 1; show "$dir/.remote" || : ;;
+remote) [ ! -e "$dir/.remote-fail" ] || exit 1; echo "warning: notaremote" >&2; show "$dir/.remote" || : ;;
 symbolic-ref)
 	case "$3" in
 	HEAD) printf "refs/heads/"; show "$dir/.branch" ;;
@@ -382,6 +384,16 @@ expect_log "git -C $x/i3 rev-parse --show-toplevel" "git -C $x/i3 remote" \
 	"git -C $x/fish pull --ff-only --recurse-submodules"
 assert_contains "$out" "$x/i3 has no remote"
 ! grep -q "not a git repository" "$out" || fail "git rev-parse error output was shown"
+! grep -q "notaremote" "$log" || fail "git's standard error was taken for a remote"
+
+# Only an absolute XDG_CONFIG_HOME counts (XDG Base Directory spec).
+reset
+tool git "$git_body"
+repo_at "$h/.config/fish" origin
+extra_env=(XDG_CONFIG_HOME=rel)
+run --only git_repos
+expect_status 0
+assert_contains "$log" "git -C $h/.config/fish pull --ff-only --recurse-submodules"
 
 # [git] repos: globs and ~, each repository once, arguments added (a
 # --rebase in them replaces --ff-only); no predefined folders.
@@ -433,7 +445,7 @@ expect_log "git -C $h/src/a rev-parse --show-toplevel" "git -C $h/src/a remote" 
 	"git -C $h/src/a fetch origin refs/heads/main:refs/heads/main" \
 	"git -C $h/src/b pull --ff-only --recurse-submodules --autostash" \
 	"git -C $h/src/c pull --ff-only --recurse-submodules --autostash"
-assert_contains "$out" "$h/src/c: origin's default branch is not known here (git remote set-head origin --auto), so it was pulled"
+assert_contains "$out" "$h/src/c: origin's default branch is not known here (git remote set-head origin --auto), so its current branch is pulled"
 
 # Which git.arguments replace --ff-only: later options win, abbreviations count.
 while IFS='|' read -r arguments wanted; do
@@ -443,7 +455,7 @@ while IFS='|' read -r arguments wanted; do
 	printf '[git]\npull_predefined = false\nrepos = ["~/src/a"]\narguments = "%s"\n' "$arguments" | config
 	run --only git_repos
 	expect_status 0
-	assert_contains "$log" "git -C $h/src/a pull $wanted"
+	expect_log "git -C $h/src/a rev-parse --show-toplevel" "git -C $h/src/a remote" "git -C $h/src/a pull $wanted"
 done <<'EOF'
 --squash --no-squash|--ff-only --recurse-submodules --squash --no-squash
 --no-squash --squash|--recurse-submodules --no-squash --squash
@@ -480,6 +492,16 @@ run --only git_repos
 expect_status 1
 assert_contains "$log" "git -C $h/src/b pull --ff-only --recurse-submodules"
 assert_contains "$out" "Git repositories: FAILED ($h/src/a:"
+# Its notes are still shown.
+reset
+tool git "$git_body"
+repo_at "$h/src/a" origin
+repo_at "$h/src/b"
+: >"$h/src/a/.fail"
+printf '[git]\npull_predefined = false\nrepos = ["~/src/*"]\n' | config
+run --only git_repos
+expect_status 1
+assert_contains "$out" "($h/src/b has no remote)"
 
 # Real git, diverged from its remote: the default refuses to merge; a
 # --rebase in git.arguments rebases (an explicit --ff-only would refuse).
@@ -645,6 +667,12 @@ assert_contains "$out" "dry run: fish's startup files were not read, so its fold
 reset
 tool zsh "$zsh_body"
 touch "$h/.zshrc"
+run --only shell -n --show-skipped
+expect_status 0
+assert_contains "$out" "Shell plugins: skipped: no shell plugin manager found (dry run: zsh's startup files were not read"
+# Also when the guessed ZDOTDIR has no .zshrc (.zshenv might move it).
+reset
+tool zsh "$zsh_body"
 run --only shell -n --show-skipped
 expect_status 0
 assert_contains "$out" "Shell plugins: skipped: no shell plugin manager found (dry run: zsh's startup files were not read"

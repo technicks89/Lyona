@@ -828,7 +828,8 @@ std::string config_reference_text()
 [git]
 # repos = []                    # more repositories to pull (globs; ~ is home)
 # pull_predefined = true        # also ${XDG_CONFIG_HOME:-~/.config}/{i3,fish,
-#                               # openbox,bspwm,sway}
+#                               # openbox,bspwm,sway}; a relative
+#                               # XDG_CONFIG_HOME is ignored
 # arguments = ""                # added to each git pull, or to the fetch with
 #                               # fetch_only (not the fallback's fetch)
 # fetch_only = false            # git fetch instead of git pull

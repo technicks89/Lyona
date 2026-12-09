@@ -310,24 +310,25 @@ StepResult step_git_repos(const StepContext &context)
 	std::vector<std::string> notes, failures;
 	std::set<std::string> seen;
 	auto failure = [&](const std::string &where, const std::vector<std::string> &argv, const Captured &captured) {
-		std::string said = first_line(captured.output);
+		std::string said = first_line(captured.error.empty() ? captured.output : captured.error);
 		failures.push_back(where + ": " + display(argv) + " exited with " + std::to_string(captured.exit.status) +
 			(said.empty() ? "" : " (" + said + ")"));
 	};
 	for (const auto &folder : git_candidates(context)) {
 		if (!is_dir(folder))
 			continue;
-		// With its error output, read in the C locale (git translates its
+		// Its error output read apart, in the C locale (git translates its
 		// messages): a folder that is no repository, or a bare one with no work
 		// tree to pull into, says nothing; any other refusal (a repository git
-		// will not trust) is a failure.
+		// will not trust) is a failure. The root comes from standard output
+		// only, so a warning (or GIT_TRACE) cannot stand in for it.
 		std::vector<std::string> toplevel = {*git, "-C", folder, "rev-parse", "--show-toplevel"};
-		Captured top = context.executor.capture(toplevel, true, kCLocale);
+		Captured top = context.executor.capture_apart(toplevel, kCLocale);
 		if (top.exit.interrupted)
 			return StepResult::failed("git rev-parse was stopped by Ctrl-C", true);
 		if (!top.ok()) {
-			if (top.output.find("not a git repository") == std::string::npos &&
-				top.output.find("must be run in a work tree") == std::string::npos)
+			if (top.error.find("not a git repository") == std::string::npos &&
+				top.error.find("must be run in a work tree") == std::string::npos)
 				failure(folder, toplevel, top);
 			continue;
 		}
@@ -335,7 +336,7 @@ StepResult step_git_repos(const StepContext &context)
 		if (root.empty() || !seen.insert(root).second)
 			continue;
 		std::vector<std::string> list = {*git, "-C", root, "remote"};
-		Captured remotes = context.executor.capture(list, true, kCLocale);
+		Captured remotes = context.executor.capture_apart(list, kCLocale);
 		if (remotes.exit.interrupted)
 			return StepResult::failed("git remote was stopped by Ctrl-C", true);
 		if (!remotes.ok()) {
@@ -371,7 +372,7 @@ StepResult step_git_repos(const StepContext &context)
 					remote_head.rfind(prefix, 0) == 0 ? remote_head.substr(prefix.size()) : std::string();
 				if (default_branch.empty()) {
 					notes.push_back(root + ": " + remote + "'s default branch is not known here (git remote set-head " +
-						remote + " --auto), so it was pulled");
+						remote + " --auto), so its current branch is pulled");
 				} else if (current != "refs/heads/" + default_branch) {
 					std::string ref = "refs/heads/" + default_branch;
 					// Not git.arguments: they are pull options (--rebase), which
@@ -400,7 +401,7 @@ StepResult step_git_repos(const StepContext &context)
 	if (result.outcome == Outcome::Failed)
 		failures.push_back(result.detail);
 	if (!failures.empty())
-		return StepResult::failed(joined(failures));
+		return StepResult::failed(joined(failures) + (notes.empty() ? "" : " (" + joined(notes) + ")"));
 	result.detail = joined(notes);
 	return result;
 }
@@ -565,7 +566,10 @@ StepResult step_shell(const StepContext &context)
 	if (auto zsh = which("zsh")) {
 		// .zshenv may set ZDOTDIR, which a non-interactive zsh reads alone.
 		std::optional<std::string> startup;
-		if (!dry)
+		if (dry)
+			notes.push_back("dry run: zsh's startup files were not read, so ZDOTDIR from .zshenv and antidote "
+					"were not checked");
+		else
 			startup = ask("zsh", {*zsh, "-c", kZshStartup});
 		if (stopped)
 			return *stopped;
@@ -576,10 +580,7 @@ StepResult step_shell(const StepContext &context)
 			// One interactive zsh reads .zshrc for what only it knows: whether
 			// antidote is loaded, and where zim and Oh My Zsh were put.
 			std::optional<std::string> answer;
-			if (dry)
-				notes.push_back("dry run: zsh's startup files were not read, so ZDOTDIR from .zshenv and antidote "
-						"were not checked");
-			else
+			if (!dry)
 				answer = ask("zsh", {*zsh, "-i", "-c", kZshProbe});
 			if (stopped)
 				return *stopped;
@@ -698,8 +699,11 @@ StepResult step_tmux(const StepContext &context)
 	// tpm's own folder setting lives in tmux's global environment, set by
 	// tmux.conf; tpm reads it the same way. Not in a dry run, which runs no
 	// startup file.
-	std::string plugins;
-	if (auto tmux = which("tmux"); tmux && !context.executor.dry()) {
+	std::string plugins, unasked;
+	auto tmux = which("tmux");
+	if (tmux && context.executor.dry())
+		unasked = " (dry run: tmux was not asked for TMUX_PLUGIN_MANAGER_PATH, so only the default folder was checked)";
+	if (tmux && !context.executor.dry()) {
 		StepResult failed;
 		auto said = probe(context, {*tmux, "start-server", ";", "show-environment", "-g", "TMUX_PLUGIN_MANAGER_PATH"},
 			failed);
@@ -720,7 +724,7 @@ StepResult step_tmux(const StepContext &context)
 	}
 	std::string update = plugins + "/tpm/bin/update_plugins";
 	if (!is_file(update) || access(update.c_str(), X_OK) != 0)
-		return StepResult::skipped("tpm is not installed (no " + update + ")");
+		return StepResult::skipped("tpm is not installed (no " + update + ")" + unasked);
 	context.heading("tmux plugins");
 	return context.run_all({{{update, "all"}}});
 }

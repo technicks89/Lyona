@@ -1030,9 +1030,10 @@ package group yet.
     `git.arguments`; without `--ff-only` when they choose another way to
     reconcile, such as `--rebase`; later options win and abbreviations
     count) each repository with a remote in
-    `${XDG_CONFIG_HOME:-~/.config}/{i3,fish,openbox,bspwm,sway}` (unless
-    `git.pull_predefined = false`) and in `git.repos` (globs, `~`), each
-    once, one after another (`git.max_concurrency` is accepted, not used).
+    `${XDG_CONFIG_HOME:-~/.config}/{i3,fish,openbox,bspwm,sway}` (only an
+    absolute `XDG_CONFIG_HOME` counts; unless `git.pull_predefined =
+    false`) and in `git.repos` (globs, `~`), each once, one after another
+    (`git.max_concurrency` is accepted, not used).
     One failing does not stop the rest, nor does a repository git will not
     trust or whose remotes cannot be listed; each fails the step, named.
     Folders that are no repository, and bare ones, are passed by (git's
