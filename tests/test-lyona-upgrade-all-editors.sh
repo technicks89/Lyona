@@ -249,10 +249,20 @@ for vimrc in .vimrc .vim/vimrc; do
 	: >"$work/home/$vimrc"
 	run --only vim
 	expect_status 0
-	expect_log_lines 1
+	expect_log_lines 2
 	expect_log_has 1 "vim -N -u $work/home/$vimrc -i NONE -es -c if exists(':PlugUpgrade') | execute 'PlugUpgrade' | endif"
-	expect_log_has 1 "execute 'PlugUpdate' | endif"
-	expect_log_has 1 "call minpac#update() | endif -c qa!"
+	# vim-plug and dein, synchronously; a dein failure exits non-zero.
+	expect_log_has 1 "execute 'PlugUpdate --sync' | endif"
+	expect_log_has 1 "let g:dein#install_max_processes = 1 | if dein#update() | cquit | endif | endif -c qa!"
+	# minpac, alone, waiting for its finish-update hook.
+	expect_log_has 2 "vim -N -u $work/home/$vimrc -i NONE -es -c if exists('*minpac#update') && exists('*minpac#getpluglist') && !empty(minpac#getpluglist())"
+	# An update already running fails at once, not after the wait.
+	expect_log_has 2 "let g:minpac#opt.progress_open = 'none' | let g:minpac#opt.verbose = max([1, g:minpac#opt.verbose])"
+	expect_log_has 2 "messages clear | call minpac#update("
+	expect_log_has 2 "if execute('messages') =~# 'Previous update has not been finished' | cquit | endif"
+	expect_log_has 2 "call minpac#update('', {'do': 'let g:lyona_done = 1'})"
+	expect_log_has 2 "while !g:lyona_done && g:lyona_wait < 6000 | sleep 100m"
+	expect_log_has 2 "if !g:lyona_done | cquit | endif | endif -c qa!"
 done
 reset
 tool vim
@@ -260,7 +270,7 @@ tool vim
 printf '[vim]\nforce_plug_update = true\n' | config
 run --only vim
 expect_status 0
-expect_log_has 1 "execute 'PlugUpdate!' | endif"
+expect_log_has 1 "execute 'PlugUpdate! --sync' | endif"
 # Vim without a vimrc has nothing to update.
 reset
 tool vim
@@ -275,11 +285,12 @@ mkdir -p "$work/xdg/nvim"
 : >"$work/xdg/nvim/init.lua"
 run --only vim
 expect_status 0
-expect_log_lines 4
+expect_log_lines 5
 expect_log_has 1 "nvim --headless +if exists(':Lazy') | execute 'Lazy! sync' | endif +qa"
 expect_log_has 2 "execute 'autocmd User PackerComplete quitall' | execute 'PackerSync' | else | qall | endif"
 expect_log_has 3 "nvim --headless -c lua if vim.pack then vim.pack.update(nil, {force = true}) end -c qa"
 expect_log_has 4 "nvim --headless -c if exists(':PlugUpgrade')"
+expect_log_has 5 "nvim --headless -c if exists('*minpac#update')"
 reset
 tool nvim
 mkdir -p "$work/xdg/nvim"
@@ -316,7 +327,7 @@ tool kak
 mkdir -p "$work/xdg/kak/plugins/plug.kak"
 run --only kakoune
 expect_status 0
-expect_log "kak -ui dummy -e plug-update; quit"
+expect_log "kak -ui dummy -e set-option global plug_block_ui true; plug-update; nop %sh{ (printf 'kill\\n' | kak -p \"\$kak_session\") >/dev/null 2>&1 </dev/null & }"
 
 reset
 tool micro
@@ -379,10 +390,13 @@ expect_log "pacdiff -o"
 # With a terminal (script(1) gives one), pacdiff merges; without its diff
 # program, it is skipped.
 if command -v script >/dev/null 2>&1; then
+	# run_in_terminal [NAME=VALUE...]: the program in a terminal; $bin goes
+	# through the environment, so a path with spaces stays one word.
 	run_in_terminal() {
 		status=0
 		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" TERM=dumb \
-			"$(command -v script)" -qec "$bin --no-ask-retry --notify-end never --only config_update --show-skipped" \
+			UPGRADE_ALL_BIN="$bin" "$@" "$(command -v script)" -qec \
+			'"$UPGRADE_ALL_BIN" --no-ask-retry --notify-end never --only config_update --show-skipped' \
 			/dev/null </dev/null >"$out" 2>&1 || status=$?
 	}
 	reset
@@ -395,8 +409,29 @@ if command -v script >/dev/null 2>&1; then
 	tool pacdiff 'case $1 in -o) echo /etc/pacman.conf.pacnew ;; esac'
 	run_in_terminal
 	expect_status 0
-	assert_contains "$out" 'pacdiff merges with vim -d, which is not installed'
+	assert_contains "$out" 'pacdiff merges with vim -d, and vim is not installed'
 	expect_log "pacdiff -o"
+	# DIFFPROG: its first word must be installed; its arguments are not
+	# part of the name.
+	reset
+	tool pacdiff 'case $1 in -o) echo /etc/pacman.conf.pacnew ;; esac'
+	tool meld
+	run_in_terminal DIFFPROG='meld --newtab'
+	expect_status 0
+	expect_log "pacdiff -o" "pacdiff --sudo"
+	reset
+	tool pacdiff 'case $1 in -o) echo /etc/pacman.conf.pacnew ;; esac'
+	tool vim
+	run_in_terminal DIFFPROG='meld --newtab'
+	expect_status 0
+	assert_contains "$out" 'pacdiff merges with meld --newtab, and meld is not installed'
+	expect_log "pacdiff -o"
+	reset
+	tool pacdiff 'case $1 in -o) echo /etc/pacman.conf.pacnew ;; esac'
+	tool nvim
+	run_in_terminal EDITOR=nvim
+	expect_status 0
+	expect_log "pacdiff -o" "pacdiff --sudo"
 fi
 
 printf 'PASS: lyona-upgrade-all editors\n'

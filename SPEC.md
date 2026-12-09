@@ -967,7 +967,8 @@ package group yet.
   and `build`, on `hx` or `helix`, whichever prints `helix VERSION`; HelixDB:
   `helix update` when `helix --version` is its "Helix CLI" and it is not a
   system file. `aqua` is told apart from JetBrains Aqua by its `--help`
-  (`update-aqua`). Emacs: Doom's `doom upgrade`, else `package-upgrade-all`
+  (`update-aqua`). Emacs: Doom's `doom upgrade` (which asks first; its
+  `--force` would discard local changes, so it is never passed), else `package-upgrade-all`
   in batch with the user's init file. Vim (`~/.vimrc`) and Neovim
   (`init.lua`/`init.vim`): whichever of vim-plug (`vim.force_plug_update` for
   `PlugUpdate!`), Vundle, NeoBundle, dein, minpac, lazy.nvim, packer and

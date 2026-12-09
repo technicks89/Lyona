@@ -28,23 +28,40 @@
 //   in ~/.config/emacs/bin or ~/.emacs.d/bin.
 // - Vim (`:help -s-ex`: silent Ex mode skips initializations unless -u is
 //   given; `:help vimrc`: ~/.vimrc, ~/.vim/vimrc). Plugin managers, each from
-//   its own README: vim-plug `PlugUpgrade`, `PlugUpdate[!]`; Vundle
-//   `PluginUpdate`; NeoBundle `NeoBundleUpdate`; dein.vim `dein#update()`;
-//   minpac `minpac#update()`; lazy.nvim (lazy.folke.io/usage) `nvim
+//   its own README or source: vim-plug `PlugUpgrade`, `PlugUpdate[!]`
+//   (plug.vim: synchronous only with --sync or while Vim starts); Vundle
+//   `PluginUpdate`; NeoBundle `NeoBundleUpdate`; dein.vim `dein#update()`
+//   (doc/dein.txt: asynchronous unless g:dein#install_max_processes <= 1;
+//   autoload/dein/install.vim: then it returns whether a plugin failed);
+//   minpac `minpac#update()` (asynchronous; its 'do' finish-update hook runs
+//   when all are done, and gets only counts, not errors; autoload/minpac/
+//   impl.vim: started from a timer, no hook for an empty plugin list, and
+//   "Previous update has not been finished." when one is running, written
+//   to :messages only with progress_open 'none' and verbose >= 1);
+//   `minpac#getpluglist()`; Vim's test_timers.vim (timers fire while
+//   `:sleep` waits); lazy.nvim (lazy.folke.io/usage) `nvim
 //   --headless "+Lazy! sync" +qa`; packer.nvim `autocmd User PackerComplete
 //   quitall` + `PackerSync`; Neovim's vim.pack (neovim.io/doc/user/pack)
 //   `vim.pack.update(nil, {force = true})`, `:packdel ++all`. The Ultimate
 //   vimrc (github.com/amix/vimrc): `git pull --rebase`, `python3
 //   update_plugins.py` in ~/.vim_runtime. voom (github.com/airblade/voom):
 //   `voom update`.
-// - Kakoune (doc/kak.1: -ui dummy, -e) and plug.kak (its README:
-//   `plug-update`, installed in ~/.config/kak/plugins/plug.kak).
+// - Kakoune (doc/kak.1: -ui dummy, -e, -p) and plug.kak (its README:
+//   `plug-update`, installed in ~/.config/kak/plugins/plug.kak; rc/plug.sh:
+//   the pulls and post-update hooks run in background jobs, waited for only
+//   with plug_block_ui; hooks are sent back to the session with `kak -p`;
+//   results go to the *plug* buffer, never to an exit status).
 // - micro (runtime/help/commands.md, plugins.md): `micro -plugin update`.
 // - apm (github.com/atom/apm, src/upgrade.coffee): `apm upgrade`,
 //   `--confirm` (default true). Atom was archived in December 2022.
 // - pacdiff(8): -o lists .pacnew/.pacsave files; -s/--sudo uses sudo and
 //   sudoedit for the merges; DIFFPROG, default `vim -d` (`nvim -d` when
-//   EDITOR=nvim).
+//   EDITOR=nvim). pacdiff.sh.in: it needs the first word of that command
+//   (`${diffprog%% *}`) on PATH.
+// - Doom Emacs bin/doom-upgrade, bin/doom: `doom upgrade` asks before it
+//   upgrades; only the global -!/--force skips that, and it also discards
+//   local changes in Doom's checkout (git reset --hard), so it is never
+//   passed.
 #include "common.hpp"
 
 #include <cstdlib>
@@ -292,13 +309,30 @@ std::string classic_plugin_updates(bool force_plug)
 {
 	// A user command may take `|` as its argument, so each runs through
 	// execute.
+	// vim-plug and dein run in the background unless told not to; dein
+	// then returns whether a plugin failed.
 	return std::string("if exists(':PlugUpgrade') | execute 'PlugUpgrade' | endif | ") +
-		"if exists(':PlugUpdate') | execute '" + (force_plug ? "PlugUpdate!" : "PlugUpdate") + "' | endif | " +
+		"if exists(':PlugUpdate') | execute '" + (force_plug ? "PlugUpdate!" : "PlugUpdate") + " --sync' | endif | " +
 		"if exists(':PluginUpdate') | execute 'PluginUpdate' | endif | " +
 		"if exists(':NeoBundleUpdate') | execute 'NeoBundleUpdate' | endif | " +
-		"if exists('*dein#update') | call dein#update() | endif | " +
-		"if exists('*minpac#update') | call minpac#update() | endif";
+		"if exists('*dein#update') | let g:dein#install_max_processes = 1 | if dein#update() | cquit | endif | endif";
 }
+
+// minpac, in a run of its own: it updates in the background, so this waits
+// for its finish-update hook (at most ten minutes, then fails) before the
+// run quits. With no plugins registered minpac never calls the hook, so it
+// is not asked; when an update is already running (the init file started
+// one), minpac says so and returns without the hook, so the run fails at
+// once. minpac writes that to its progress window unless progress_open is
+// 'none' (and only with verbose >= 1), so both are set for this run.
+const char *const kMinpacUpdate =
+	"if exists('*minpac#update') && exists('*minpac#getpluglist') && !empty(minpac#getpluglist()) | "
+	"let g:minpac#opt.progress_open = 'none' | let g:minpac#opt.verbose = max([1, g:minpac#opt.verbose]) | "
+	"let g:lyona_done = 0 | let g:lyona_wait = 0 | messages clear | "
+	"call minpac#update('', {'do': 'let g:lyona_done = 1'}) | "
+	"if execute('messages') =~# 'Previous update has not been finished' | cquit | endif | "
+	"while !g:lyona_done && g:lyona_wait < 6000 | sleep 100m | let g:lyona_wait += 1 | endwhile | "
+	"if !g:lyona_done | cquit | endif | endif";
 
 } // namespace
 
@@ -313,6 +347,7 @@ StepResult step_vim(const StepContext &context)
 				continue;
 			commands.push_back(
 				{{*vim, "-N", "-u", vimrc, "-i", "NONE", "-es", "-c", classic_plugin_updates(force_plug), "-c", "qa!"}});
+			commands.push_back({{*vim, "-N", "-u", vimrc, "-i", "NONE", "-es", "-c", kMinpacUpdate, "-c", "qa!"}});
 			found.push_back("Vim");
 			break;
 		}
@@ -333,6 +368,7 @@ StepResult step_vim(const StepContext &context)
 			pack += "vim.pack.update(nil, {force = true}) end";
 			commands.push_back({{*nvim, "--headless", "-c", pack, "-c", "qa"}});
 			commands.push_back({{*nvim, "--headless", "-c", classic_plugin_updates(force_plug), "-c", "qa"}});
+			commands.push_back({{*nvim, "--headless", "-c", kMinpacUpdate, "-c", "qa"}});
 			found.push_back("Neovim");
 		}
 	}
@@ -367,8 +403,14 @@ StepResult step_kakoune(const StepContext &context)
 		return not_installed("kak");
 	if (!is_dir(config_home() + "/kak/plugins/plug.kak"))
 		return StepResult::skipped("plug.kak is not installed (~/.config/kak/plugins/plug.kak)");
+	// plug_block_ui makes plug-update wait for its pulls and hooks. The hooks
+	// come back to the session through `kak -p`, so the kill is sent the same
+	// way, after them. plug.kak reports failures only in its *plug* buffer.
+	// That Kakoune runs them in that order is not documented (#573).
 	context.heading("Kakoune plugins (plug.kak)");
-	return context.run_all({{{*kak, "-ui", "dummy", "-e", "plug-update; quit"}}});
+	return context.run_all({{{*kak, "-ui", "dummy", "-e",
+		"set-option global plug_block_ui true; plug-update; "
+		"nop %sh{ (printf 'kill\\n' | kak -p \"$kak_session\") >/dev/null 2>&1 </dev/null & }"}}});
 }
 
 StepResult step_micro(const StepContext &context)
@@ -408,13 +450,17 @@ StepResult step_config_update(const StepContext &context)
 		return StepResult::skipped("no .pacnew or .pacsave files to merge");
 	if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))
 		return StepResult::skipped("merging .pacnew files needs a terminal (pacdiff -o lists them)");
-	// pacdiff's diff program: DIFFPROG, else vim -d (nvim -d with EDITOR=nvim).
-	const char *diffprog = std::getenv("DIFFPROG");
+	// pacdiff's diff program: DIFFPROG, else vim -d (nvim -d with
+	// EDITOR=nvim). Like pacdiff, it needs the first word.
+	const char *set = std::getenv("DIFFPROG");
 	const char *editor = std::getenv("EDITOR");
-	bool use_nvim = editor && std::string(editor) == "nvim";
-	if (!(diffprog && *diffprog) && !which(use_nvim ? "nvim" : "vim"))
-		return StepResult::skipped(std::string("pacdiff merges with ") + (use_nvim ? "nvim -d" : "vim -d") +
-			", which is not installed; set DIFFPROG to another diff program");
+	std::string diffprog = set && *set ? set : (editor && std::string(editor) == "nvim" ? "nvim -d" : "vim -d");
+	std::string program = diffprog.substr(0, diffprog.find(' '));
+	bool found = program.find('/') != std::string::npos ? access(program.c_str(), X_OK) == 0 : bool(which(program));
+	if (program.empty() || !found)
+		return StepResult::skipped("pacdiff merges with " + diffprog + ", and " +
+			(program.empty() ? std::string("DIFFPROG names no program") : program + " is not installed") +
+			"; set DIFFPROG to a diff program");
 	context.heading("Configuration files (pacdiff)");
 	return context.run_all({{{*pacdiff, "--sudo"}}});
 }
