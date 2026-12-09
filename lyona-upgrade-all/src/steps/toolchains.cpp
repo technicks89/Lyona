@@ -61,42 +61,6 @@ namespace fs = std::filesystem;
 
 namespace upgrade_all {
 
-namespace {
-
-// The common shape: the tool updates itself, and only when the user can
-// replace it.
-StepResult self_updating(const StepContext &context, const char *program, const char *title,
-	std::vector<std::string> arguments)
-{
-	auto tool = which(program);
-	if (!tool)
-		return not_installed(program);
-	Owner owner = owner_of(context, *tool);
-	if (owner == Owner::Stopped)
-		return ownership_stopped();
-	if (owner == Owner::System)
-		return installed_by_system(program, *tool);
-	Command command{{*tool}};
-	command.argv.insert(command.argv.end(), arguments.begin(), arguments.end());
-	context.heading(title);
-	return context.run_all({command});
-}
-
-// The other common shape: one command that updates what the tool manages.
-StepResult one_command(const StepContext &context, const char *program, const char *title,
-	std::vector<std::string> arguments)
-{
-	auto tool = which(program);
-	if (!tool)
-		return not_installed(program);
-	Command command{{*tool}};
-	command.argv.insert(command.argv.end(), arguments.begin(), arguments.end());
-	context.heading(title);
-	return context.run_all({command});
-}
-
-} // namespace
-
 // `aqua` is also JetBrains Aqua's launcher (the jetbrains_aqua step); the
 // version manager's --help lists update-aqua.
 StepResult step_aqua(const StepContext &context)

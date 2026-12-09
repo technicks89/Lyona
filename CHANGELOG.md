@@ -52,6 +52,13 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   Flatpak, Snap, Nix and Home Manager, Homebrew, Guix, AM/AppMan, Gear Lever,
   soar, stew and more; Docker or Podman images, distrobox and Toolbx
   containers, Vagrant boxes and machines, Waydroid and Colima.
+  Shells, plugins and dotfiles too (#567): git repositories (`[git]`), zsh
+  plugin managers (zinit, zim, antidote, Oh My Zsh and others), Oh My Bash
+  and Bash-it, fisher and other fish managers, packer.nu; chezmoi, yadm,
+  rcm, myrepos and Pearl; sheldon, tpm and tpack, Yazi, gh extensions and
+  skills, krew, Helm, hyprpm, GNOME Shell extensions, Cinnamon spices,
+  DankMaterialShell plugins, PowerShell modules, Atuin, gcloud, Spicetify,
+  tldr, getnf, maza and Fossil.
   The Kakoune step now waits for every plug.kak result and fails on a
   failed pull or post-update hook, which it missed before (#573).
   `lyona-upgrade-all --list-steps` shows which of Topgrade's steps are

@@ -418,6 +418,15 @@ constexpr KeySpec kStepKeys[] = {
 	{"vagrant", "always_suspend", 'b'},
 	{"vim", "vim_pack_prune", 'b'},
 	{"vscode", "profile", 's'},
+	{"git", "max_concurrency", 'i'},
+	{"git", "repos", 'a'},
+	{"git", "pull_predefined", 'b'},
+	{"git", "arguments", 'w'},
+	{"git", "fetch_only", 'b'},
+	{"git", "fallback_to_fetch_default", 'b'},
+	{"chezmoi", "exclude_encrypted", 'b'},
+	{"sheldon", "quiet", 'b'},
+	{"sheldon", "verbose", 'b'},
 };
 
 void check_step_keys(const toml::table &document)
@@ -815,6 +824,21 @@ std::string config_reference_text()
 # directories = []              # projects whose machines run lyona-upgrade-all
 # power_on = true               # start stopped machines for that, then stop them
 # always_suspend = false        # suspend them instead of halting
+
+[git]
+# repos = []                    # more repositories to pull (globs; ~ is home)
+# pull_predefined = true        # also ~/.config/{i3,fish,openbox,bspwm,sway}
+# arguments = ""                # added to each git pull (or fetch)
+# fetch_only = false            # git fetch instead of git pull
+# fallback_to_fetch_default = false # off the default branch: fetch that branch
+# max_concurrency = 5           # accepted; repositories are pulled one by one
+
+[chezmoi]
+# exclude_encrypted = false     # chezmoi update --exclude=encrypted
+
+[sheldon]
+# quiet = false                 # sheldon --quiet
+# verbose = false               # sheldon --verbose
 )";
 }
 

@@ -1112,6 +1112,7 @@ check-lyona-upgrade-all: ${UPGRADE_ALL}
 	@$(call run_managed_test,tests/test-lyona-upgrade-all-toolchains.sh)
 	@$(call run_managed_test,tests/test-lyona-upgrade-all-editors.sh)
 	@$(call run_managed_test,tests/test-lyona-upgrade-all-packages.sh)
+	@$(call run_managed_test,tests/test-lyona-upgrade-all-shells.sh)
 
 .PHONY: check-tomlparser
 check-tomlparser:

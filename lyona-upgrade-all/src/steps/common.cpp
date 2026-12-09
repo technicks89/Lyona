@@ -191,4 +191,57 @@ InHome::~InHome()
 	started_in.clear();
 }
 
+std::string config_home()
+{
+	const char *value = std::getenv("XDG_CONFIG_HOME");
+	return value && *value ? std::string(value) : home() + "/.config";
+}
+
+std::string data_home()
+{
+	const char *value = std::getenv("XDG_DATA_HOME");
+	return value && *value ? std::string(value) : home() + "/.local/share";
+}
+
+bool is_file(const std::string &path)
+{
+	std::error_code error;
+	return std::filesystem::is_regular_file(path, error);
+}
+
+bool is_dir(const std::string &path)
+{
+	std::error_code error;
+	return std::filesystem::is_directory(path, error);
+}
+
+StepResult self_updating(const StepContext &context, const char *program, const char *title,
+	std::vector<std::string> arguments)
+{
+	auto tool = which(program);
+	if (!tool)
+		return not_installed(program);
+	Owner owner = owner_of(context, *tool);
+	if (owner == Owner::Stopped)
+		return ownership_stopped();
+	if (owner == Owner::System)
+		return installed_by_system(program, *tool);
+	Command command{{*tool}};
+	command.argv.insert(command.argv.end(), arguments.begin(), arguments.end());
+	context.heading(title);
+	return context.run_all({command});
+}
+
+StepResult one_command(const StepContext &context, const char *program, const char *title,
+	std::vector<std::string> arguments)
+{
+	auto tool = which(program);
+	if (!tool)
+		return not_installed(program);
+	Command command{{*tool}};
+	command.argv.insert(command.argv.end(), arguments.begin(), arguments.end());
+	context.heading(title);
+	return context.run_all({command});
+}
+
 } // namespace upgrade_all

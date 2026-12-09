@@ -81,24 +81,6 @@ namespace upgrade_all {
 
 namespace {
 
-std::string config_home()
-{
-	const char *value = std::getenv("XDG_CONFIG_HOME");
-	return value && *value ? std::string(value) : home() + "/.config";
-}
-
-bool is_file(const std::string &path)
-{
-	std::error_code error;
-	return fs::is_regular_file(path, error);
-}
-
-bool is_dir(const std::string &path)
-{
-	std::error_code error;
-	return fs::is_directory(path, error);
-}
-
 // The first of NAMES on PATH.
 std::optional<std::string> first_of(std::initializer_list<const char *> names)
 {
