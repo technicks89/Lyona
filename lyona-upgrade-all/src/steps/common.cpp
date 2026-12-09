@@ -73,6 +73,22 @@ std::optional<std::string> read_output(const StepContext &context, const std::ve
 	return captured.output;
 }
 
+std::optional<std::string> probe(const StepContext &context, const std::vector<std::string> &argv,
+	StepResult &result)
+{
+	Captured captured = context.executor.capture(argv, true);
+	if (captured.exit.interrupted) {
+		result = StepResult::failed(display(argv) + " was stopped by Ctrl-C", true);
+		return std::nullopt;
+	}
+	int status = captured.exit.status;
+	if (status == 126 || status == 127 || status > 128) {
+		result = StepResult::failed(display(argv) + " could not run (exit " + std::to_string(status) + ")");
+		return std::nullopt;
+	}
+	return captured.output;
+}
+
 bool run_refusable(const StepContext &context, const std::vector<std::string> &argv, const std::string &refusal,
 	const std::string &note_text, std::string &note, StepResult &result)
 {

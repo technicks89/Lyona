@@ -64,9 +64,9 @@ run --only nope
 expect_status 2
 assert_contains "$out" 'no step called nope'
 reset
-run --only emacs
+run --only tailscale
 expect_status 0
-assert_contains "$out" 'emacs is not written yet (#565)'
+assert_contains "$out" 'tailscale is not written yet (#568)'
 assert_contains "$out" 'Nothing to run'
 reset
 run --only winget

@@ -13,11 +13,11 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | --- | --- | --- | --- |
 | 2: core, config, `lyona`, `system` | #563 | 4 | 4 |
 | 3a: language toolchains | #564 | 50 | 50 |
-| 3b: editors and IDEs (and `config_update`, which needs Vim) | #565 | 33 | 0 |
+| 3b: editors and IDEs (and `config_update`, which needs Vim) | #565 | 31 | 31 |
 | 3c: containers, VMs, other package managers | #566 | 29 | 0 |
 | 3d: shells, plugins, dotfiles, CLI extensions | #567 | 27 | 0 |
 | 3e: the rest | #568 | 30 | 0 |
-| Left out: runs only on Windows, macOS, BSD or Debian | - | 16 | - |
+| Left out: runs only on Windows, macOS, BSD or Debian; or updates itself with no command line (`jetbrains_toolbox`, `zed`, from 3b) | - | 18 | - |
 
 ## Written
 
@@ -27,7 +27,7 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | `system` | `topgrade --config-reference` ([linux] key names); pacman(8); paru(8); yay(8); pikaur(1); trizen(1); aura(8); pamac(8); garuda-update; pacdiff(8); Pi-hole's docs (`pihole -up`) | `src/steps/system.cpp` | `tests/test-lyona-upgrade-all.sh`, "system" |
 | `custom_commands` | `topgrade --config-reference` ([commands], [pre_commands], [post_commands], `-i`) | `src/steps/custom.cpp`, `src/main.cpp` | `tests/test-lyona-upgrade-all.sh`, "custom commands" |
 | `self_update` | none needed: skipped until #569, since Lyona does not install this tool yet (it is rebuilt by hand after a Lyona update); after #569 the `lyona` step updates it with Lyona | `src/steps/lyona.cpp` | `tests/test-lyona-upgrade-all.sh`, "lyona" |
-| `aqua` | aquaproj.github.io; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+| `aqua` | aquaproj.github.io (its `--help` lists `update-aqua`, which tells it from JetBrains Aqua); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
 | `asdf` | asdf-vm.com; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
 | `bob` | github.com/MordechaiHadad/bob; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
 | `bun` | bun.sh/docs/installation (`bun upgrade`); `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
@@ -77,6 +77,45 @@ Steps: 189 in all, Topgrade 18.0.0's 188 plus `lyona`.
 | `yarn` | classic.yarnpkg.com/en/docs/cli/global; `topgrade --config-reference` key names where it has them | `src/steps/javascript.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
 | `zigup` | github.com/marler8997/zigup (no `--install-dir`/`--path-link`, so those keys are not read); `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
 | `zvm` | github.com/tristanisham/zvm; `topgrade --config-reference` key names where it has them | `src/steps/toolchains.cpp` | `tests/test-lyona-upgrade-all-toolchains.sh` |
+
+
+Phase 3b (#565). Program names each step looks for, and that `config_update`
+is pacdiff, came from black-box `topgrade -n` runs with fake tools; the
+commands from each tool's own docs or source.
+
+| Step | Sources | File | Test |
+| --- | --- | --- | --- |
+| `android_studio` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins); developer.android.com/studio/intro/update | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `antigravity` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `antigravity_ide` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `atom` | github.com/atom/apm (src/upgrade.coffee: `upgrade`, `--confirm`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `config_update` | pacdiff(8) (`-o`, `--sudo`, DIFFPROG and its default) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `cursor` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `emacs` | Emacs manual (custom.texi "Find Init", package.texi), package.el (`package-upgrade-all` QUERY); Doom Emacs docs/getting_started.org (`doom upgrade`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `helix` | docs.helix-editor.com (`--grammar fetch`, `--grammar build`); helix-term/src/main.rs (`helix VERSION`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `helix_db` | github.com/HelixDB/helix-db (`helix update`; crates/cli/src/main.rs: "Helix CLI") | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_aqua` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins); `topgrade -n` (black-box: `aqua` is also the version manager) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_clion` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_datagrip` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_dataspell` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_gateway` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_goland` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_idea` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_mps` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_phpstorm` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_pycharm` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_rider` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_rubymine` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_rustrover` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `jetbrains_webstorm` | IntelliJ Platform source (appStarter `update`, UpdatePluginsApp: updates plugins) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `kakoune` | kak(1) (`-ui dummy`, `-e`); plug.kak README (`plug-update`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `micro` | micro runtime/help/commands.md, plugins.md (`micro -plugin update`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `vim` | Vim `:help -s-ex`, `:help vimrc`; READMEs of vim-plug, Vundle, NeoBundle, dein.vim, minpac, packer.nvim, The Ultimate vimrc, voom; lazy.folke.io/usage; neovim.io/doc/user/pack; [vim] key names from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `vscode` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `vscode_insiders` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `vscodium` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `vscodium_insiders` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
+| `windsurf` | code.visualstudio.com/docs/configure/command-line (`--update-extensions`, `--profile`); [vscode] `profile` from `topgrade --config-reference` key names; docs.devin.ai/desktop/getting-started (`devin-desktop`) | `src/steps/editors.cpp` | `tests/test-lyona-upgrade-all-editors.sh` |
 
 The core (flags, configuration, retry, Ctrl-C, summary) was written from
 `topgrade --help` and `topgrade --config-reference` (18.0.0) only.

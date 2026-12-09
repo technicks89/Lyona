@@ -918,8 +918,9 @@ package group yet.
   `misc.first` and `misc.last` move steps. A step whose tool is not installed
   is skipped, with the reason under `--show-skipped`. `--list-steps` lists
   every Topgrade 18.0.0 step name with its state: implemented, planned (with
-  its phase issue, #564-#568) or left out (it runs only on Windows, macOS,
-  BSD or Debian). An unknown name is an error.
+  its phase issue, #566-#568) or left out (it runs only on Windows, macOS,
+  BSD or Debian, or the tool updates itself and has no command line for it:
+  JetBrains Toolbox, Zed). An unknown name is an error.
 - **`lyona`:** `lyona-update check --json`; `lyona-update apply` only when the
   state is `behind` (`-y` adds `--yes`). With `-n` the check runs and apply is
   only printed: `apply --dry-run` downloads and builds the release and touches
@@ -957,6 +958,28 @@ package group yet.
     system-managed Python (PEP 668); `pip_review`, `pip_review_local` and
     `pipupgrade` only when switched on.
   - Their Topgrade keys are type-checked when the configuration loads.
+- **Editors and IDEs (#565):** 30 steps after the toolchains, by name, in the
+  home folder, each skipped when its tool is not installed. VS Code, its
+  Insiders build, VSCodium (and Insiders), Cursor, Windsurf and Antigravity:
+  `--update-extensions` (with `vscode.profile` as `--profile`), only when the
+  editor's `--help` lists it. JetBrains IDEs and Android Studio: `<ide>
+  update`, which updates their plugins, not the IDE. Helix: `--grammar fetch`
+  and `build`, on `hx` or `helix`, whichever prints `helix VERSION`; HelixDB:
+  `helix update` when `helix --version` is its "Helix CLI" and it is not a
+  system file. `aqua` is told apart from JetBrains Aqua by its `--help`
+  (`update-aqua`). Emacs: Doom's `doom upgrade` (which asks first; its
+  `--force` would discard local changes, so it is never passed), else `package-upgrade-all`
+  in batch with the user's init file. Vim (`~/.vimrc`) and Neovim
+  (`init.lua`/`init.vim`): whichever of vim-plug (`vim.force_plug_update` for
+  `PlugUpdate!`), Vundle, NeoBundle, dein, minpac, lazy.nvim, packer and
+  vim.pack (`vim.vim_pack_prune` removes inactive packages first) the
+  configuration loads; also The Ultimate vimrc and voom. Kakoune with
+  plug.kak, micro's plugins, and Atom's apm (archived, 2022). JetBrains
+  Toolbox and Zed are left out.
+- **`config_update` (#565):** after `system`, `pacdiff --sudo` merges
+  `.pacnew` and `.pacsave` files, only when `pacdiff -o` lists some, in a
+  terminal, and with pacdiff's diff program (`DIFFPROG`, else `vim -d`, or
+  `nvim -d` with `EDITOR=nvim`).
 - **`self_update`:** skipped until #569, since Lyona does not install
   `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,
@@ -978,7 +1001,8 @@ package group yet.
   with no terminal it stops. Exit status: 0, 1 when a step failed (not one in
   `misc.ignore_failures`), 2 for a bad flag or configuration, 130 when stopped.
 - **Tests:** `tests/test-lyona-upgrade-all.sh` and one file per phase
-  (`tests/test-lyona-upgrade-all-toolchains.sh`), all under
+  (`tests/test-lyona-upgrade-all-toolchains.sh`,
+  `tests/test-lyona-upgrade-all-editors.sh`), all under
   `make check-lyona-upgrade-all`, run it against fake tools on `PATH`; the step names are pinned in
   `tests/fixtures/topgrade-18.0.0-steps.txt`, and when `topgrade` is installed
   every step it lists must be in `--list-steps`. Tests are not installed.

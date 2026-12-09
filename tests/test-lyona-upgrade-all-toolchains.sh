@@ -130,7 +130,6 @@ while IFS='|' read -r step tools args wanted; do
 	IFS=';' read -r -a expected <<<"$wanted"
 	expect_log "${expected[@]}"
 done <<'EOF'
-aqua|aqua||aqua update-aqua
 asdf|asdf||asdf plugin update --all
 bob|bob||bob update --all
 bun|bun||bun upgrade
@@ -169,6 +168,27 @@ zigup|zigup||zigup fetch master
 zvm|zvm||zvm upgrade
 EOF
 
+# aqua: only the version manager (its --help lists update-aqua), not
+# JetBrains Aqua's launcher of the same name.
+reset
+tool aqua 'case $1 in --help) echo "   update-aqua  Update aqua" ;; esac'
+run --only aqua
+expect_status 0
+expect_log "aqua --help" "aqua update-aqua"
+reset
+system_tool aqua 'case $1 in --help) echo "   update-aqua  Update aqua" ;; esac'
+run --only aqua --show-skipped
+expect_status 0
+assert_contains "$out" "skipped: aqua is installed in a system folder ($sysbin/aqua): the system step updates it"
+expect_log "aqua --help"
+
+reset
+tool aqua 'exit 126'
+run --only aqua
+expect_status 1
+assert_contains "$out" 'aqua --help could not run (exit 126)'
+expect_log "aqua --help"
+
 # julia: the -e program is one argument (it has a ; in it, so it is not in
 # the table above).
 reset
@@ -179,7 +199,7 @@ expect_log "julia -e using Pkg; Pkg.update()"
 
 # ── Self-updating tools from a system folder: left to the system step ────
 
-for case in aqua:aqua bun:bun deno:deno elan:elan flutter:flutter ghcup:ghcup stack:stack typst:typst zvm:zvm \
+for case in bun:bun deno:deno elan:elan flutter:flutter ghcup:ghcup stack:stack typst:typst zvm:zvm \
 	rye:rye platformio_core:pio; do
 	step=${case%%:*}
 	program=${case#*:}

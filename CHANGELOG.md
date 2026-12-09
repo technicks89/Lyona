@@ -41,6 +41,13 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   installed, and run from the home folder. A tool installed by pacman or the AUR is
   never asked to update itself, also as root; TeX Live's tlmgr, off unless `linux.enable_tlmgr`
   is set, is updated with sudo when its folder is not yours.
+  Editors and IDEs too (#565): extensions for VS Code, VSCodium, Cursor,
+  Windsurf and Antigravity; plugins for the JetBrains IDEs and Android Studio,
+  Vim and Neovim (vim-plug, lazy.nvim, packer, vim.pack and others), Emacs
+  (or Doom Emacs), Kakoune (plug.kak) and micro; Helix grammars, HelixDB and
+  Atom's apm. With files to merge and a terminal, `pacdiff` merges
+  .pacnew files. JetBrains Toolbox and Zed update themselves, so they are
+  left out.
   `lyona-upgrade-all --list-steps` shows which of Topgrade's steps are
   written yet. Topgrade stays installed until every step is done (#569).
 

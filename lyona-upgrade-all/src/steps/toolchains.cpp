@@ -97,7 +97,21 @@ StepResult one_command(const StepContext &context, const char *program, const ch
 
 } // namespace
 
-StepResult step_aqua(const StepContext &context) { return self_updating(context, "aqua", "aqua", {"update-aqua"}); }
+// `aqua` is also JetBrains Aqua's launcher (the jetbrains_aqua step); the
+// version manager's --help lists update-aqua.
+StepResult step_aqua(const StepContext &context)
+{
+	auto aqua = which("aqua");
+	if (!aqua)
+		return not_installed("aqua");
+	StepResult failed;
+	auto help = probe(context, {*aqua, "--help"}, failed);
+	if (!help)
+		return failed;
+	if (help->find("update-aqua") == std::string::npos)
+		return StepResult::skipped("aqua is not the aqua version manager (JetBrains Aqua? the jetbrains_aqua step)");
+	return self_updating(context, "aqua", "aqua", {"update-aqua"});
+}
 
 StepResult step_asdf(const StepContext &context)
 {
