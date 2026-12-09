@@ -369,6 +369,12 @@ StepResult step_remotes(const StepContext &context)
 	if (!ssh)
 		return not_installed("ssh");
 	std::string program = config_string(context.config, "misc", "remote_topgrade_path", "lyona-upgrade-all");
+	// A host's own remotes would run from there too, and two hosts listing
+	// each other would loop: lyona-upgrade-all there leaves its remotes out.
+	// Its flags (-y) are the user's, in the command line.
+	std::string first = program.substr(0, program.find_first_of(" \t"));
+	if (first.substr(first.rfind('/') + 1) == "lyona-upgrade-all")
+		program += " --disable remotes";
 	auto arguments = config_arguments(context.config, "misc", "ssh_arguments", {});
 	std::optional<std::regex> limit;
 	if (!context.config.remote_host_limit.empty())
@@ -379,7 +385,7 @@ StepResult step_remotes(const StepContext &context)
 			continue;
 		// Options before the host; the rest runs in the user's login shell
 		// there, so its PATH finds the program. The program is a command
-		// line, as in Topgrade ("topgrade --yes" works).
+		// line, as in Topgrade ("lyona-upgrade-all -y", "topgrade --yes").
 		Command command{{*ssh}};
 		command.argv.insert(command.argv.end(), arguments.begin(), arguments.end());
 		command.argv.insert(command.argv.end(), {"-t", "--", host, "$SHELL -lc " + quoted(program)});

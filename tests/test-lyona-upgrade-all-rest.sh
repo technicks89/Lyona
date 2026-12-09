@@ -346,9 +346,17 @@ tool ssh 'case "$*" in *hostA*) exit 1 ;; esac'
 printf '[misc]\nremote_topgrades = ["hostA", "hostB"]\nssh_arguments = "-o ConnectTimeout=2"\n' | config
 run --only remotes
 expect_status 1
-expect_log "ssh -o ConnectTimeout=2 -t -- hostA \$SHELL -lc 'lyona-upgrade-all'" \
-	"ssh -o ConnectTimeout=2 -t -- hostB \$SHELL -lc 'lyona-upgrade-all'"
+expect_log "ssh -o ConnectTimeout=2 -t -- hostA \$SHELL -lc 'lyona-upgrade-all --disable remotes'" \
+	"ssh -o ConnectTimeout=2 -t -- hostB \$SHELL -lc 'lyona-upgrade-all --disable remotes'"
 assert_contains "$out" 'Remote hosts: FAILED (Remote (hostA):'
+# Flags come from the command line in the config; a lyona-upgrade-all there,
+# by any path, still leaves its own remotes out (two hosts could loop).
+reset
+tool ssh
+printf '[misc]\nremote_topgrades = ["hostA"]\nremote_topgrade_path = "~/bin/lyona-upgrade-all -y"\n' | config
+run --only remotes -y
+expect_status 0
+expect_log "ssh -t -- hostA \$SHELL -lc '~/bin/lyona-upgrade-all -y --disable remotes'"
 reset
 tool ssh
 printf '[misc]\nremote_topgrades = ["box1", "pi", "box2"]\nremote_topgrade_path = ".cargo/bin/topgrade --yes"\n' | config

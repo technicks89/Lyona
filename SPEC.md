@@ -1084,8 +1084,11 @@ package group yet.
     (only those matching `--remote-host-limit`, a regular expression), `ssh
     [misc.ssh_arguments] -t -- HOST '$SHELL -lc '<program>''`, the program
     being `misc.remote_topgrade_path` (default `lyona-upgrade-all`), a
-    command line run in the host's login shell. One host failing does not
-    stop the rest; a dry run only shows the ssh lines.
+    command line run in the host's login shell, flags and all: `-y` is not
+    passed on (write `"lyona-upgrade-all -y"` for that). A lyona-upgrade-all
+    there gets `--disable remotes`, so hosts that list each other cannot
+    loop. One host failing does not stop the rest; a dry run only shows the
+    ssh lines.
   - As root, the tool's own update: `certbot renew`, `freshclam` (it drops
     to the clamav user), `cscli hub update` then `hub upgrade`, `adless
     update` (it rewrites /etc/hosts; `--config-file` names the user's

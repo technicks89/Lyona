@@ -712,8 +712,10 @@ std::string config_reference_text()
 # nix_handler = "autodetect"    # home_manager: autodetect (nh if installed), nh
 #                               # or vanilla (home-manager)
 # remote_topgrades = []         # hosts the remotes step updates over ssh
-# remote_topgrade_path = "lyona-upgrade-all"  # the command run there, in the
-#                               # login shell (for example "topgrade")
+# remote_topgrade_path = "lyona-upgrade-all"  # the command line run there, in
+#                               # the login shell, flags and all (for example
+#                               # "lyona-upgrade-all -y" or "topgrade"); a
+#                               # lyona-upgrade-all there gets --disable remotes
 # ssh_arguments = ""            # ssh options, before the host
 
 [pre_commands]                  # run once, before the first step, in name order

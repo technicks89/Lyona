@@ -233,6 +233,13 @@ over
 with
 .B misc.ssh_arguments
 before the host; one host failing does not stop the rest.
+.B \-y
+is not passed on; put it in
+.B misc.remote_topgrade_path
+for that.
+A lyona-upgrade-all there runs with
+.BR "\-\-disable remotes" ,
+so hosts that list each other cannot loop.
 certbot, clam_av_db (freshclam), crowdsec_hub, adless, auto_cpufreq (only
 the installer's copy in /opt/auto-cpufreq), lucid_link and restarts use
 sudo; restarts runs
