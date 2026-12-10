@@ -2,8 +2,10 @@
 """Interrupt actual native CLI children against private services and journals."""
 
 import os
+import shutil
 import signal
 import sys
+import tempfile
 
 os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
 from gi.repository import Gio, GLib
@@ -12,6 +14,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import lyona_provider  # noqa: E402  (the package beside the launcher; S12-16)
 provider = vars(lyona_provider.load(sys.argv[1]))
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+# Each case's state directory goes in the run's workspace under scripts/run-tests;
+# from a plain `make check` or a direct run, which have none, in a private one
+# of the fixture's own (made below, inside the try that removes it) (#589).
+workspace = os.environ.get("DWM_TEST_WORKSPACE", "")
+owned_workspace = ""
 time_name = "org.freedesktop.timedate1"
 locale_name = "org.freedesktop.locale1"
 interfaces = Gio.DBusNodeInfo.new_for_xml("""
@@ -91,7 +98,7 @@ def check(action, argument, method, signum, stage):
             "locale": ["LANG=POSIX"], "method": method, "stage": stage,
             "stop_source": 0, "deadline_source": 0, "done": False}
     current = case
-    state_home = os.path.join(os.environ["DWM_TEST_WORKSPACE"], f"regional-{action}-{signum}-{stage}")
+    state_home = os.path.join(workspace, f"regional-{action}-{signum}-{stage}")
     os.mkdir(state_home, 0o700)
     os.environ["XDG_STATE_HOME"] = state_home
     state = (provider["parse_locale_configuration"](case["locale"]) if action == "locale-set"
@@ -171,6 +178,14 @@ def check(action, argument, method, signum, stage):
 
 
 try:
+    if not workspace:
+        # The Makefile's order for a check goal's root. Absolute and resolved:
+        # the journal ignores a relative XDG_STATE_HOME and would fall back to
+        # the user's own state directory.
+        tmp_root = os.path.realpath(os.environ.get("TMPDIR") or os.environ.get("DWM_TEST_TMP_ROOT")
+                                    or os.path.join(os.path.expanduser("~"), "tmp"))
+        os.makedirs(tmp_root, exist_ok=True)
+        workspace = owned_workspace = tempfile.mkdtemp(prefix="lyona-regional-interruption.", dir=tmp_root)
     for name in (time_name, locale_name):
         result = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
             "RequestName", GLib.Variant("(su)", (name, 0)), GLib.VariantType.new("(u)"),
@@ -191,3 +206,5 @@ try:
 finally:
     for registration in registrations:
         bus.unregister_object(registration)
+    if owned_workspace:
+        shutil.rmtree(owned_workspace, ignore_errors=True)
