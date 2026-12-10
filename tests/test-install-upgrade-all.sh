@@ -106,7 +106,10 @@ chmod +x "$stale/bin/lyona-upgrade-all"
 printf '.TH old\n' >"$stale/share/man/man1/lyona-upgrade-all.1"
 reported=$(DWM_TEST_MODE=1 LYONA_INSTALL_UPGRADE_ALL_BUILD=lyona-upgrade-all/build/not-built verify_lines "$stale")
 grep -Fq "STALE INSTALL: lyona-upgrade-all is not built, but $stale/bin/lyona-upgrade-all is installed" <<<"$reported" ||
-	{ printf 'the stale tool was not reported:\n%s\n' "$reported" >&2; exit 1; }
+	{
+		printf 'the stale tool was not reported:\n%s\n' "$reported" >&2
+		exit 1
+	}
 grep -Fq "STALE INSTALL: lyona-upgrade-all is not built, but $stale/share/man/man1/lyona-upgrade-all.1 is installed" <<<"$reported"
 # install-system's own preflight decides whether the tree is built and
 # current; when it is not, the case is skipped.
@@ -118,7 +121,10 @@ printf '.TH old\n' >"$stage/usr/share/man/man1/lyona-upgrade-all.1"
 if make -s -C "$repo" install-system DESTDIR="$stage" PREFIX=/usr MANPREFIX=/usr/share/man \
 	UPGRADE_ALL=lyona-upgrade-all/build/not-built >"$work/install.out" 2>&1; then
 	[[ ! -e $stage/usr/bin/lyona-upgrade-all && ! -e $stage/usr/share/man/man1/lyona-upgrade-all.1 ]] ||
-		{ printf 'install-system kept the earlier lyona-upgrade-all\n' >&2; exit 1; }
+		{
+			printf 'install-system kept the earlier lyona-upgrade-all\n' >&2
+			exit 1
+		}
 	grep -Fq "Removed the previous release's lyona-upgrade-all" "$work/install.out"
 	grep -Fq 'sudo pacman -S --needed tomlplusplus cli11' "$work/install.out"
 elif grep -Fq 'Run make before install-system.' "$work/install.out"; then

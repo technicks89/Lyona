@@ -41,6 +41,11 @@ cleanup() {
 	if [ "$cleanup_status" -ne 0 ]; then
 		printf 'Panel keyboard Xvfb failed while %s (status %s)\n' \
 			"${test_stage:-stage unknown}" "$cleanup_status" >&2
+		if [ -s "$work/trail.log" ]; then
+			printf -- '--- keyboard path (panel %s, client %s):\n' "${panel_window:-?}" "${client:-?}" >&2
+			cat "$work/trail.log" >&2
+			printf -- '---\n' >&2
+		fi
 		[ -f "$work/dwm.log" ] && tail -40 "$work/dwm.log" >&2
 		[ -f "$work/quickshell.log" ] && tail -80 "$work/quickshell.log" >&2
 	fi
@@ -75,6 +80,22 @@ for script in "$repo"/scripts/*; do
 	esac
 	ln -s "$script" "$helpers/"
 done
+# The keyboard path as it happened, for a failure's report: each key the test
+# sends, each lyona-shell dwm runs for a hotkey and how it ended, and each
+# change of the panel's input hint and of the window dwm made active. Only
+# timestamps: no polling, which would change the timing it is there to show.
+trail=$work/trail.log
+: >"$trail"
+rm -f "$helpers/lyona-shell"
+cat >"$helpers/lyona-shell" <<SH
+#!/bin/sh
+printf '%s lyona-shell %s: started\n' "\$(date +%T.%3N)" "\$*" >>'$trail'
+status=0
+'$repo/scripts/lyona-shell' "\$@" || status=\$?
+printf '%s lyona-shell %s: status %s\n' "\$(date +%T.%3N)" "\$*" "\$status" >>'$trail'
+exit "\$status"
+SH
+chmod +x "$helpers/lyona-shell"
 ln -s "$helpers" "$data_home/checkout/scripts"
 export LYONA_DEV_SCRIPTS="$data_home/checkout/scripts"
 xdg_config_dirs=$work/xdg
@@ -142,6 +163,27 @@ while [ -z "$panel_window" ]; do
 	[ -n "$panel_window" ] || sleep 0.1
 done
 
+# The panel's input hint (dwm gives the panel the keyboard only while it says
+# it takes input) and the window dwm made active, line-buffered so a failure
+# shows each change when it came. They carry the session's HOME, so
+# kill_session_tree stops them with the rest.
+spy_line_buffer=''
+command -v stdbuf >/dev/null 2>&1 && spy_line_buffer='stdbuf -oL'
+for spy in "panel WM_HINTS:-id $panel_window WM_HINTS" "root _NET_ACTIVE_WINDOW:-root _NET_ACTIVE_WINDOW"; do
+	# shellcheck disable=SC2016,SC2086 # expanded by the spy's own shell; the
+	# xprop arguments are one word each
+	session_env SPY_LINE_BUFFER="$spy_line_buffer" sh -c '
+		label=$1 trail=$2
+		shift 2
+		$SPY_LINE_BUFFER xprop -spy "$@" 2>&1 | while IFS= read -r line; do
+			case $line in
+			*"input focus"* | *_NET_ACTIVE_WINDOW*) printf "%s %s: %s\n" "$(date +%T.%3N)" "$label" "$line" ;;
+			esac
+		done >>"$trail"
+	' sh "${spy%%:*}" "$trail" ${spy#*:} &
+	pids="$pids $!"
+done
+
 test_stage='opening a client window'
 xmessage -name lyona-panel-keyboard-client 'client window' &
 pids="$pids $!"
@@ -186,6 +228,7 @@ state_moved_off_logo() {
 }
 input_hint_is() { xprop -id "$panel_window" WM_HINTS 2>/dev/null | grep -q "input focus: $1"; }
 key() {
+	printf '%s key %s (%s)\n' "$(date +%T.%3N)" "$*" "$test_stage" >>"$trail"
 	xdotool key --clearmodifiers "$@"
 }
 
