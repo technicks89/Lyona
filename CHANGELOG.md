@@ -89,7 +89,13 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   during the run, by a root step or a tool that runs sudo itself (paru, yay,
   a custom command), is not left cached; also after a failure or a Ctrl-C
   during a step. A password cached before the run, and `sudo_command`s other
-  than sudo, are left alone (#581).
+  than sudo, are left alone (#581). Commands run as root, and sudo itself,
+  are looked up only in `/usr/local/sbin`, `/usr/local/bin` and `/usr/bin`,
+  never on the user's `PATH`; a tool found only elsewhere is not run as root,
+  and the step says where it looked. Empty and relative `PATH` entries, which
+  meant the folder the run started in, are ignored. It builds in about a
+  quarter less time: toml++ is read only by `config.cpp`, and CLI11 is
+  compiled once beside `main.cpp` (#580).
 
 - Clipboard history: **Skip xclip**, on by default (#581), refuses copies owned
   by `xclip` or `xsel`, also when forked by another program, so passwords
@@ -244,6 +250,11 @@ finger (#535), and fullscreen fixes in dwm (#533). See
 
 ### Fixed
 
+- An install built without lyona-upgrade-all's headers (`tomlplusplus`,
+  `cli11`) removes an earlier release's `lyona-upgrade-all` and its man page,
+  and says how to get it back, instead of leaving a copy that no longer
+  matches the install; the live-install check reports one left behind. An
+  update backs it up first, so a rollback puts it back (#580).
 - `lyona-upgrade-all` says why a step's check failed: the tool's error line
   from its standard error, which it threw away ("gh extension list exited
   with 4: To get started with GitHub CLI, please run: gh auth login"). The

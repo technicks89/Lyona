@@ -79,7 +79,8 @@ config() {
 # run ARGS...: the program, in a clean environment; sets $status.
 run() {
 	status=0
-	/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" "${extra_env[@]}" \
+	/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" \
+		LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" "${extra_env[@]}" \
 		"$bin" --no-ask-retry --notify-end never "$@" </dev/null >"$out" 2>&1 || status=$?
 }
 

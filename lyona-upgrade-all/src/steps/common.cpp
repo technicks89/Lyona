@@ -200,11 +200,9 @@ InHome::InHome()
 	if (error)
 		started_in.clear();
 	if (const char *path = std::getenv("PATH")) {
-		// A relative or empty entry means the starting folder. It can be
-		// written as an absolute one only when that folder is known and its
-		// name has no colon (PATH cannot hold one); else it is left out for
-		// the step, so it is never looked up in the home folder instead.
-		bool anchorable = !started_in.empty() && started_in.find(':') == std::string::npos;
+		// A relative or empty entry would mean the folder the run started
+		// in, which which() never searches (#580): left out for the step's
+		// tools too, so they never look there, or in the home folder.
 		had_path_ = true;
 		path_ = path;
 		std::string rewritten;
@@ -212,9 +210,7 @@ InHome::InHome()
 		for (;;) {
 			auto end = path_.find(':', start);
 			std::string entry = path_.substr(start, end == std::string::npos ? std::string::npos : end - start);
-			if (entry.empty() || entry.front() != '/')
-				entry = !anchorable ? "" : entry.empty() ? started_in : started_in + "/" + entry;
-			if (!entry.empty())
+			if (!entry.empty() && entry.front() == '/')
 				rewritten += (rewritten.empty() ? "" : ":") + entry;
 			if (end == std::string::npos)
 				break;

@@ -5,6 +5,8 @@
 #include "config.hpp"
 #include "executor.hpp"
 
+#include <toml++/toml.hpp>
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -23,6 +25,10 @@
 namespace fs = std::filesystem;
 
 namespace upgrade_all {
+
+struct Document {
+	toml::table table;
+};
 
 namespace {
 
@@ -251,7 +257,9 @@ namespace {
 
 const toml::node *step_key(const Config &config, const char *section, const char *key)
 {
-	const auto *table = config.document.get(section);
+	if (!config.document)
+		return nullptr;
+	const auto *table = config.document->table.get(section);
 	if (!table || !table->is_table())
 		return nullptr;
 	return table->as_table()->get(key);
@@ -354,7 +362,7 @@ Config load_config(const std::string &path)
 
 	// Every file was checked on its own; this reads the merged result.
 	apply_document(document, config);
-	config.document = std::move(document);
+	config.document = std::make_shared<const Document>(Document{std::move(document)});
 	return config;
 }
 

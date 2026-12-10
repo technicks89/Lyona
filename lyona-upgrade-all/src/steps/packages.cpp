@@ -249,9 +249,13 @@ StepResult step_nix(const StepContext &context)
 	auto nix_env = which("nix-env");
 	std::string profile = nix_env ? fs::path(*nix_env).parent_path().parent_path().string() : std::string();
 	if (!profile.empty() && exists(profile + "/manifest.nix") && !exists(profile + "/manifest.json")) {
-		if (profile == system_path("/nix/var/nix/profiles/default"))
-			commands.push_back({{*nix, "upgrade-nix", "--profile", profile}, true});
-		else
+		if (profile == system_path("/nix/var/nix/profiles/default")) {
+			// As root, the daemon profile's own nix, never one found on the
+			// user's PATH (#580).
+			Command upgrade{{profile + "/bin/nix", "upgrade-nix", "--profile", profile}, true};
+			upgrade.fixed_program = true;
+			commands.push_back(upgrade);
+		} else
 			commands.push_back({{*nix, "upgrade-nix"}});
 	}
 	// The user's packages, in the active profile (~/.nix-profile, or the XDG

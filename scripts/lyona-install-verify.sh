@@ -131,10 +131,15 @@ session_sources_file=$work/session-sources
 default_sources_file=$work/default-sources
 expected_man=$work/dwm.1
 expected_upgrade_all_man=$work/lyona-upgrade-all.1
-# lyona-upgrade-all (#569): built only with its headers, so checked, and backed
-# up, only when the tree has it built. Its build does not depend on the build
-# directory, so the root helper's own build matches this one byte for byte.
+# lyona-upgrade-all (#569): built only with its headers, so compared only when
+# the tree has it built; without a build, an installed copy is an earlier
+# release's and is reported (#580). Backed up whenever it is installed. Its
+# build does not depend on the build directory, so the root helper's own build
+# matches this one byte for byte. DWM_TEST_MODE can name another build path.
 upgrade_all_build=lyona-upgrade-all/build/lyona-upgrade-all
+if [ "${DWM_TEST_MODE:-0}" = 1 ] && [ -n "${LYONA_INSTALL_UPGRADE_ALL_BUILD:-}" ]; then
+	upgrade_all_build=$LYONA_INSTALL_UPGRADE_ALL_BUILD
+fi
 upgrade_all_target=$prefix/bin/lyona-upgrade-all
 upgrade_all_man_target=$manprefix/man1/lyona-upgrade-all.1
 expected_xsession=$work/dwm.desktop
@@ -263,6 +268,15 @@ verify_install() {
 	if [ -e "$repo_dir/$upgrade_all_build" ]; then
 		verify_executable "$repo_dir/$upgrade_all_build" "$upgrade_all_target" "lyona-upgrade-all"
 		verify_file "$expected_upgrade_all_man" "$upgrade_all_man_target" "lyona-upgrade-all man page"
+	else
+		# Not built: an installed one is an earlier release's, which
+		# install-system removes (#580).
+		for leftover in "$upgrade_all_target" "$upgrade_all_man_target"; do
+			if [ -e "$leftover" ] || [ -L "$leftover" ]; then
+				printf 'STALE INSTALL: lyona-upgrade-all is not built, but %s is installed\n' "$leftover" >&2
+				verification_failed=1
+			fi
+		done
 	fi
 	while IFS= read -r install_source; do
 		[ -n "$install_source" ] || continue

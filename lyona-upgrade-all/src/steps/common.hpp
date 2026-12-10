@@ -68,10 +68,9 @@ std::string system_path(const std::string &path);
 // While it lives, the working folder is the user's home (or / without one),
 // then the one before again. When the one before cannot be kept (open with
 // O_PATH fails), it stays where it is. PATH entries that are empty or
-// relative (they meant that folder) are made absolute for the step's lookups
-// and commands, and PATH is put back after; when that folder is unknown or
-// its name has a colon (which PATH cannot hold), those entries are left out
-// for the step. Toolchain steps run in it, so a project folder
+// relative (they would mean the working folder) are left out for the step
+// (#580; main() has already left them out for the whole run), and PATH is
+// put back after. Toolchain steps run in it, so a project folder
 // the run started in cannot change what they do: its mise.toml, pnpm's
 // packageManager pin, Volta's project packages, a ./pip.py for python -m.
 class InHome {

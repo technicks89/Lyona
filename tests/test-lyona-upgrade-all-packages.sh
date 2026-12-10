@@ -432,6 +432,21 @@ expect_status 0
 assert_contains "$out" 'Container images: skipped: no tagged podman images to update'
 expect_log "sudo $fake/podman image ls --format {{.Repository}}:{{.Tag}} {{.ID}}" \
 	"podman image ls --format {{.Repository}}:{{.Tag}} {{.ID}}"
+# With use_sudo, every command uses the root path's runtime, the version
+# check too, never the one first on PATH (#580).
+fresh
+mkdir -p "$work/userbin"
+tool_in "$work/userbin" docker ": >\"$work/user-docker-ran\""
+tool docker 'case $1 in --version) echo "Docker version 27.0.0" ;; esac'
+printf '[containers]\nuse_sudo = true\n' | config
+extra_env=(PATH="$work/userbin:$fake:$sysbin")
+run --only containers --show-skipped
+expect_status 0
+[[ ! -e $work/user-docker-ran ]] || fail 'use_sudo ran the docker first on PATH'
+expect_log "docker --version" "sudo $fake/docker image ls --format {{.Repository}}:{{.Tag}} {{.ID}}" \
+	"docker image ls --format {{.Repository}}:{{.Tag}} {{.ID}}"
+extra_env=()
+rm -rf "$work/userbin"
 
 # ── Toolbx: the system step inside each container ────────────────────────
 

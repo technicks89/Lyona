@@ -16,7 +16,8 @@ enum class RunType { Wet, Damp, Dry };
 
 struct Command {
 	std::vector<std::string> argv;
-	// Run through the sudo command (nothing is added when already root).
+	// Run as root: through the sudo command (nothing is added when already
+	// root), with its program looked up in root_path() (#580).
 	bool sudo = false;
 	// A command that only reads (a check): runs in a dry run too.
 	bool read_only = false;
@@ -27,6 +28,9 @@ struct Command {
 	// Exit statuses that also mean success: the tool's own "nothing to do"
 	// (fwupdmgr's 2).
 	std::vector<int> also_ok = {};
+	// With sudo: argv[0] is a fixed system path the step names itself (the
+	// Nix daemon's profile), never one found on PATH, and runs as it is.
+	bool fixed_program = false;
 };
 
 // The outcome of one command.
@@ -67,8 +71,20 @@ public:
 	Captured capture_apart(const std::vector<std::string> &argv,
 		const std::vector<std::pair<std::string, std::string>> &env = {}) const;
 
-	// The sudo command as argv, or empty when running as root.
+	// The sudo command as argv, or empty when running as root. Its program
+	// is looked up in root_path() unless sudo_command gives a path.
 	std::vector<std::string> sudo_prefix() const;
+	// ARGV as a command line run as root: the sudo prefix, then ARGV with its
+	// program looked up in root_path() by name, never on the caller's PATH
+	// (#580), so nothing in a folder the user can write runs as root. Nothing
+	// when it is not there, or when the sudo command's program is not.
+	std::optional<std::vector<std::string>> as_root(const std::vector<std::string> &argv) const;
+	// Why as_root found nothing for PROGRAM: "NAME is not in ROOT_PATH, ...",
+	// naming the sudo command's program when that is the one missing.
+	std::string not_in_root_path(const std::string &program) const;
+	// Whether the sudo command's program can be run: given as a path, or
+	// found in root_path() (#580); always when running as root.
+	bool sudo_found() const;
 	// Before the first step (not a dry run, not as root, and only when the
 	// sudo command is sudo): notes whether sudo already has a password
 	// cached (sudo -N -n -v), for forget_sudo.
@@ -104,8 +120,17 @@ private:
 	bool sudo_is_sudo() const;
 };
 
-// The first ARGV0 found on PATH, as an absolute path.
+// The first NAME found on PATH, as an absolute path. Only absolute entries
+// count: an empty or relative one (a leading, trailing or doubled ':', or
+// "bin") would mean the folder the run started in, so it is skipped (#580).
 std::optional<std::string> which(const std::string &name);
+// Where commands run as root are looked up (#580): /usr/local/sbin,
+// /usr/local/bin and /usr/bin, never the caller's PATH.
+// LYONA_UPGRADE_ALL_TEST_ROOT_PATH replaces it in the tests, as
+// LYONA_UPGRADE_ALL_TEST_ROOT does for system folders.
+std::string root_path();
+// NAME (or the last part of a path) found in root_path().
+std::optional<std::string> which_root(const std::string &name);
 // ARGV joined for display, with shell quoting where needed.
 std::string display(const std::vector<std::string> &argv);
 // Splits a configuration string of arguments on whitespace (no shell syntax).

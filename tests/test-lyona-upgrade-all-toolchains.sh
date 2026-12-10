@@ -752,21 +752,26 @@ tool volta "pwd >\"$work/volta.pwd\""
 )
 assert_equals "$work/home" "$(cat "$work/mise.pwd")" 'mise runs in the home folder'
 assert_equals "$work/home" "$(cat "$work/volta.pwd")" 'volta runs in the home folder'
-# A relative PATH entry means the starting folder, for the lookup and for
-# the step's commands; PATH is as it was for the custom commands after.
+# Relative and empty PATH entries would mean the starting folder (#580):
+# nothing is looked up there, and no step or custom command gets them.
 reset
 mkdir -p "$work/project/relbin"
-tool_in "$work/project/relbin" asdf "printf '%s\\n' \"\$PATH\" >\"$work/asdf.path\""
+tool_in "$work/project/relbin" asdf
+tool_in "$work/project" asdf
 printf '[commands]\npath = "printf %%s \\"$PATH\\" >%s"\n' "$work/custom.path" | config
-extra_env=(PATH="$fake:relbin")
-(
-	cd "$work/project"
-	run --only asdf,custom_commands
-	expect_status 0
-)
-expect_log "asdf plugin update --all"
-assert_equals "$fake:$work/project/relbin" "$(cat "$work/asdf.path")" 'the step sees PATH made absolute'
-assert_equals "$fake:relbin" "$(cat "$work/custom.path")" 'PATH is put back after the step'
+for path in "$fake:relbin" "$fake::" ":$fake" "$fake:"; do
+	rm -f "$work/custom.path"
+	: >"$log"
+	extra_env=(PATH="$path")
+	(
+		cd "$work/project"
+		run --only asdf,custom_commands --show-skipped
+		expect_status 0
+	)
+	assert_contains "$out" 'asdf: skipped: asdf is not installed'
+	expect_log
+	assert_equals "$fake" "$(cat "$work/custom.path")" "PATH=$path: the custom command gets only the absolute entries"
+done
 # A starting folder with a colon in its name, or one that was removed,
 # cannot go into PATH: the relative entry is left out for the step, which
 # still runs in the home folder.

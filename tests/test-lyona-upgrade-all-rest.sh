@@ -245,7 +245,7 @@ assert_contains "$out" 'Lensfun has no newer database'
 run --only lensfun -n
 expect_status 0
 expect_log
-assert_contains "$out" "would run: sudo $fake/lensfun-update-data"
+assert_contains "$out" "would run: $fake/sudo $fake/lensfun-update-data"
 reset
 tool lensfun-update-data 'echo "Traceback (most recent call last):"; exit 1'
 run --only lensfun

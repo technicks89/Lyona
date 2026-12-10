@@ -235,10 +235,14 @@ StepResult step_lensfun(const StepContext &context)
 		return not_installed("lensfun-update-data");
 	// As root the system's database, else the user's. Its exit status 1 is
 	// also an uncaught error, so only its own message makes it a note.
-	std::vector<std::string> update;
-	if (config_bool(context.config, "lensfun", "use_sudo", false))
-		update = context.executor.sudo_prefix();
-	update.push_back(*tool);
+	std::vector<std::string> update = {*tool};
+	if (config_bool(context.config, "lensfun", "use_sudo", false)) {
+		// As root, the one in root_path() (#580).
+		auto rooted = context.executor.as_root(update);
+		if (!rooted)
+			return StepResult::failed(context.executor.not_in_root_path(update.front()) + " (lensfun.use_sudo)");
+		update = *rooted;
+	}
 	context.heading("Lensfun");
 	std::string note;
 	StepResult failed;
