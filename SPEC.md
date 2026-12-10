@@ -928,8 +928,8 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
 - **Steps:** `lyona`, then `system`, then `[commands]`, by default;
   `misc.first` and `misc.last` move steps. A step whose tool is not installed
   is skipped, with the reason under `--show-skipped`. `--list-steps` lists
-  every Topgrade 18.0.0 step name with its state: implemented, planned (with
-  its phase issue) or left out (it runs only on Windows, macOS,
+  every Topgrade 18.0.0 step name with its state: available (with what it
+  updates), planned or left out (it runs only on Windows, macOS,
   BSD or Debian; Topgrade 18 does not run it on Linux: `audit`, `tailscale`;
   the tool updates itself and has no command line for it: JetBrains
   Toolbox, Zed; the tool could not be identified: `sera`; or Topgrade 18

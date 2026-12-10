@@ -165,6 +165,18 @@ grep -Fq 'no key for clipboard history' "$work/out" && fail 'the notice came wit
 printf '%s\n' "$launcher" "$mine_v" "# $clipboard" >"$hotkeys"
 run --profile core >"$work/out" 2>&1
 grep -Fq 'no key for clipboard history' "$work/out" || fail 'a commented-out clipboard binding hid the notice'
+# #582: the same for Ctrl+Alt+Tab, when the migration could not add it.
+control=$(grep -F 'desc="Control center"' "$repo/config/hotkeys.toml")
+panel=$(grep -F 'desc="Keyboard to the panel"' "$repo/config/hotkeys.toml")
+mine_tab='  { mod="CTRL ALT",         key="Tab",     desc="Mine",                    func="spawn",       cmd="true" },'
+printf '%s\n' "$launcher" "$clipboard" "$control" "$mine_tab" >"$hotkeys"
+run --profile core >"$work/out" 2>&1
+grep -Fq 'desc="Keyboard to the panel"' "$hotkeys" && fail 'Ctrl+Alt+Tab was added over a binding the user had on it'
+grep -Fq 'hotkeys.toml has no key to move the keyboard onto the panel' "$work/out" ||
+	fail "no notice that the panel keyboard has no key: $(cat "$work/out")"
+printf '%s\n' "$launcher" "$clipboard" "$control" "$panel" >"$hotkeys"
+run --profile core >"$work/out" 2>&1
+grep -Fq 'no key to move the keyboard onto the panel' "$work/out" && fail 'the panel notice came with the key in place'
 printf '%s\n' "$launcher" "$mine_v" >"$hotkeys"
 grep -Fxq -- "$mine_v" "$hotkeys" || fail "the user's Super+V was not kept"
 # Written with spaces around "=", it is the same chord.

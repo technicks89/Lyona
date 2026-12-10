@@ -107,8 +107,8 @@ lyona-cachyos sync-packagekit` (see "CachyOS repositories and kernel" in
   ```
 
   Saving the file applies it through dwm's hot reload. Only Ghostty, kitty,
-  xfce4-terminal, st and xterm can be given the class; any other terminal,
-  Alacritty included, always tiles.
+  xfce4-terminal, Alacritty (if you installed it), st and xterm can be given
+  the class; any other terminal always tiles.
 
 ## Updating everything: lyona-upgrade-all
 

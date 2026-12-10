@@ -81,3 +81,15 @@ expect_log() {
 check_json() {
 	tool lyona-update "case \$1 in check) printf '%s\\n' '$1' ;; esac"
 }
+
+# listed_available WHERE: how many of the steps catalog.cpp marks Implemented
+# with WHERE ("phase 3b, #565") --list-steps (in $out) lists as available.
+# The phase stays in the catalog; the list says what a step updates (#582).
+listed_available() {
+	local name count=0
+	while IFS= read -r name; do
+		grep -q "^$name"$'\tavailable\t' "$out" && count=$((count + 1))
+	done < <(sed -n 's/^\t\t{"\([a-z0-9_]*\)", Coverage::Implemented, "'"$1"'"},$/\1/p' \
+		"$repo/lyona-upgrade-all/src/catalog.cpp")
+	printf '%s\n' "$count"
+}

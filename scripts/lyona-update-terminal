@@ -153,6 +153,9 @@ terminal_argv() { # TERMINAL CLASS COMMAND...
 	kitty) printf '%s\0' "$terminal" --class "$class" --title "$title" "$@" ;;
 	# Its own process, or --class is ignored when another window is open.
 	xfce4-terminal) printf '%s\0' "$terminal" --disable-server "--class=$class" "--title=$title" -x "$@" ;;
+	# Alacritty is no longer installed (#552), but stays a choice for anyone
+	# who installs it (#582): instance and class both.
+	alacritty) printf '%s\0' "$terminal" --class "$class,$class" --title "$title" -e "$@" ;;
 	st) printf '%s\0' "$terminal" -c "$class" -t "$title" -e "$@" ;;
 	xterm) printf '%s\0' "$terminal" -class "$class" -T "$title" -e "$@" ;;
 	*) printf '%s\0' "$terminal" -e "$@" ;;

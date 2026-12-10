@@ -72,7 +72,7 @@ EOF
 reset
 run --list-steps
 expect_status 0
-listed=$(grep -c $'\timplemented\tphase 3e, #568$' "$out" || true)
+listed=$(listed_available 'phase 3e, #568')
 assert_equals 27 "$listed" 'phase 3e steps listed as implemented'
 for name in audit tailscale sera; do
 	grep -q "^$name"$'\t'"left-out" "$out" || fail "$name is not listed as left out"

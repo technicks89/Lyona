@@ -39,7 +39,9 @@ Fixed:
 - a rollback lost the panel's widget choices (#520), or a command the
   rolled-back update removed;
 - saving one layout value in Settings reset every unsaved Super+H/L and
-  Super+I/D change (#515).
+  Super+I/D change (#515);
+- `lyona-upgrade-all` says why a check failed, under the right step, and the
+  update terminal floats with Alacritty again (#582).
 
 `CHANGELOG.md` has the complete list.
 
@@ -90,7 +92,8 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
   - `terminal = "alacritty"` in `hotkeys.toml` becomes `dwm-terminal` while it
     is still the shipped default, keeping a `.bak.DATE` copy;
   - the **Ctrl+Alt+Tab** binding is added when no key of yours uses that chord
-    and your Super+Alt+F1 line is still the shipped default;
+    and your Super+Alt+F1 line is still the shipped default, and the update
+    says so when it cannot be added (#582);
   - updates made by this release on keep `panel-widgets.conf` with their
     backup (#520); the backup taken by this first update, made by beta.2's
     code, does not hold it;

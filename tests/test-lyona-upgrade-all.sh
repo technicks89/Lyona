@@ -38,13 +38,14 @@ fixture=$repo/tests/fixtures/topgrade-18.0.0-steps.txt
 cut -f1 "$out" | grep -vx lyona >"$work/listed"
 diff -u "$fixture" "$work/listed" >"$work/diff" ||
 	fail "the step list differs from Topgrade 18.0.0's: $(cat "$work/diff")"
-grep -Eqv $'^[a-z0-9_]+\t(implemented|planned|left-out)\t.+$' "$out" &&
-	fail "a --list-steps line is malformed: $(grep -Ev $'^[a-z0-9_]+\t(implemented|planned|left-out)\t.+$' "$out" | awk 'NR == 1')"
+grep -Eqv $'^[a-z0-9_]+\t(available|planned|left-out)\t.+$' "$out" &&
+	fail "a --list-steps line is malformed: $(grep -Ev $'^[a-z0-9_]+\t(available|planned|left-out)\t.+$' "$out" | awk 'NR == 1')"
 for name in lyona system self_update custom_commands; do
-	assert_matches "$out" "^$name"$'\t'"implemented"$'\t'
+	assert_matches "$out" "^$name"$'\t'"available"$'\t'
 done
-grep -E $'\tplanned\t' "$out" | grep -Ev $'\t#56[4-8]$' &&
-	fail 'a planned step names no phase issue (#564-#568)'
+# What a step updates, not the phase it was written in (#582).
+assert_contains "$out" $'skills\tavailable\tSkills'
+grep -q 'phase 3\|#56[4-9]' "$out" && fail "--list-steps shows internal phase names: $(grep -m1 'phase 3\|#56[4-9]' "$out")"
 # A newer Topgrade on this machine: every step it lists must be in the list.
 if command -v topgrade >/dev/null 2>&1; then
 	topgrade --help 2>/dev/null |
@@ -287,6 +288,12 @@ tool lyona-update 'exit 3'
 run --only lyona
 expect_status 1
 assert_contains "$out" 'Lyona: FAILED (lyona-update check failed)'
+# With what lyona-update said (#582).
+reset
+tool lyona-update 'echo "lyona-update: cannot reach the update server" >&2; exit 3'
+run --only lyona
+expect_status 1
+assert_contains "$out" 'Lyona: FAILED (lyona-update check failed: lyona-update: cannot reach the update server)'
 
 # lyona runs before system, and --disable lyona drops it.
 reset

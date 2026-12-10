@@ -21,6 +21,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -184,13 +185,26 @@ int edit_config(const std::string &path)
 	return executor.run({argv}).ok() ? kOk : kFailed;
 }
 
+// NAME, available/planned/left-out, then what it updates (its title) or why
+// it is left out. The phase and issue a step was written in stay in the
+// catalog, for the code and tests (#582).
 int list_steps()
 {
+	std::map<std::string, std::string> titles;
+	for (const auto &step : implemented_steps())
+		titles[step.name] = step.title;
 	for (const auto &entry : catalog()) {
-		const char *state = entry.coverage == Coverage::Implemented ? "implemented"
+		const char *state = entry.coverage == Coverage::Implemented ? "available"
 			: entry.coverage == Coverage::Planned                ? "planned"
 									     : "left-out";
-		std::cout << entry.name << '\t' << state << '\t' << entry.where << '\n';
+		std::string text = entry.where;
+		if (entry.coverage == Coverage::Implemented) {
+			auto found = titles.find(entry.name);
+			text = found != titles.end() ? found->second : entry.name;
+		} else if (entry.coverage == Coverage::Planned) {
+			text = "not written yet";
+		}
+		std::cout << entry.name << '\t' << state << '\t' << text << '\n';
 	}
 	return kOk;
 }
@@ -263,7 +277,7 @@ int main(int argc, char **argv)
 		"Show every command run (-vv: and every check)");
 	app.add_flag("--edit-config", options.edit_config, "Open the configuration file in $VISUAL or $EDITOR");
 	app.add_flag("--config-reference", options.config_reference, "Print every configuration key");
-	app.add_flag("--list-steps", options.list_steps, "List every step and whether it is written yet");
+	app.add_flag("--list-steps", options.list_steps, "List every step: what it updates, or why it is left out");
 
 	try {
 		app.parse(argc, argv);
@@ -455,7 +469,12 @@ int main(int argc, char **argv)
 			StepResult result = step.run(context);
 			if (result.outcome != Outcome::Failed)
 				return {step.title, result};
-			std::cerr << "lyona-upgrade-all: " << step.title << " failed: " << result.detail << '\n';
+			// Under the step's own heading, also when it failed before
+			// printing one (a check), not the previous step's (#582).
+			heading(step.title);
+			std::cout.flush();
+			std::cerr << "lyona-upgrade-all: " << step.title
+				  << (run_type == RunType::Dry ? " check failed: " : " failed: ") << result.detail << '\n';
 			if (result.interrupted) {
 				char c = ask("Stopped by Ctrl-C. [r]etry, [c]ontinue with the next step, or [q]uit? [q]", "rcq", 'q');
 				if (c == 'r')
@@ -551,7 +570,8 @@ int main(int argc, char **argv)
 			std::cout << '\n';
 			continue;
 		}
-		std::cout << entry.title << ": FAILED (" << result.detail << ')';
+		// A dry run runs only checks: a failure there is a check's (#582).
+		std::cout << entry.title << (run_type == RunType::Dry ? ": CHECK FAILED (" : ": FAILED (") << result.detail << ')';
 		if (entry.ignored)
 			std::cout << ", ignored (misc.ignore_failures)";
 		else

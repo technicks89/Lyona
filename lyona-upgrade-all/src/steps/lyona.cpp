@@ -3,7 +3,7 @@
 // Sources: Lyona's own scripts/lyona-update (`check --json` and its states;
 // `apply --yes`) and SPEC. Nothing of Topgrade's: this step is
 // Lyona's own.
-#include "../steps.hpp"
+#include "common.hpp"
 
 #include <regex>
 
@@ -39,11 +39,13 @@ StepResult step_lyona(const StepContext &context)
 	if (!helper)
 		return StepResult::skipped("lyona-update is not installed");
 
-	Captured check = context.executor.capture({*helper, "check", "--json"});
+	Captured check = context.executor.capture_apart({*helper, "check", "--json"});
 	if (check.exit.interrupted)
 		return StepResult::failed("lyona-update check was stopped by Ctrl-C", true);
-	if (!check.ok())
-		return StepResult::failed("lyona-update check failed");
+	if (!check.ok()) {
+		std::string why = error_line(check.error);
+		return StepResult::failed("lyona-update check failed" + (why.empty() ? std::string() : ": " + why));
+	}
 	std::string state = json_string(check.output, "state");
 	std::string message = json_string(check.output, "message");
 	if (state.empty())

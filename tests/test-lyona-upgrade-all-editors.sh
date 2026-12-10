@@ -86,7 +86,7 @@ EOF
 reset
 run --list-steps
 expect_status 0
-listed=$(grep -c $'\timplemented\tphase 3b, #565$' "$out" || true)
+listed=$(listed_available 'phase 3b, #565')
 assert_equals 31 "$listed" 'editor steps listed as implemented'
 assert_contains "$out" $'jetbrains_toolbox\tleft-out\tis the Toolbox App, which updates itself'
 assert_contains "$out" $'zed\tleft-out\tupdates itself, or through the package manager'

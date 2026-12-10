@@ -119,7 +119,7 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   gives a bar the keyboard when it asks while it says it takes input and no
   fullscreen window covers its monitor. An
   existing `hotkeys.toml` gets the key on the next update when `Ctrl+Alt+Tab`
-  is free.
+  is free, and the update says so when it cannot add it (#582).
 
 ### Changed
 
@@ -224,6 +224,17 @@ finger (#535), and fullscreen fixes in dwm (#533). See
 
 ### Fixed
 
+- `lyona-upgrade-all` says why a step's check failed: the tool's error line
+  from its standard error, which it threw away ("gh extension list exited
+  with 4: To get started with GitHub CLI, please run: gh auth login"). The
+  failure prints under the step's own heading, not the previous step's, and
+  a dry run says "check failed", since it runs only checks. `--list-steps`
+  says what each available step updates, instead of the phase it was written
+  in: `NAME`, `available`, `planned` or `left-out`, then its title or why it
+  is left out (#582).
+- The update terminal Settings > System opens floats with Alacritty too, for
+  anyone who installs it themselves; #552 had dropped its window class
+  (#582).
 - `lyona-update rollback` puts back a command the rolled-back update removed
   because its release retired it (such as `install-topgrade`). The backup
   before an update held only the commands the new release installs. This

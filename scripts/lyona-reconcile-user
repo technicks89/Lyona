@@ -209,6 +209,14 @@ clipboard_key_notice() {
 	warn "hotkeys.toml has no key for clipboard history (Super+V was taken, or your launcher key is your own). It is in the command menu; to add a key, see docs/src/keybinds.md."
 }
 
+# The same for the panel keyboard (#582): the migration adds Ctrl+Alt+Tab only
+# when it is free and the Super+Alt+F1 line is a shipped default.
+panel_key_notice() {
+	awk '!/^[[:space:]]*#/ && index($0, "\"panel\", \"keyboard\"") { found = 1; exit }
+		END { exit !found }' "$1" 2>/dev/null && return 0
+	warn "hotkeys.toml has no key to move the keyboard onto the panel (Ctrl+Alt+Tab was taken, or your Super+Alt+F1 key is your own). To add one, see \"The panel from the keyboard\" in docs/src/keybinds.md."
+}
+
 migrate_hotkeys() {
 	local file=$config_home/lyona/hotkeys.toml table=$script_dir/hotkeys-migrations tmp count backup
 	[[ -f $file && ! -L $file ]] || return 0
@@ -225,6 +233,7 @@ migrate_hotkeys() {
 	if [[ $count == 0 ]] || cmp -s "$tmp" "$file"; then
 		rm -f -- "$tmp"
 		clipboard_key_notice "$file"
+		panel_key_notice "$file"
 		return 0
 	fi
 	backup=$file.bak.$(date +%Y%m%d-%H%M%S)
@@ -233,6 +242,7 @@ migrate_hotkeys() {
 	mv -fT -- "$tmp" "$file"
 	ok "Moved $count key binding(s) in hotkeys.toml to this release's defaults; your own changes are kept (previous file: $backup)."
 	clipboard_key_notice "$file"
+	panel_key_notice "$file"
 }
 
 # add_window_rules FILE TABLE: FILE with each rule of TABLE whose title (or,
