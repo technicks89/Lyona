@@ -424,9 +424,11 @@ StepResult step_skills(const StepContext &context)
 		std::string version = config_string(context.config, "skills", "version", kSkillsVersion);
 		// A release number (semver): MAJOR.MINOR.PATCH, and an optional
 		// pre-release of dot-separated identifiers (1.11.0-rc.1, -rc-1),
-		// none empty. Its syntax only: npm says whether it exists.
+		// none empty, a numeric one without leading zeros (-01 is not one).
+		// Its syntax only: npm says whether it exists.
 		static const std::regex version_pattern(
-			R"re((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)re");
+			R"re((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))re"
+			R"re((-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?)re");
 		if (!std::regex_match(version, version_pattern))
 			return StepResult::failed("[skills] version must be a release such as " + std::string(kSkillsVersion) +
 						  ", not \"" + version + "\"");
