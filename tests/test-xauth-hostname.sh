@@ -25,34 +25,41 @@ unshare -Ur --uts python3 -I -c 'import socket; socket.sethostname("lyona-probe"
 	exit 0
 }
 
-# A display number nothing uses.
-number=
-for candidate in $(seq 90 140); do
-	[[ -e /tmp/.X11-unix/X$candidate || -e /tmp/.X$candidate-lock ]] || {
-		number=$candidate
-		break
-	}
-done
-[[ -n $number ]] || fail 'no free X display number'
-
 cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 stale=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 old_name=lyona-before
 new_name=lyona-after
-xauth -q -f "$work/server" add ":$number" . "$cookie" 2>/dev/null
-Xvfb ":$number" -auth "$work/server" -nolisten tcp >/dev/null 2>&1 &
-xvfb=$!
-cleanup_add "kill $xvfb 2>/dev/null || :"
-for _ in $(seq 100); do
-	[[ -e /tmp/.X11-unix/X$number ]] && break
-	sleep 0.05
+
+# A private Xvfb on a display number nothing uses. Another test can take the
+# same number between the check and the start: then this Xvfb exits, and the
+# next number is tried. Ready only once a client gets in with this run's
+# cookie, so a competing server is never mistaken for it.
+number=
+for candidate in $(seq 90 140); do
+	[[ -e /tmp/.X11-unix/X$candidate || -e /tmp/.X$candidate-lock ]] && continue
+	rm -f "$work/server"
+	xauth -q -f "$work/server" add ":$candidate" . "$cookie" 2>/dev/null
+	Xvfb ":$candidate" -auth "$work/server" -nolisten tcp >/dev/null 2>&1 &
+	xvfb=$!
+	cleanup_add "kill $xvfb 2>/dev/null || :"
+	for _ in $(seq 100); do
+		kill -0 "$xvfb" 2>/dev/null || break
+		if XAUTHORITY=$work/server xprop -display ":$candidate" -root -len 0 WM_NAME >/dev/null 2>&1; then
+			number=$candidate
+			break
+		fi
+		sleep 0.05
+	done
+	[[ -n $number ]] && break
+	kill "$xvfb" 2>/dev/null || :
+	wait "$xvfb" 2>/dev/null || :
 done
-[[ -e /tmp/.X11-unix/X$number ]] || fail "Xvfb :$number did not start"
+[[ -n $number ]] || fail 'no private Xvfb could start'
 
 as_host() { # NAME COMMAND...: COMMAND with the host name NAME, as the session runs it
 	local name=$1
 	shift
-	env -i PATH="$PATH" HOME="$work/home" DISPLAY=":$number" XAUTHORITY="$work/client" \
+	env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work/tmp" DISPLAY=":$number" XAUTHORITY="$work/client" \
 		unshare -Ur --uts python3 -I -c '
 import os, socket, sys
 socket.sethostname(sys.argv[1])
@@ -62,7 +69,7 @@ os.execvp(sys.argv[2], sys.argv[2:])
 connects() { # NAME: whether a new client gets in with the host name NAME
 	as_host "$1" xprop -root -len 0 WM_NAME >/dev/null 2>&1
 }
-mkdir -p "$work/home"
+mkdir -p "$work/home" "$work/tmp"
 
 # The session's file: the cookie under the old name, and a stale one from an
 # earlier session under another, which the server does not take.
@@ -98,5 +105,8 @@ result=$(as_host "$new_name" "$helper" xauth-hostname)
 result=$(env -i PATH="$PATH" HOME="$work/home" DISPLAY="otherhost:$number" XAUTHORITY="$work/client" \
 	"$helper" xauth-hostname)
 [[ $result == $'xauth-hostname\tskipped' ]] || fail "xauth-hostname with a remote display: got $result"
+
+# The copies of the cookie it tried with are gone.
+[[ -z $(find "$work/tmp" -mindepth 1 -print -quit) ]] || fail "xauth-hostname left files behind: $(ls "$work/tmp")"
 
 printf 'X cookie after a host name change: PASS\n'

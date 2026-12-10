@@ -251,7 +251,11 @@ cat >"$case_dir/bin/autorandr" <<'SH'
 #!/bin/sh
 case $1 in
 --detected) cat "$STUB_DIR/detected" 2>/dev/null ;;
---change) printf 'autorandr %s\n' "$*" >>"$STUB_DIR/calls" ;;
+--change)
+	printf 'autorandr %s\n' "$*" >>"$STUB_DIR/calls"
+	[ ! -e "$STUB_DIR/autorandr-partial" ] || { cp "$STUB_DIR/autorandr-partial" "$STUB_DIR/current"; exit 1; }
+	[ ! -e "$STUB_DIR/autorandr-fails" ] || exit 1
+	;;
 esac
 SH
 chmod +x "$case_dir/bin/autorandr"
@@ -280,6 +284,37 @@ for profiles in "$case_dir/config/autorandr" "$case_dir/home/.autorandr"; do
 	[[ ! -e $case_dir/applied ]] || fail "$case_name: lid-sync applied its own layout over the default profile"
 	rm -rf "$profiles/default"
 done
+# A "default" that links to a virtual profile (horizontal) counts too (in
+# ~/.autorandr, which the loop left).
+ln -s horizontal "$case_dir/home/.autorandr/default"
+: >"$case_dir/calls"
+run_lid lid-sync >"$case_dir/out" 2>&1 || fail "$case_name: lid-sync failed" "$case_dir/out"
+expect_result autorandr
+grep -Fxq 'autorandr --change --default default' "$case_dir/calls" ||
+	fail "$case_name: a default linked to a virtual profile was not applied" "$case_dir/calls"
+rm -f "$case_dir/home/.autorandr/default"
+# autorandr fails to apply the profile: the lid rules apply instead, and the
+# failure is logged, not reported as the profile (#579).
+printf 'docked-closed\n' >"$case_dir/detected"
+: >"$case_dir/autorandr-fails"
+: >"$case_dir/calls"
+rm -f "$case_dir/applied" "$(marker)" "$case_dir/logged"
+run_lid lid-sync >"$case_dir/out" 2>&1 || fail "$case_name: lid-sync failed" "$case_dir/out"
+expect_result applied rules
+grep -Fq 'autorandr --change failed (1)' "$case_dir/logged" ||
+	fail "$case_name: the failed autorandr was not logged" "$case_dir/logged"
+rm -f "$case_dir/autorandr-fails"
+# autorandr changes part of the layout, then fails: the rules work from the
+# layout it left, not the one read before. Here the monitor, off before, is
+# on at 1920x1080: it stays so, and only the built-in display goes off.
+printf '%s\n' 'eDP-1 --primary --mode 1920x1200 --rate 60.00 --pos 0x0 --rotate normal' 'HDMI-1 --off' >"$case_dir/current"
+printf '%s\n' 'eDP-1 --primary --mode 1920x1200 --rate 60.00 --pos 0x0 --rotate normal' \
+	'HDMI-1 --mode 1920x1080 --rate 60.00 --pos 1920x0 --rotate normal' >"$case_dir/autorandr-partial"
+rm -f "$case_dir/applied" "$(marker)"
+run_lid lid-sync >"$case_dir/out" 2>&1 || fail "$case_name: lid-sync failed" "$case_dir/out"
+expect_applied 'eDP-1 --off' 'HDMI-1 --mode 1920x1080 --rate 60.00 --pos 1920x0 --rotate normal --primary'
+rm -f "$case_dir/autorandr-partial"
+: >"$case_dir/detected"
 # ~/.autorandr hides the XDG folder, as autorandr has it.
 mkdir -p "$case_dir/config/autorandr/default"
 : >"$case_dir/calls"
@@ -534,5 +569,50 @@ for ending in display TERM HUP; do
 	! kill -0 "$slow_child" 2>/dev/null || fail "dwm-lid-watch ($ending): left what lid-sync started running"
 	wait "$slow_watcher" 2>/dev/null || :
 done
+
+# The real lid-sync, with an autorandr that hangs: it runs under timeout,
+# which would put itself in a process group of its own unless --foreground.
+# Stopping the watcher must still end it and autorandr (#579).
+case_name='watcher stop, timed autorandr'
+new_case timed true
+command cp -f "$work/closed-docked/query" "$case_dir/query"
+command cp -f "$work/closed-docked/current" "$case_dir/current"
+cat >"$case_dir/bin/autorandr" <<'SH'
+#!/bin/sh
+case $1 in
+--detected) echo docked-closed ;;
+--change) printf '%s\n' "$$" >"$STUB_DIR/autorandr.pid"; exec sleep 120 ;;
+esac
+SH
+chmod +x "$case_dir/bin/autorandr"
+{
+	printf '#!/bin/sh\n'
+	printf 'exec env PATH=%q STUB_DIR=%q DISPLAY=:99 HOME=%q XDG_RUNTIME_DIR=%q XDG_CONFIG_HOME=%q XDG_STATE_HOME=%q ' \
+		"$case_dir/bin:$work/bin:$PATH" "$case_dir" "$case_dir/home" "$case_dir/run" "$case_dir/config" "$case_dir/state"
+	printf 'DWM_DISPLAY_SETUP=%q DWM_DISPLAY_PICOM_HELPER=%q DWM_DISPLAY_KEPT_LAYOUT=%q DWM_DPI_RESOURCES=%q ' \
+		"$work/setup" "$work/picom" "$case_dir/kept.conf" "$case_dir/dpi.Xresources"
+	printf 'DWM_XSETTINGS_CONFIG=%q %q "$@"\n' "$case_dir/xsettingsd.conf" "$helper"
+} >"$case_dir/real-helper"
+chmod +x "$case_dir/real-helper"
+: >"$wdir/x-alive"
+env PATH="$wdir/bin:$work/bin:$PATH" STUB_DIR="$wdir" DISPLAY=:95 XDG_RUNTIME_DIR="$wdir/run" \
+	DWM_LID_WATCH_DRM_DIR="$wdir/drm" DWM_LID_WATCH_HELPER="$case_dir/real-helper" DWM_LID_WATCH_SETTLE=0.1 \
+	"$watch" &
+timed_watcher=$!
+cleanup_add "kill $timed_watcher 2>/dev/null || :"
+for _ in $(seq 200); do
+	[[ -s $case_dir/autorandr.pid ]] && break
+	sleep 0.05
+done
+[[ -s $case_dir/autorandr.pid ]] || fail "$case_name: lid-sync never ran autorandr --change"
+hung=$(cat "$case_dir/autorandr.pid")
+cleanup_add "kill $hung 2>/dev/null || :"
+kill -TERM "$timed_watcher"
+for _ in $(seq 100); do
+	kill -0 "$hung" 2>/dev/null || break
+	sleep 0.05
+done
+! kill -0 "$hung" 2>/dev/null || fail "$case_name: autorandr, run under timeout, outlived the watcher"
+wait "$timed_watcher" 2>/dev/null || :
 
 printf 'Laptop lid and built-in display: PASS\n'

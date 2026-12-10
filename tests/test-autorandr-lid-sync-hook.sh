@@ -62,6 +62,18 @@ expect 0 "the service's run, watcher running" "${batch[@]}"
 expect 1 "lid-sync's own run (no AUTORANDR_BATCH_PID)" DISPLAY=:0
 expect 1 'another display' AUTORANDR_BATCH_PID=4242 DISPLAY=:1
 expect 1 'no DISPLAY' AUTORANDR_BATCH_PID=4242
+# The lid rules turned off (follow_lid=false): lid-sync applies nothing, so
+# autorandr keeps the change.
+mkdir -p "$work/config/lyona"
+for off in false off no 0 ' FALSE '; do
+	printf 'follow_lid=%s\n' "$off" >"$work/config/lyona/display.conf"
+	expect 1 "follow_lid=$off" "${batch[@]}" XDG_CONFIG_HOME="$work/config"
+done
+printf 'follow_lid=true\n' >"$work/config/lyona/display.conf"
+expect 0 'follow_lid=true' "${batch[@]}" XDG_CONFIG_HOME="$work/config"
+mkdir -p "$work/home/.config/lyona"
+printf 'follow_lid=false\n' >"$work/home/.config/lyona/display.conf"
+expect 1 'follow_lid=false under HOME' "${batch[@]}" HOME="$work/home"
 # Never as root (#529).
 cat >"$work/bin/id" <<'SH'
 #!/bin/sh

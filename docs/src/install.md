@@ -860,10 +860,14 @@ While `dwm-lid-watch` runs, `lid-sync` is the only program that changes the
 layout on hotplug (#579): autorandr's udev rule also starts
 `autorandr.service`, and the installed hook
 `/etc/xdg/autorandr/block.d/40-lyona-lid-sync` blocks that service run's
-profiles for a display whose watcher holds its lock. `lid-sync` calls
-`autorandr --change` itself when a profile matches, adding
-`--default default` when you have a `default` profile, as the service would.
-An `autorandr` you run yourself is never blocked.
+profiles for a display whose watcher holds its lock, unless the lid rules are
+off. `lid-sync` calls `autorandr --change` itself when a profile matches,
+adding `--default default` when you have a `default` profile (a folder or a
+link), as the service would; when that fails, it applies the lid rules
+instead. An `autorandr` you run yourself is never blocked. One case is left:
+autorandr's `--default default` fallback ignores block hooks, so with a
+`default` profile and no other match the service applies it as well. Both
+arrive at the same layout, but it can be applied twice.
 
 `xauth-hostname` adds the X session's cookie under the current host name when
 a host name change left it only under the old one (#579): the display manager

@@ -7,10 +7,15 @@
 # profile for the service's run, so lid-sync is the only owner; lid-sync's own
 # autorandr call, and any you run yourself, are not batch runs and go through.
 # On a machine without a built-in display no lid watcher runs, and autorandr
-# stays in charge.
+# stays in charge; so it does with the lid rules turned off (follow_lid=false),
+# when lid-sync applies nothing.
 #
 # autorandr blocks a profile when a block script exits 0. Anything in doubt
-# exits 1: a failing hook must never take autorandr away.
+# exits 1: a failing hook must never take autorandr away. Its --default
+# fallback ignores block scripts: with a "default" profile and no other
+# match, the service still applies it, and so does lid-sync, so both arrive
+# at the same layout (a choice made in #579, over ending the service's run
+# from a preswitch hook or changing the service).
 #
 # Installed as /etc/xdg/autorandr/block.d/40-lyona-lid-sync.
 set -u
@@ -24,6 +29,19 @@ uid=$(id -u)
 [ -n "${DISPLAY:-}" ] || exit 1
 command -v flock >/dev/null 2>&1 || exit 1
 runtime=${LYONA_AUTORANDR_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$uid}}
+
+# With the lid rules turned off (follow_lid=false in display.conf, the
+# Laptop lid switch), lid-sync applies nothing: autorandr keeps the change.
+# Read as dwm-settings-display reads it.
+config=${DWM_DISPLAY_CONFIG:-${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/lyona/display.conf}
+if [ -f "$config" ]; then
+	follow=$(awk -F= '
+		{ key = $1; gsub(/[[:space:]]/, "", key) }
+		key == "follow_lid" { value = $2; gsub(/^[[:space:]]+|[[:space:]]+$/, "", value) }
+		END { print tolower(value) }
+	' "$config" 2>/dev/null) || follow=
+	case $follow in false | off | no | 0) exit 1 ;; esac
+fi
 
 # dwm-lid-watch holds its display's lock for its life. autorandr hands the
 # session's DISPLAY on without a screen number, so the name with ".0" is tried

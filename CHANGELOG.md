@@ -44,9 +44,10 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   off. On by default: turn it off with the new **Laptop lid** switch in
   Settings > Displays, or `follow_lid=false` in `~/.config/lyona/display.conf`
   (#549). Lyona is then the only program that changes the layout on hotplug:
-  an autorandr hook leaves the change from autorandr's own service to it. The
-  lid watcher runs only on a computer with a built-in display, and stops what
-  it started at logout (#579).
+  an autorandr hook leaves the change from autorandr's own service to it,
+  except with the switch off. A profile autorandr fails to apply falls back to
+  the lid rules. The lid watcher runs only on a computer with a built-in
+  display, and stops what it started at logout (#579).
 - `lyona-upgrade-all`, Lyona's own replacement for Topgrade, which every
   install now has (#551, #563, #569): run it in a terminal to update
   everything installed in one go (`man lyona-upgrade-all`). It takes Topgrade's

@@ -60,7 +60,8 @@ unplugging the last one turns it back on. It is on by default; the
 On a laptop, Lyona alone changes the layout when a monitor is plugged in or
 out: autorandr's own service, which udev also starts then, leaves the change
 to Lyona, so the layout changes once, not twice. On a computer without a
-built-in display, autorandr's service handles it as usual.
+built-in display, or with the **Laptop lid** switch off, autorandr's service
+handles it as usual.
 
 The Displays section also sets display scaling. Enter an Xft DPI between 72 and
 384, or use the 100%, 125%, 150%, 175%, and 200% presets. Applying writes

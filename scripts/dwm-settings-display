@@ -1094,7 +1094,7 @@ lid_geometry() {
 # server takes) or skipped (not a local display, or no xauth or xprop).
 xauth_hostname() {
 	local file=${XAUTHORITY:-${HOME:-/nonexistent}/.Xauthority} display=${DISPLAY:-} number host host_hex
-	local work family num number_hex rest candidate status=0
+	local family num number_hex rest candidate status=0
 	local -A tried=()
 	case $display in
 	:* | unix:*) number=${display#*:} number=${number%%.*} ;;
@@ -1113,7 +1113,12 @@ xauth_hostname() {
 	host=$(uname -n)
 	host_hex=$(printf '%s' "$host" | od -An -tx1 -v | tr -d ' \n')
 	number_hex=$(printf '%s' "$number" | od -An -tx1 -v | tr -d ' \n')
-	work=$(mktemp -d) || return 1
+	# Holds a copy of the cookie: removed however this ends (the action is
+	# the process's last).
+	xauth_work=$(mktemp -d) || return 1
+	trap 'rm -rf -- "$xauth_work"' EXIT
+	trap 'exit 143' HUP INT TERM
+	local work=$xauth_work
 	# nlist: family addrlen addr numlen num namelen name datalen data, in hex;
 	# FamilyLocal is 0100.
 	while read -r family _ _ _ num rest; do
@@ -1179,17 +1184,25 @@ lid_sync_in() {
 	fi
 	[[ ! -f $lid_seen ]] || seen=$(head -n 1 "$lid_seen")
 	! lid_is_closed || closed=1
-	"$setup_helper" capture >"$work/current" 2>/dev/null || return 1
-	while IFS= read -r line; do
-		[[ -n $line ]] && lines[${line%% *}]=$line
-	done <"$work/current"
+	# The layout now: each output's line, and whether any built-in or external
+	# display is on. Read again after a failed autorandr, which can leave it
+	# half changed.
+	read_layout() {
+		"$setup_helper" capture >"$work/current" 2>/dev/null || return 1
+		lines=()
+		internal_on=0 external_on=0
+		while IFS= read -r line; do
+			[[ -n $line ]] && lines[${line%% *}]=$line
+		done <"$work/current"
+		for output in "${internals[@]}"; do
+			[[ ${lines[$output]:-} == *" --off" ]] || internal_on=1
+		done
+		for output in "${externals[@]}"; do
+			[[ ${lines[$output]:-} == *" --off" ]] || external_on=1
+		done
+	}
+	read_layout || return 1
 	connected_key=$(printf '%s\n' "${connected[@]}" | sort | tr '\n' ' ')
-	for output in "${internals[@]}"; do
-		[[ ${lines[$output]:-} == *" --off" ]] || internal_on=1
-	done
-	for output in "${externals[@]}"; do
-		[[ ${lines[$output]:-} == *" --off" ]] || external_on=1
-	done
 
 	# The built-in display about to go off, recorded first.
 	record_lid_off() {
@@ -1204,11 +1217,28 @@ lid_sync_in() {
 	local autorandr_dir=$config_home/autorandr
 	local -a autorandr_change=(autorandr --change)
 	[[ ! -d ${HOME:-/nonexistent}/.autorandr ]] || autorandr_dir=$HOME/.autorandr
-	[[ ! -d $autorandr_dir/default ]] || autorandr_change+=(--default default)
+	# A profile is a folder, or a link to one or to a virtual profile
+	# (horizontal and the like), as autorandr has it.
+	[[ ! -d $autorandr_dir/default && ! -L $autorandr_dir/default ]] || autorandr_change+=(--default default)
+	# timeout --foreground stays in this process group, so the lid watcher's
+	# stop at logout reaches it and autorandr (#579); a plain timeout puts
+	# itself in a group of its own.
+	local autorandr_status=
 	if command -v autorandr >/dev/null 2>&1 &&
-		{ ((${#autorandr_change[@]} > 2)) || [[ -n $(timeout 15 autorandr --detected 2>/dev/null) ]]; }; then
+		{ ((${#autorandr_change[@]} > 2)) ||
+			[[ -n $(timeout --foreground 15 autorandr --detected 2>/dev/null) ]]; }; then
 		((closed && internal_on && ${#externals[@]} > 0)) && record_lid_off
-		timeout 60 "${autorandr_change[@]}" >/dev/null 2>&1 || :
+		autorandr_status=0
+		timeout --foreground 60 "${autorandr_change[@]}" >/dev/null 2>&1 || autorandr_status=$?
+		# The profile did not apply: the lid rules below do instead, rather
+		# than leave the layout as it was and call it done (#579), from the
+		# layout autorandr left.
+		if ((autorandr_status != 0)); then
+			lid_note "autorandr --change failed ($autorandr_status): applied the lid rules instead"
+			read_layout || return 1
+		fi
+	fi
+	if [[ $autorandr_status == 0 ]]; then
 		lid_seen_update
 		apply_saved_dpi >/dev/null 2>&1 || :
 		lid_note "the lid or the monitors changed: applied the matching autorandr profile, or its default"
