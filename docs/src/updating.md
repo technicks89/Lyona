@@ -117,7 +117,8 @@ release; an update builds it when its two header packages are installed (below).
 
 **Updated from an earlier release and the command is missing?** It is built
 from source and needs two header packages. Without them the update installs
-everything else and says so. Install them, and the next update builds it:
+everything else and leaves it out; the update from 2026.11.0-beta.2 does not
+say so, later ones do. Install them, and the next update builds it:
 
 ```sh
 sudo pacman -S --needed tomlplusplus cli11

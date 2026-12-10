@@ -8,7 +8,7 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
-## [2026.12.0-beta.1] - 2026-12-09
+## [2026.12.0-beta.1] - 2026-12-10
 
 Eleventh beta of the Arch Linux line, and the third for aarch64. It also carries
 2026.11.0-beta.3, which was prepared but never published. New since
@@ -332,9 +332,10 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   out and back in to finish", and a success with a note stays until dismissed.
 - A rollback lost the panel's widget choices when the older release could not
   read the newer file: beta.1 rejects beta.2's `panel-widgets.conf` (protocol
-  1.1), and its first panel change replaced it (#520). Each update now keeps
-  `~/.config/lyona/panel-widgets.conf` with its backup, and a rollback puts it
-  back. Backups made before this have no copy, so the beta.2 to beta.1 caveat
+  1.1), and its first panel change replaced it (#520). Updates made by this
+  release on keep `~/.config/lyona/panel-widgets.conf` with their backup, and
+  a rollback puts it back. Backups made before this, including the one the
+  first update from beta.2 takes with beta.2's code, have no copy, so the beta.2 to beta.1 caveat
   stays, now described accurately in the beta.2 release notes.
 - `make check-shell-contracts` stopped checking the documents
   `.github/AGENTS.md` cites when the file moved from the repository root, and
@@ -386,10 +387,12 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   longer lists it). The update also adds the swallowing rules for Ghostty and
   xfce4-terminal to `~/.config/lyona/window-rules.toml`, unless it has a rule
   for their class already.
-- `lyona-update` installs no packages: it says which of the new terminals
-  (`ghostty kitty xfce4-terminal mesa-utils tmux`) are missing, with the
-  `sudo pacman -S --needed` line. Until they are installed, `Super`+`X` opens
-  another terminal that is, Alacritty included.
+- Install the new packages yourself: no update installs them.
+  `sudo pacman -S --needed ghostty kitty xfce4-terminal mesa-utils tmux tomlplusplus cli11`
+  (leave out `ghostty` on aarch64). The first update from 2026.11.0-beta.2 is
+  checked by beta.2's `lyona-update`, which does not look for them, so it does
+  not name them; later updates do. Until the terminals are installed,
+  `Super`+`X` opens another terminal that is, Alacritty included.
 - Packages are never removed for you. Alacritty, Starship, zoxide, bat and
   arch-audit stay installed until you remove them; if nothing else of yours
   uses them: `sudo pacman -Rns alacritty starship zoxide bat arch-audit`.
@@ -408,9 +411,9 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   Troubleshooting, "Terminal Won't Open".
 - `lyona-upgrade-all` is built from source with the rest of Lyona, and needs
   two header packages: `sudo pacman -S --needed tomlplusplus cli11`. An update
-  without them still installs everything else, says they are missing, and
-  leaves `lyona-upgrade-all` out; the next update after you install them
-  builds it. It adds about 30 seconds to an update on a 12-core machine,
+  without them still installs everything else and leaves `lyona-upgrade-all`
+  out (from this release on it also says they are missing); the next update
+  after you install them builds it. It adds about 30 seconds to an update on a 12-core machine,
   more on a slower one: an update builds a release twice, once to check it and
   once as root to install it (#569).
 - A `topgrade-bin` an earlier install put on the system stays, as your own

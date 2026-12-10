@@ -117,12 +117,8 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
 
 ## Qualification status
 
-**Before publication:**
-- **The full suite on this release commit,** on GitHub's x86_64 and aarch64
-  runners.
-- **The Raspberry Pi 4 check** of this release.
-
 **Done:**
+- **The full suite,** on GitHub's x86_64 and aarch64 runners.
 - **Updates on aarch64 (#490):** check, apply, rollback and apply again from
   2026.11.0-beta.1 to beta.2 passed on a Dell XPS 13 9345 and a Raspberry Pi 4
   (`docs/evidence/arm5-02-updates-on-aarch64.md`).
@@ -132,6 +128,8 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
 
 **Not tested yet:**
 - **This release's own images:** none has been installed yet.
+- **The Raspberry Pi 4 check** of this release: accepted for after the
+  release.
 - **The laptop lid (#549)** on a real laptop with an external monitor.
 - **#534 in a real session:** screen readers, two monitors, and the hotkeys
   migration on an existing `hotkeys.toml`.

@@ -119,9 +119,15 @@ class PaletteTests(unittest.TestCase):
                 self.assertGreaterEqual(gen.contrast(v["accent-fg"], v["accent"]), gen.AA)
 
     def test_another_active_theme_changes_nothing(self):
+        import tomllib
+
         text = (REPO / "config/themes.toml").read_text()
-        other = re.sub(r'(?m)^(\[active\]\s*\ntheme\s*=\s*)"[^"]*"', r'\1"gruvbox"', text, count=1)
-        self.assertNotEqual(other, text, "themes.toml has no [active] theme line to change")
+        data = tomllib.loads(text)
+        # Any theme but the active one and the site's own.
+        fixture = next(n for n in sorted(data["theme"]) if n not in (data["active"]["theme"], *gen.SITE_THEMES))
+        other, count = re.subn(r'(?m)^(\[active\]\s*\ntheme\s*=\s*)"[^"]*"', rf'\1"{fixture}"', text, count=1)
+        self.assertEqual(count, 1, "themes.toml has no [active] theme line to change")
+        self.assertEqual(tomllib.loads(other)["active"]["theme"], fixture)
         with tempfile.TemporaryDirectory() as tmp:
             themes = Path(tmp) / "themes.toml"
             themes.write_text(other)

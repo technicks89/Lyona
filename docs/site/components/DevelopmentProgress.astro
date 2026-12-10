@@ -29,7 +29,7 @@ const repo = "https://github.com/technicks89/Lyona";
   </section>
 
   <section class="progress-metrics" aria-label="Repository snapshot, December 2026">
-    <div><strong>688</strong><span>commits</span></div>
+    <div><strong>690</strong><span>commits</span></div>
     <div><strong>237</strong><span>pull requests merged</span></div>
     <div><strong>11</strong><span>beta releases</span></div>
     <div><strong>2</strong><span>architectures</span></div>
@@ -47,22 +47,22 @@ const repo = "https://github.com/technicks89/Lyona";
       <div class="progress-timeline">
         <article>
           <time datetime="2026-08">August / The fork</time>
-          <h3>Keeping dwm-titus on Arch</h3>
+          <h3 id="keeping-dwm-titus-on-arch">Keeping dwm-titus on Arch</h3>
           <p>When dwm-titus went Fedora-only, lyona took its installer, dependency map and diagnostics back to pacman and Arch package names, built its own Arch install image with archiso, and began calendar versions with 2026.08.0-beta.1.</p>
         </article>
         <article>
           <time datetime="2026-09">September / Catching up</time>
-          <h3>Sync sprints and reviews</h3>
+          <h3 id="sync-sprints-and-reviews">Sync sprints and reviews</h3>
           <p>Fifteen sync sprints brought over upstream's work and fixed what whole-repository reviews found, ending in 2026.10.0-beta.1; Sync Sprint 16 fixed what that release's review and first VM install found, and became the first signed release, beta.2.</p>
         </article>
         <article>
           <time datetime="2026-10">October / Installing and updating</time>
-          <h3>An image that finishes the job</h3>
+          <h3 id="an-image-that-finishes-the-job">An image that finishes the job</h3>
           <p>A smaller image with the CachyOS kernel, GRUB for BIOS and UEFI, Wi-Fi, your keyboard layout and nearby mirrors at install, then updates and rollback working end to end.</p>
         </article>
         <article>
           <time datetime="2026-11">November and December / Reach</time>
-          <h3>ARM, and the everyday extras</h3>
+          <h3 id="arm-and-the-everyday-extras">ARM, and the everyday extras</h3>
           <p>Images for aarch64 machines and the Raspberry Pi, fingerprint login, clipboard history and the panel from the keyboard; then lyona-upgrade-all and a terminal chosen for the GPU.</p>
         </article>
       </div>
@@ -72,10 +72,10 @@ const repo = "https://github.com/technicks89/Lyona";
       <p class="progress-section-kicker">Recent progress / December 2026</p>
       <h2 id="recent-title">2026.12 takes shape</h2>
       <div class="progress-phases">
-        <article><h3>Upgrade everything <span>Merged</span></h3><p>lyona-upgrade-all updates lyona, Arch packages, toolchains, editors and more, and replaces Topgrade.</p></article>
-        <article><h3>Terminal for the GPU <span>Merged</span></h3><p>Ghostty, kitty or xfce4-terminal, picked from what the GPU can draw, with the Rust tools gone.</p></article>
-        <article><h3>Monitors and lids <span>Merged</span></h3><p>Tags shared fairly between monitors, and a closed lid that hands its windows to the monitor.</p></article>
-        <article><h3>This guide <span>In review</span></h3><p>Rebuilt on Astro in the dwm-titus style, checked page by page against the code.</p></article>
+        <article><h3 id="upgrade-everything">Upgrade everything <span>Merged</span></h3><p>lyona-upgrade-all updates lyona, Arch packages, toolchains, editors and more, and replaces Topgrade.</p></article>
+        <article><h3 id="terminal-for-the-gpu">Terminal for the GPU <span>Merged</span></h3><p>Ghostty, kitty or xfce4-terminal, picked from what the GPU can draw, with the Rust tools gone.</p></article>
+        <article><h3 id="monitors-and-lids">Monitors and lids <span>Merged</span></h3><p>Tags shared fairly between monitors, and a closed lid that hands its windows to the monitor.</p></article>
+        <article><h3 id="this-guide">This guide <span>Merged</span></h3><p>Rebuilt on Astro in the dwm-titus style, checked page by page against the code.</p></article>
       </div>
     </aside>
   </section>
@@ -86,12 +86,12 @@ const repo = "https://github.com/technicks89/Lyona";
       <h2 id="areas-title">What changed under the surface</h2>
       <p>Over three hundred closed issues, in six areas you can see.</p>
     </div>
-    <article><span>01</span><h3>Arch all the way down</h3><p>pacman and Arch package names everywhere, every AUR build through one helper with reviewed pins, and the CachyOS repositories and kernel as an option.</p></article>
-    <article><span>02</span><h3>An installer that finishes</h3><p>The image connects to Wi-Fi, uses your keyboard for passwords, lets you change an answer or retry, boots BIOS and UEFI, and asks for an encrypted disk at the splash.</p></article>
-    <article><span>03</span><h3>Updates you can undo</h3><p>Releases signed through Sigstore and checked with cosign before they unpack, a backup before every update, and a rollback that works from a text console.</p></article>
-    <article><span>04</span><h3>Two architectures</h3><p>x86_64 and aarch64 from one source: a generic image for UEFI machines and virtual machines, and an image for the Raspberry Pi 4 and 5.</p></article>
-    <article><span>05</span><h3>Settings, not the terminal</h3><p>Displays with a timed preview, input, network, Bluetooth, sound, power, fingerprint, host name and time zone, from one application.</p></article>
-    <article><span>06</span><h3>Tested before it ships</h3><p>A full test suite in CI and on every branch, X11 and Quickshell tests under Xvfb, and fresh virtual-machine installs and updates before each release.</p></article>
+    <article><span>01</span><h3 id="arch-all-the-way-down">Arch all the way down</h3><p>pacman and Arch package names everywhere, every AUR build through one helper with reviewed pins, and the CachyOS repositories and kernel as an option.</p></article>
+    <article><span>02</span><h3 id="an-installer-that-finishes">An installer that finishes</h3><p>The image connects to Wi-Fi, uses your keyboard for passwords, lets you change an answer or retry, boots BIOS and UEFI, and asks for an encrypted disk at the splash.</p></article>
+    <article><span>03</span><h3 id="updates-you-can-undo">Updates you can undo</h3><p>Releases signed through Sigstore and checked with cosign before they unpack, a backup before every update, and a rollback that works from a text console.</p></article>
+    <article><span>04</span><h3 id="two-architectures">Two architectures</h3><p>x86_64 and aarch64 from one source: a generic image for UEFI machines and virtual machines, and an image for the Raspberry Pi 4 and 5.</p></article>
+    <article><span>05</span><h3 id="settings-not-the-terminal">Settings, not the terminal</h3><p>Displays with a timed preview, input, network, Bluetooth, sound, power, fingerprint, host name and time zone, from one application.</p></article>
+    <article><span>06</span><h3 id="tested-before-it-ships">Tested before it ships</h3><p>A full test suite in CI and on every branch, X11 and Quickshell tests under Xvfb, and fresh virtual-machine installs and updates before each release.</p></article>
   </section>
 
   <section class="progress-gains" aria-labelledby="gains-title">
@@ -455,7 +455,6 @@ const repo = "https://github.com/technicks89/Lyona";
 
   .progress-gains-title .progress-section-kicker {
     color: var(--accent-fg);
-    opacity: 0.8;
   }
 
   .progress-gains-title h2 {
@@ -637,6 +636,19 @@ const repo = "https://github.com/technicks89/Lyona";
 
     .progress-areas-intro {
       grid-column: auto;
+    }
+  }
+
+  /* Printed (Every page, or this page), with or without background
+     graphics: black text on white, as global.css prints the other pages. */
+  @media print {
+    .progress-page,
+    .progress-page * {
+      color: #000 !important;
+      background: none !important;
+      border-color: #888 !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
     }
   }
 </style>

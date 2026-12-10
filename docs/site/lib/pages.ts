@@ -39,7 +39,9 @@ export const pages: DocPage[] = [...summary.matchAll(/\[([^\]]+)\]\(\.\/([A-Za-z
   };
 });
 
-/** The Markdown pages: the ones with a body to show, print and search. */
+/** The Markdown pages, which [slug].astro builds. print.astro and index.json.ts
+ *  take every page: the Astro ones (Development Progress) give their body
+ *  through their component there. */
 export const markdownPages = pages.filter((page) => page.module);
 
 export const projectLinks = [
