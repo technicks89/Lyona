@@ -53,14 +53,20 @@ if (navigator.clipboard) {
     button.textContent = "Copy";
     button.addEventListener("click", () => {
       const code = pre.querySelector("code") ?? pre;
-      navigator.clipboard.writeText((code.textContent ?? "").replace(/\n$/, "")).then(() => {
-        button.textContent = "Copied";
+      // A refused copy (no permission, page not focused) says so; the button
+      // stays, to try again or select the code by hand.
+      const show = (label: string) => {
+        button.textContent = label;
         button.dataset.copied = "";
         setTimeout(() => {
           button.textContent = "Copy";
           delete button.dataset.copied;
         }, 1500);
-      });
+      };
+      navigator.clipboard.writeText((code.textContent ?? "").replace(/\n$/, "")).then(
+        () => show("Copied"),
+        () => show("Copy failed"),
+      );
     });
     pre.appendChild(button);
   });
@@ -104,12 +110,21 @@ if (search && input && results) {
     let at = -1;
     for (let i = 0; i < words.length && at < 0; i++) at = lower.indexOf(words[i]);
     const start = Math.max(0, at - 50);
-    let html = escape((start > 0 ? "…" : "") + text.slice(start, start + 160) + (text.length > start + 160 ? "…" : ""));
-    for (const w of words) {
-      if (w.length < 2) continue;
-      html = html.replace(new RegExp(`(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"), "<mark>$1</mark>");
+    const shown = (start > 0 ? "…" : "") + text.slice(start, start + 160) + (text.length > start + 160 ? "…" : "");
+    // One pass over the plain text, every word at once, escaping matched and
+    // unmatched pieces apart: a later word never matches inside an earlier
+    // <mark> or an escaped &amp;.
+    const marked = words.filter((w) => w.length >= 2).sort((a, b) => b.length - a.length);
+    if (!marked.length) return escape(shown);
+    const pattern = new RegExp(marked.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
+    let html = "";
+    let last = 0;
+    for (const m of shown.matchAll(pattern)) {
+      const at = m.index ?? 0;
+      html += escape(shown.slice(last, at)) + `<mark>${escape(m[0])}</mark>`;
+      last = at + m[0].length;
     }
-    return html;
+    return html + escape(shown.slice(last));
   };
 
   const hide = () => {

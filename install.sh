@@ -73,10 +73,10 @@ Options:
   --non-interactive      Use unattended defaults and do not prompt.
   --yes                  Accept the interactive install summary.
   --install-herdr, --skip-herdr
-                         Accepted and ignored until the next release: Herdr
+                         Accepted and ignored in the 2026.12 releases: Herdr
                          was replaced by tmux, which is always installed (set
                          DWM_TMUX=1 to open it in every terminal).
-  --skip-topgrade        Accepted and ignored until the next release:
+  --skip-topgrade        Accepted and ignored in the 2026.12 releases:
                          lyona-upgrade-all replaced Topgrade, and is always
                          installed.
   --skip-yay             Do not install yay. The image installer passes it,
@@ -133,7 +133,7 @@ WALLPAPERS_URL="https://github.com/technicks89/nord-background.git"
 WALLPAPERS_REF="8f3dc598c132eaabdba7e7af5dc0acb45fbaa2b3"
 INSTALL_PROFILE="${DWM_INSTALL_PROFILE:-full}"
 # Herdr was replaced by tmux (#552); the options and DWM_INSTALL_HERDR are
-# accepted, and said to do nothing, until the next release.
+# accepted, and said to do nothing, in the 2026.12 releases.
 HERDR_OPTION_USED=${DWM_INSTALL_HERDR:+DWM_INSTALL_HERDR}
 # lyona-upgrade-all replaced Topgrade (#569); the same for its option and
 # DWM_INSTALL_TOPGRADE.
@@ -253,11 +253,11 @@ recommended | full) ;;
 esac
 
 if [[ -n $HERDR_OPTION_USED ]]; then
-	warn "$HERDR_OPTION_USED does nothing now: Herdr was replaced by tmux, which is always installed. Set DWM_TMUX=1 to open it in every terminal; the option goes in the next release."
+	warn "$HERDR_OPTION_USED does nothing now: Herdr was replaced by tmux, which is always installed. Set DWM_TMUX=1 to open it in every terminal; the option goes after the 2026.12 releases."
 fi
 
 if [[ -n $TOPGRADE_OPTION_USED ]]; then
-	warn "$TOPGRADE_OPTION_USED does nothing now: lyona-upgrade-all replaced Topgrade, and is always installed; the option goes in the next release."
+	warn "$TOPGRADE_OPTION_USED does nothing now: lyona-upgrade-all replaced Topgrade, and is always installed; the option goes after the 2026.12 releases."
 fi
 
 case $GEARLEVER_INSTALL_MODE in

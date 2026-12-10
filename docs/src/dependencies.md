@@ -34,7 +34,7 @@ in [Installation](./install.md#2-run-the-installer):
 | `core` | Build tools and libraries, X11, the runtime utilities and the terminals. It does not install the Quickshell desktop. |
 | `recommended` | Core plus Quickshell and the desktop services, the file manager, NetworkManager, a browser, media players, system-management prerequisites, themes, fonts and the shell add-ons. |
 | `full` (the default) | Recommended plus `rsync`, `autorandr`, the printer tool and, on x86_64, gaming. Installs LightDM when no display manager is found. |
-| Install images | The x86_64 and aarch64 images run `install.sh --profile full`, then add what the machine needs: a GPU driver, virtual-machine tools, the boot splash, Snapdragon firmware. The Raspberry Pi image does the same at first boot. |
+| Install images | The x86_64 and aarch64 images run `install.sh --profile full`, then add what the machine needs: a GPU driver, virtual-machine tools, the boot splash, Snapdragon firmware. The Raspberry Pi image runs it while the image is built, in a chroot; its first boot creates your account and finishes the install for it. |
 
 In the tables below, **Core** means every profile, **Desktop** means
 recommended and full, and **Full** means full only. "If available" marks a
@@ -94,7 +94,8 @@ needs privileges.
 | --- | --- | --- |
 | File manager | `thunar`, `gvfs`, `gvfs-smb`, `tumbler`, `thunar-archive-plugin`, `file-roller`, `xdg-user-dirs` | Desktop. What Super+E opens, with SMB shares, thumbnails, archives and the standard folders (Pictures, Downloads). |
 | Browser | `firefox` | Desktop, if available. Super+B and links. On a fresh account it becomes the default for web links and HTML only; images, audio and video stay with sxiv and Celluloid. Skipped when your default `https` handler is another installed browser. |
-| Default apps and desktop entries | `xdg-utils`, `desktop-file-utils` | Core and Desktop. Opening files and links, and the desktop-entry tools. |
+| Default apps | `xdg-utils` | Core. Opens files and links in their default applications. |
+| Desktop entries | `desktop-file-utils` | Desktop, if available. Keeps the desktop database current. |
 | Media playback | `celluloid`, `mpv` | Desktop, if available. The video player and its engine; the defaults for audio and video on a fresh account. |
 | Image viewing | `sxiv` | Desktop, if available. The default image viewer; Feh draws only the wallpaper. |
 | Media controls | `playerctl` | Desktop. The media keys and the panel's player. |
@@ -118,7 +119,8 @@ works. Settings says when something is unsupported.
 
 | Piece | Dependencies | Role and selection |
 | --- | --- | --- |
-| GTK settings | `xsettingsd`, `dconf` | Core and Desktop. Broadcasts theme, cursor and DPI to running applications, and keeps toolkit preferences. |
+| GTK settings | `xsettingsd` | Core. Broadcasts theme, cursor and DPI to running applications. |
+| Toolkit preferences | `dconf` | Desktop, if available. Keeps GTK's preferences. |
 | Qt appearance | `qt6ct` | Desktop, if available. A theme points it at the palette lyona generates, so Qt applications follow. A `qt5ct` you installed yourself is pointed there too. |
 | Icons | `adwaita-icon-theme`, `papirus-icon-theme` | Desktop, if available. |
 | GTK themes | `adw-gtk-theme`, `deepin-gtk-theme` | Desktop, if available; `deepin-gtk-theme` on x86_64 only. lyona also generates a GTK theme from each of its palettes. |

@@ -8,22 +8,27 @@ on:
       - "docs/**"
       - "config/themes.toml"
       - "scripts/docs-palette"
+      - "tests/test-docs-site.py"
+      - "Makefile"
       - ".github/workflows/docs.yaml"
   pull_request:
     paths:
       - "docs/**"
       - "config/themes.toml"
       - "scripts/docs-palette"
+      - "tests/test-docs-site.py"
+      - "Makefile"
       - ".github/workflows/docs.yaml"
   workflow_dispatch:
 
+# Only the deploy job publishes, so only it gets the Pages and OIDC tokens.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Deploys queue behind one another; a pull request's runs have a group of
+# their own, so a check never waits for, or holds up, a deploy.
 concurrency:
-  group: "pages"
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
   cancel-in-progress: false
 
 jobs:
@@ -64,6 +69,9 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request'
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -997,11 +997,14 @@ img.site-mark {
   font-weight: 700;
 }
 
+/* On a narrow screen the drawer has a transform, which makes it the box the
+   fixed results are placed in: they fit inside it, 1rem from each side. */
 @media (max-width: 820px) {
   .search-results {
     top: 9rem;
+    right: 1rem;
     left: 1rem;
-    width: calc(100vw - 2rem);
+    width: auto;
   }
 }
 

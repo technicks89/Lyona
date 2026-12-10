@@ -23,9 +23,10 @@ New in this release:
 - **the panel from the keyboard:** **Ctrl+Alt+Tab** moves the keyboard onto the
   panel, and every panel item has an accessible name (#534);
 - a **Title bars on floating windows** switch and **Reset to Default** in
-  Settings > Appearance > Layout (#530);
-- **Skip xclip** in clipboard history, so `pass -c` and `gopass` copies are not
-  kept, and an administrator prompt to enroll a finger while any fingerprint
+  Settings > Appearance > Layout (#530, #534);
+- **Skip xclip** in clipboard history: off by default; with capture on, turn
+  it on so `pass -c` and `gopass` copies are not kept. Also an administrator
+  prompt to enroll a finger while any fingerprint
   use is on (#535);
 - **the documentation site** rebuilt on Astro, in the dwm-titus site's layout
   (#558).

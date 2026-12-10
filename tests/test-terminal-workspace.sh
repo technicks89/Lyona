@@ -4,7 +4,7 @@ set -euo pipefail
 # The terminal workspace (#552): tmux replaced Herdr. install.sh's plan names
 # the terminals and tmux; the old Herdr options (--install-herdr,
 # --skip-herdr, DWM_INSTALL_HERDR) are accepted, said to do nothing, and
-# change nothing, until the next release.
+# change nothing, in the 2026.12 releases.
 
 # shellcheck source=tests/lib.sh
 . "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"

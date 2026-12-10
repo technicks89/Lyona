@@ -96,23 +96,24 @@ lyona-cachyos sync-packagekit` (see "CachyOS repositories and kernel" in
 - **Floating:** the terminal tiles. Turn on **Float the update terminal** to
   float it. That uses the window class `lyona-update-float`, which a new
   install's `window-rules.toml` floats. An update adds only the rules for the
-  shell's own windows (the hidden Wi-Fi prompt, the clipboard window) to an
-  existing file, after a backup, and never changes yours; this one is not
-  among them, so if your file predates it, Settings shows the line to add
-  inside its `rules` array:
+  shell's own windows (the hidden Wi-Fi prompt, the clipboard window) and the
+  swallowing rules for the terminals installed since 2026.12 (Ghostty and
+  xfce4-terminal) to an existing file, after a backup, and never changes
+  yours; this one is not among them, so if your file predates it, Settings
+  shows the line to add inside its `rules` array:
 
   ```toml
   { class="lyona-update-float", isfloating=1 },
   ```
 
-  Saving the file applies it through dwm's hot reload. Terminals other than
-  Ghostty, kitty, xfce4-terminal, st and xterm cannot be given the class, and
-  always tile.
+  Saving the file applies it through dwm's hot reload. Only Ghostty, kitty,
+  xfce4-terminal, st and xterm can be given the class; any other terminal,
+  Alacritty included, always tiles.
 
 ## Updating everything: lyona-upgrade-all
 
-Every install has `lyona-upgrade-all`, which replaced Topgrade in this
-release. Run it in a terminal to update everything it finds, in one go.
+A new install has `lyona-upgrade-all`, which replaced Topgrade in this
+release; an update builds it when its two header packages are installed (below). Run it in a terminal to update everything it finds, in one go.
 
 **Updated from an earlier release and the command is missing?** It is built
 from source and needs two header packages. Without them the update installs

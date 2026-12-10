@@ -231,7 +231,9 @@ finger (#535), and fullscreen fixes in dwm (#533). See
 - `lyona-update` no longer fails its check after installing when the shell
   exports compiler settings (`CFLAGS`, `CXXFLAGS`, `CC`, `CXX`, ...). Its own
   build used them and the privileged build did not, so the two builds of dwm
-  and the other programs differed; both now use the Makefile's own (#569).
+  and the other programs differed; both now use the Makefile's own. This
+  applies to updates made by this release on: the first update from
+  2026.11.0-beta.2 is still checked by beta.2's code (#569).
 - An update removes the `install-herdr` command an earlier release installed;
   it stayed behind after Herdr was dropped (#552).
 - Settings > System: **Install updates** works with the CachyOS repositories.

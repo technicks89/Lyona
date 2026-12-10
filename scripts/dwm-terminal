@@ -155,7 +155,7 @@ tmux_wanted() {
 	esac
 	case ${DWM_HERDR:-0} in
 	1 | true | yes)
-		printf 'dwm-terminal: DWM_HERDR is replaced by DWM_TMUX=1 (tmux); it stops working in the next release\n' >&2
+		printf 'dwm-terminal: DWM_HERDR is replaced by DWM_TMUX=1 (tmux); it stops working after the 2026.12 releases\n' >&2
 		return 0
 		;;
 	esac

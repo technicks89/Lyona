@@ -88,7 +88,7 @@ class PaletteTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("out of date", result.stderr)
 
-    def test_modes_come_from_the_active_theme_and_its_light_pair(self):
+    def test_modes_are_tokyonight_whatever_the_active_theme(self):
         css = PALETTE.read_text()
         self.assertIn("tokyonight (dark)", css)
         self.assertIn("tokyonight-day (light)", css)
@@ -118,11 +118,21 @@ class PaletteTests(unittest.TestCase):
             with self.subTest(mode=name, pair="accent-fg on accent"):
                 self.assertGreaterEqual(gen.contrast(v["accent-fg"], v["accent"]), gen.AA)
 
-    def test_every_light_pair_exists_and_every_pair_passes(self):
+    def test_another_active_theme_changes_nothing(self):
+        text = (REPO / "config/themes.toml").read_text()
+        other = re.sub(r'(?m)^(\[active\]\s*\ntheme\s*=\s*)"[^"]*"', r'\1"gruvbox"', text, count=1)
+        self.assertNotEqual(other, text, "themes.toml has no [active] theme line to change")
+        with tempfile.TemporaryDirectory() as tmp:
+            themes = Path(tmp) / "themes.toml"
+            themes.write_text(other)
+            result = subprocess.run([str(GENERATOR), "--check", str(themes), str(PALETTE)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_site_themes_exist_and_pass(self):
         import tomllib
 
         themes = tomllib.loads((REPO / "config/themes.toml").read_text())["theme"]
-        for dark, light in gen.LIGHT_PAIRS.items():
+        for dark, light in (gen.SITE_THEMES,):
             with self.subTest(dark=dark):
                 self.assertIn(dark, themes)
                 self.assertIn(light, themes)
@@ -210,6 +220,16 @@ class BuildTests(unittest.TestCase):
         self.assertIn("npm --prefix docs ci --ignore-scripts", workflow)
         self.assertIn("npm --prefix docs run build", workflow)
         self.assertIn("path: ./docs/dist", workflow)
+        # Only the deploy job gets the Pages and OIDC tokens, and pull
+        # requests do not share the deploys' concurrency group.
+        top, jobs = workflow.split("\njobs:\n", 1)
+        self.assertNotIn("pages: write", top)
+        self.assertNotIn("id-token", top)
+        build, deploy = jobs.split("\n  deploy:\n", 1)
+        self.assertNotIn("id-token", build)
+        self.assertIn("pages: write", deploy)
+        self.assertIn("id-token: write", deploy)
+        self.assertNotIn('group: "pages"', top)
         # Every action pinned to a commit.
         for uses in re.findall(r"uses: (\S+)", workflow):
             with self.subTest(uses=uses):
@@ -259,7 +279,8 @@ class BuildTests(unittest.TestCase):
                 self.assertIn(part, text)
 
     def test_adapted_files_credit_dwm_titus(self):
-        for path in ("styles/global.css", "layouts/DocsLayout.astro", "pages/development-progress.astro"):
+        for path in ("styles/global.css", "layouts/DocsLayout.astro", "pages/development-progress.astro",
+                     "components/DevelopmentProgress.astro"):
             with self.subTest(path=path):
                 self.assertIn("dwm-titus", (SITE / path).read_text())
                 self.assertIn("MIT License", (SITE / path).read_text())
