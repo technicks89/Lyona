@@ -85,10 +85,11 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   `lyona-upgrade-all --list-steps` lists every step, and the ones left out.
   The skills step fetches a pinned skills release through `npx`, `pnpx`,
   `bunx` or `yarn dlx` (1.10.1, or `[skills] version`), never whatever is
-  latest. After its last root command, a run that cached the sudo password
-  runs `sudo -k`, also after a failure or a Ctrl-C during a step; a password
-  cached before the run, and `sudo_command`s other than sudo, are left alone
-  (#581).
+  latest. After the last step it runs `sudo -k`, so a password given to sudo
+  during the run, by a root step or a tool that runs sudo itself (paru, yay,
+  a custom command), is not left cached; also after a failure or a Ctrl-C
+  during a step. A password cached before the run, and `sudo_command`s other
+  than sudo, are left alone (#581).
 
 - Clipboard history: **Skip xclip**, on by default (#581), refuses copies owned
   by `xclip` or `xsel`, also when forked by another program, so passwords

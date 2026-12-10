@@ -25,7 +25,7 @@ reset() {
 	: >"$log"
 	extra_env=()
 	# sudo records itself, then runs the command with the fake PATH. Its own
-	# cache check (-n -v) and sudo -k (#581) go to $sudo_log instead; the
+	# cache check (-N -n -v) and sudo -k (#581) go to $sudo_log instead; the
 	# check says nothing is cached unless $work/sudo-cached exists.
 	sudo_stub
 }
@@ -36,7 +36,7 @@ sudo_stub() {
 '
 		printf 'case "$*" in
 '
-		printf '"-n -v") printf "%%s\\n" "sudo -n -v" >>"%s"; [ -e "%s" ]; exit ;;
+		printf '"-N -n -v") printf "%%s\\n" "sudo -N -n -v" >>"%s"; [ -e "%s" ]; exit ;;
 ' "$sudo_log" "$work/sudo-cached"
 		printf '"-k") printf "%%s\\n" "sudo -k" >>"%s"; exit 0 ;;
 ' "$sudo_log"

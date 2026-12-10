@@ -67,14 +67,18 @@ public:
 	Captured capture_apart(const std::vector<std::string> &argv,
 		const std::vector<std::pair<std::string, std::string>> &env = {}) const;
 
-	// The sudo command as argv, or empty when running as root. The first time
-	// a run asks for it (not a dry run), it notes whether sudo already had a
-	// password cached (sudo -n -v), for forget_sudo.
+	// The sudo command as argv, or empty when running as root.
 	std::vector<std::string> sudo_prefix() const;
-	// After the last root command: sudo -k, so the password this run gave
-	// sudo is not left for the next commands in this terminal (#581). Only
-	// when the run used sudo, sudo had none cached before it, and the sudo
-	// command is sudo (doas and others are left alone). Safe to call twice.
+	// Before the first step (not a dry run, not as root, and only when the
+	// sudo command is sudo): notes whether sudo already has a password
+	// cached (sudo -N -n -v), for forget_sudo.
+	void note_sudo_state();
+	// After the last step: sudo -k, unless sudo had a password cached before
+	// the run (#581), so a password this run gave it, through a root step or
+	// a tool that runs sudo itself (paru, yay, a custom command), is not left
+	// for the next commands in this terminal. doas and others are left alone.
+	// Safe to call twice; a failed sudo -k is said, and tried again by the
+	// destructor.
 	void forget_sudo() const;
 
 	// Refreshes the sudo timestamp now (pre_sudo); quietly when NONINTERACTIVE.
@@ -91,10 +95,10 @@ private:
 	int verbose_;
 	bool root_;
 	int loop_pid_ = -1;
-	// sudo_prefix's note: whether the run has used sudo, and whether sudo
-	// had a password cached before that.
-	mutable bool sudo_used_ = false;
-	mutable bool sudo_cached_before_ = false;
+	// note_sudo_state's note: whether it checked, and whether sudo had a
+	// password cached then.
+	mutable bool sudo_noted_ = false;
+	bool sudo_cached_before_ = false;
 	// The sudo command's words, and whether its program is sudo itself.
 	std::vector<std::string> sudo_words() const;
 	bool sudo_is_sudo() const;

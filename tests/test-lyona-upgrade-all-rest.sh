@@ -404,10 +404,17 @@ tool pnpx
 run --only skills
 expect_status 0
 expect_log "pnpx skills@1.11.0 update -g"
-printf '[skills]\nversion = "latest"\n' | config
+for bad in latest '^1.10.0' 1.10 1.10.1-rc..1 01.10.1; do
+	printf '[skills]\nversion = "%s"\n' "$bad" | config
+	run --only skills
+	expect_status 1
+	assert_contains "$out" "[skills] version must be a release such as 1.10.1, not \"$bad\""
+done
+printf '[skills]\nversion = "1.11.0-rc-1.2"\n' | config
+: >"$log"
 run --only skills
-expect_status 1
-assert_contains "$out" '[skills] version must be a release such as 1.10.1, not "latest"'
+expect_status 0
+expect_log "npx --yes skills@1.11.0-rc-1.2 update -g"
 
 printf '[skills]\npackage_manager = "yarn"\n' | config
 run --only skills --show-skipped

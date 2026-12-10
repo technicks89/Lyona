@@ -417,8 +417,8 @@ printf '[misc]\npre_sudo = true\n' | config
 run --only system
 expect_log "sudo -v" "sudo $fake/pacman -Syu" "pacman -Syu"
 
-# sudo -k after the last root command (#581): only when the run used sudo,
-# sudo had nothing cached before it, and the sudo command is sudo.
+# sudo -k after the last step (#581): unless sudo had a password cached before
+# the run, whatever gave it one; never in a dry run, or for doas.
 expect_sudo_log() {
 	local expected actual
 	expected=$(printf '%s\n' "$@")
@@ -431,25 +431,35 @@ reset
 tool pacman
 run --only system
 expect_status 0
-expect_sudo_log "sudo -n -v" "sudo -k"
+expect_sudo_log "sudo -N -n -v" "sudo -k"
 # A password cached before the run stays cached.
 reset
 tool pacman
 : >"$work/sudo-cached"
 run --only system
-expect_sudo_log "sudo -n -v"
+expect_sudo_log "sudo -N -n -v"
 # A failed root step still forgets it.
 reset
 tool pacman 'exit 1'
 run --only system
 expect_status 1
-expect_sudo_log "sudo -n -v" "sudo -k"
-# No root command, no check; a dry run never asks.
+expect_sudo_log "sudo -N -n -v" "sudo -k"
+# A tool that runs sudo itself (an AUR helper, a custom command): the run
+# never adds sudo, and still forgets the password it cached.
+reset
+tool pacman
+tool paru
+printf '[linux]\nshow_arch_news = false\n' | config
+run --only system
+expect_status 0
+expect_log "paru -Syu"
+expect_sudo_log "sudo -N -n -v" "sudo -k"
 reset
 tool later
 printf '[commands]\n"B later" = "later"\n' | config
 run
-expect_sudo_log
+expect_sudo_log "sudo -N -n -v" "sudo -k"
+# A dry run never checks.
 reset
 tool pacman
 run --only system --dry-run
@@ -460,7 +470,7 @@ tool pacman
 printf '[misc]\nsudo_command = "sudo -E"\n' | config
 run --only system
 expect_status 0
-expect_sudo_log "sudo -n -v" "sudo -k"
+expect_sudo_log "sudo -N -n -v" "sudo -k"
 # Another sudo command (doas) is left alone.
 reset
 tool pacman

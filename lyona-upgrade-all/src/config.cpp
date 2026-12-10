@@ -872,6 +872,9 @@ std::string config_reference_text()
 # package_manager = "npm"       # runs skills when it is not installed: npm
 #                               # (npx), pnpm (pnpx), bun (bunx) or yarn
 #                               # (yarn dlx)
+# version = "1.10.1"            # the skills release those fetch: a release
+#                               # number only (1.11.0, 1.11.0-rc.1), never
+#                               # "latest" or a range
 )";
 }
 
