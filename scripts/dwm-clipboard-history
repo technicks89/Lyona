@@ -21,8 +21,10 @@ set -euo pipefail
 #   skip-xclip  on|off        (#535: copies owned by xclip or xsel refused)
 #   complete status
 #
-# The settings are ${XDG_CONFIG_HOME}/lyona/clipboard-history.conf ("capture=on",
-# "persist=on" and "skip_xclip=on" lines; anything else reads as off). The history is
+# The settings are ${XDG_CONFIG_HOME}/lyona/clipboard-history.conf ("capture=on"
+# and "persist=on" lines, anything else reading as off; skip_xclip is on unless
+# a "skip_xclip=off" line says otherwise, #581, so a file from before it has
+# it on). The history is
 # ${XDG_STATE_HOME}/lyona/clipboard-history.json, the JSON the shell gives,
 # at most 4 MiB, mode 0600 in a 0700 directory, written whole and renamed into
 # place under umask 077, so it is never readable by others, even for a moment.
@@ -100,18 +102,18 @@ cleared_mark() {
 
 capture=off
 persist=off
-skip_xclip=off
+skip_xclip=on
 read_settings() {
 	local line
 	capture=off
 	persist=off
-	skip_xclip=off
+	skip_xclip=on
 	settings_safe || return 0
 	while IFS= read -r line || [[ -n $line ]]; do
 		case $line in
 		capture=on) capture=on ;;
 		persist=on) persist=on ;;
-		skip_xclip=on) skip_xclip=on ;;
+		skip_xclip=off) skip_xclip=off ;;
 		esac
 	done <"$settings_file"
 	# Saving needs capture.

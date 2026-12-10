@@ -159,17 +159,17 @@
                 // The retry kept saving on and the list (#516).
                 root.clipCheck(model.capturing && model.persistEnabled && model.entries.length > 0,
                     "after retry: persist " + model.persistEnabled + ", entries " + model.entries.length);
-                // Skip xclip (#535): off by default; turned on, the source starts
-                // again to take it.
-                root.clipCheck(!model.skipXclip, "skip xclip on by default");
+                // Skip xclip (#535): on by default (#581); turned off, the source
+                // starts again to take it.
+                root.clipCheck(model.skipXclip, "skip xclip off by default");
                 root.clipObserves = root.clipLog.split("\n").filter(line => line === "observe").length;
-                model.setSkipXclip(true);
+                model.setSkipXclip(false);
                 root.clipNext();
                 return;
             case 10:
-                if (!model.skipXclip || model.busy || !model.backendReady
+                if (model.skipXclip || model.busy || !model.backendReady
                         || root.clipLog.split("\n").filter(line => line === "observe").length <= root.clipObserves) return;
-                root.clipCheck(root.clipLog.indexOf("set skip-xclip on") >= 0 && model.capturing, "log: " + root.clipLog);
+                root.clipCheck(root.clipLog.indexOf("set skip-xclip off") >= 0 && model.capturing, "log: " + root.clipLog);
                 // Off: the list empties and saving goes with it.
                 model.setCapture(false);
                 root.clipNext();

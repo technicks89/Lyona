@@ -235,7 +235,7 @@ FloatingWindow {
 
             UiText {
                 Layout.fillWidth: true
-                text: "Capture is off until you turn it on. Copies from browsers and terminals are kept; copies from identifiable password managers, and copies an application marks as secret, are not. A password copied by a browser extension, or from a terminal, can still be kept; so can one from pass -c or gopass unless Skip xclip is on. Saving to disk is a separate choice; turning it off deletes the file, and so does turning capture off."
+                text: "Capture is off until you turn it on. Copies from browsers and terminals are kept; copies from identifiable password managers, and copies an application marks as secret, are not. A password copied by a browser extension, or from a terminal, can still be kept; so can one from pass -c or gopass if Skip xclip is turned off. Saving to disk is a separate choice; turning it off deletes the file, and so does turning capture off."
                 wrapMode: Text.WordWrap
                 color: Theme.menuMutedText
                 font.pixelSize: Theme.smallFontSize

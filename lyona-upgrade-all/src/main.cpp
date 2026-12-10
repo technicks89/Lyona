@@ -532,6 +532,7 @@ int main(int argc, char **argv)
 	}
 	run_commands(config.post_commands);
 	executor.stop_sudo_loop();
+	executor.forget_sudo();
 	set_title(config, "lyona-upgrade-all");
 
 	// The summary.

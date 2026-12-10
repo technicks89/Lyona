@@ -95,6 +95,25 @@ Exit wait_child(pid_t pid)
 	return result;
 }
 
+// Runs ARGV with no terminal (/dev/null in and out) and waits: for sudo's
+// own checks, which must never prompt or print.
+Exit run_quietly(const std::vector<std::string> &argv)
+{
+	pid_t pid = fork();
+	if (pid < 0)
+		return {1, false};
+	if (pid == 0) {
+		int null_fd = open("/dev/null", O_RDWR);
+		if (null_fd >= 0) {
+			dup2(null_fd, STDIN_FILENO);
+			dup2(null_fd, STDOUT_FILENO);
+			dup2(null_fd, STDERR_FILENO);
+		}
+		exec_child(argv);
+	}
+	return wait_child(pid);
+}
+
 } // namespace
 
 Executor::Executor(RunType run_type, std::string sudo_command, int verbosity)
@@ -102,16 +121,50 @@ Executor::Executor(RunType run_type, std::string sudo_command, int verbosity)
 {
 }
 
-Executor::~Executor() { stop_sudo_loop(); }
+Executor::~Executor()
+{
+	stop_sudo_loop();
+	forget_sudo();
+}
+
+std::vector<std::string> Executor::sudo_words() const
+{
+	auto words = split_words(sudo_command_);
+	if (words.empty())
+		words.push_back("sudo");
+	return words;
+}
+
+bool Executor::sudo_is_sudo() const
+{
+	const std::string program = sudo_words().front();
+	return program.substr(program.find_last_of('/') + 1) == "sudo";
+}
 
 std::vector<std::string> Executor::sudo_prefix() const
 {
 	if (root_)
 		return {};
-	auto words = split_words(sudo_command_);
-	if (words.empty())
-		words.push_back("sudo");
-	return words;
+	if (!sudo_used_ && run_type_ != RunType::Dry) {
+		sudo_used_ = true;
+		if (sudo_is_sudo()) {
+			// sudo -n -v checks the cached password itself (a rule letting
+			// one command run without a password would pass sudo -n true).
+			// Its exit status alone: an earlier Ctrl-C leaves the interrupt
+			// flag set, which says nothing about this check. The program
+			// alone: sudo refuses command options such as -E with -v.
+			sudo_cached_before_ = run_quietly({sudo_words().front(), "-n", "-v"}).status == 0;
+		}
+	}
+	return sudo_words();
+}
+
+void Executor::forget_sudo() const
+{
+	if (root_ || !sudo_used_ || sudo_cached_before_ || !sudo_is_sudo())
+		return;
+	sudo_used_ = false;
+	run_quietly({sudo_words().front(), "-k"});
 }
 
 Exit Executor::run(const Command &command) const

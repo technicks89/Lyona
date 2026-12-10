@@ -55,7 +55,7 @@ case $1 in
 status)
 	printf 'clipboard-history-protocol\t1\nstate\tavailable\tok\ncapture\t%s\npersist\t%s\nskip-xclip\t%s\ncomplete\tstatus\n' \
 		"$(cat "$d/capture" 2>/dev/null || echo off)" "$(cat "$d/persist" 2>/dev/null || echo off)" \
-		"$(cat "$d/skip-xclip" 2>/dev/null || echo off)"
+		"$(cat "$d/skip-xclip" 2>/dev/null || echo on)"
 	;;
 set)
 	printf '%s\n' "$3" >"$d/$2"

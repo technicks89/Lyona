@@ -83,10 +83,17 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   The Kakoune step now waits for every plug.kak result and fails on a
   failed pull or post-update hook, which it missed before (#573).
   `lyona-upgrade-all --list-steps` lists every step, and the ones left out.
+  The skills step fetches a pinned skills release through `npx`, `pnpx`,
+  `bunx` or `yarn dlx` (1.10.1, or `[skills] version`), never whatever is
+  latest. After its last root command, a run that cached the sudo password
+  runs `sudo -k`, also after a failure or a Ctrl-C during a step; a password
+  cached before the run, and `sudo_command`s other than sudo, are left alone
+  (#581).
 
-- Clipboard history: **Skip xclip**, off by default, refuses copies owned by
-  `xclip` or `xsel`, also when forked by another program, so passwords copied
-  by `pass -c` or `gopass` are not kept (#535). `dwm-clipboard-history set
+- Clipboard history: **Skip xclip**, on by default (#581), refuses copies owned
+  by `xclip` or `xsel`, also when forked by another program, so passwords
+  copied by `pass -c` or `gopass` are not kept (#535). Turn it off in the
+  clipboard window to keep ordinary `xclip` copies. `dwm-clipboard-history set
   skip-xclip on|off`, and `dwm-clipboard-observer --skip-xclip`.
 - Fingerprint (#535):
   - While any use is on, enrolling a finger asks for the administrator
@@ -393,6 +400,10 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   checked by beta.2's `lyona-update`, which does not look for them, so it does
   not name them; later updates do. Until the terminals are installed,
   `Super`+`X` opens another terminal that is, Alacritty included.
+- Clipboard history's **Skip xclip** is on after the update, also with
+  capture already on: the settings file from beta.2 has no `skip_xclip` line,
+  and only `skip_xclip=off` turns it off. Turn it off in the clipboard window
+  to keep copies made through `xclip` and `xsel` (#581).
 - Packages are never removed for you. Alacritty, Starship, zoxide, bat and
   arch-audit stay installed until you remove them; if nothing else of yours
   uses them: `sudo pacman -Rns alacritty starship zoxide bat arch-audit`.

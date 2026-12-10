@@ -434,6 +434,7 @@ constexpr KeySpec kStepKeys[] = {
 	{"lensfun", "use_sudo", 'b'},
 	{"mandb", "enable", 'b'},
 	{"skills", "package_manager", 's'},
+	{"skills", "version", 's'},
 };
 
 void check_step_keys(const toml::table &document)

@@ -24,10 +24,9 @@ New in this release:
   panel, and every panel item has an accessible name (#534);
 - a **Title bars on floating windows** switch and **Reset to Default** in
   Settings > Appearance > Layout (#530, #534);
-- **Skip xclip** in clipboard history: off by default; with capture on, turn
-  it on so `pass -c` and `gopass` copies are not kept. Also an administrator
-  prompt to enroll a finger while any fingerprint
-  use is on (#535);
+- **Skip xclip** in clipboard history, on by default, so `pass -c` and
+  `gopass` copies are not kept (#535, #581). Also an administrator prompt to
+  enroll a finger while any fingerprint use is on (#535);
 - **the documentation site** rebuilt on Astro, in the dwm-titus site's layout
   (#558).
 
@@ -95,7 +94,10 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
     backup (#520); the backup taken by this first update, made by beta.2's
     code, does not hold it;
   - `~/.config/topgrade.toml` is never changed: the first `lyona-upgrade-all`
-    run offers to import it.
+    run offers to import it;
+  - clipboard history's **Skip xclip** is on, also with capture already on;
+    turn it off in the clipboard window to keep copies made through `xclip`
+    (#581).
 - **The new shell prompt** comes with the new mybash, which `lyona-update` does
   not install: run `install-mybash`, then open a new shell.
 - **Before a rollback to beta.2:** the fingerprint enroll rule stays in

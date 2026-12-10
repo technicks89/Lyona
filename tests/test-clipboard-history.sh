@@ -35,7 +35,7 @@ clipboard-history-protocol	1
 state	available	Clipboard history settings
 capture	off
 persist	off
-skip-xclip	off
+skip-xclip	on
 complete	status
 EOF
 [[ ! -e $settings && ! -e $history ]] || fail 'status wrote something'
@@ -148,14 +148,18 @@ expect_fail 'the value must be on or off' set capture maybe
 expect_fail 'set takes capture|persist|skip-xclip on|off' set volume on
 expect_fail 'status takes no arguments' status extra
 
-# Skipping xclip/xsel copies (#535): off by default, its own choice, kept when
-# capture goes off and on.
-[[ $(status_of skip-xclip) == off ]] || fail "skip-xclip on by default: $(run status)"
-[[ $(run set skip-xclip on) == $'clipboard-history-result\tset\tskip-xclip\ton' ]] || fail 'set skip-xclip on'
-grep -Fqx 'skip_xclip=on' "$settings" || fail "settings: $(cat "$settings")"
+# Skipping xclip/xsel copies (#535): on by default (#581), its own choice,
+# kept when capture goes off and on.
+[[ $(status_of skip-xclip) == on ]] || fail "skip-xclip off by default: $(run status)"
+[[ $(run set skip-xclip off) == $'clipboard-history-result\tset\tskip-xclip\toff' ]] || fail 'set skip-xclip off'
+grep -Fqx 'skip_xclip=off' "$settings" || fail "settings: $(cat "$settings")"
 run set capture off >/dev/null
 run set capture on >/dev/null
-[[ $(status_of skip-xclip) == on ]] || fail "capture off and on dropped skip-xclip: $(run status)"
+[[ $(status_of skip-xclip) == off ]] || fail "capture off and on dropped skip-xclip off: $(run status)"
+# A file from before Skip xclip existed (only capture and persist) has it on.
+printf 'capture=on\npersist=off\n' >"$settings"
+[[ $(status_of skip-xclip) == on ]] || fail "an old settings file read as skip-xclip off: $(run status)"
+run set skip-xclip on >/dev/null
 
 # observe runs dwm-clipboard-observer, built at the checkout's root; without a
 # display it says history is unavailable. With skip-xclip on it is given
