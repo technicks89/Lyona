@@ -47,7 +47,11 @@ Fixed:
 - `lyona-upgrade-all` runs root commands only from `/usr/local/sbin`,
   `/usr/local/bin` and `/usr/bin`, never from your `PATH`, ignores empty and
   relative `PATH` entries, builds in about a quarter less time, and an install
-  without its headers removes an earlier copy instead of keeping it (#580).
+  without its headers removes an earlier copy instead of keeping it (#580);
+- on a laptop, plugging in a monitor changes the layout once, not twice (Lyona
+  owns it, and autorandr's service leaves it to Lyona); the lid watcher runs
+  only with a built-in display and stops at logout; and new windows keep
+  opening after a host name change in Settings (#579).
 
 `CHANGELOG.md` has the complete list.
 

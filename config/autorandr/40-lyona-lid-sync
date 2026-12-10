@@ -1,0 +1,40 @@
+#!/bin/sh
+# autorandr block.d hook: one owner of the display layout on hotplug (#579).
+# udev starts autorandr.service on every drm change, and its batch run
+# (autorandr --batch --change) would apply a profile while dwm-lid-watch's
+# lid-sync answers the same event, which calls autorandr --change itself when a
+# profile matches. On a display whose lid watcher runs, this blocks every
+# profile for the service's run, so lid-sync is the only owner; lid-sync's own
+# autorandr call, and any you run yourself, are not batch runs and go through.
+# On a machine without a built-in display no lid watcher runs, and autorandr
+# stays in charge.
+#
+# autorandr blocks a profile when a block script exits 0. Anything in doubt
+# exits 1: a failing hook must never take autorandr away.
+#
+# Installed as /etc/xdg/autorandr/block.d/40-lyona-lid-sync.
+set -u
+
+# Only the service's run: autorandr sets AUTORANDR_BATCH_PID for the session
+# runs it starts from --batch.
+[ -n "${AUTORANDR_BATCH_PID:-}" ] || exit 1
+# Run as each session's user; never decide for root (#529).
+uid=$(id -u)
+[ "$uid" -ne 0 ] || exit 1
+[ -n "${DISPLAY:-}" ] || exit 1
+command -v flock >/dev/null 2>&1 || exit 1
+runtime=${LYONA_AUTORANDR_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$uid}}
+
+# dwm-lid-watch holds its display's lock for its life. autorandr hands the
+# session's DISPLAY on without a screen number, so the name with ".0" is tried
+# too. The lock is only probed: a shared, non-blocking lock taken and dropped
+# at once (a watcher starting then waits for it).
+for display in "$DISPLAY" "$DISPLAY.0"; do
+	key=$(printf '%s' "$display" | tr -c 'A-Za-z0-9._-' '_')
+	lock=$runtime/lyona-lid-watch.$key.lock
+	[ -f "$lock" ] && [ -r "$lock" ] && [ ! -L "$lock" ] || continue
+	[ "$(stat -c %u -- "$lock" 2>/dev/null)" = "$uid" ] || continue
+	# autorandr prints "PROFILE (blocked)" itself.
+	(exec 9<"$lock" && flock -n -s 9) 2>/dev/null || exit 0
+done
+exit 1

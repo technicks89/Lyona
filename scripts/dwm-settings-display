@@ -59,11 +59,14 @@ usage: dwm-settings-display discover|watch OWNER_PID OWNER_START
        dwm-settings-display dpi-apply-saved
        dwm-settings-display lid-sync
        dwm-settings-display lid-set on|off
+       dwm-settings-display xauth-hostname
 
 SPEC is output|enabled|mode|rate|x|y|rotation|primary.
 VALUE is an integer Xft DPI between 72 and 384.
 lid-sync applies the lid rules now (dwm-lid-watch runs it); lid-set turns
 them on or off (follow_lid in display.conf).
+xauth-hostname adds this display's X cookie under the current host name,
+when a host name change left it under the old one (Settings runs it).
 EOF
 }
 
@@ -960,7 +963,10 @@ preview_status() {
 #   matches, else centred below the primary; one turned off by hand stays off
 #   while monitors are connected, and comes back when none is left.
 # A saved autorandr profile that matches (autorandr leaves out a closed lid's
-# display) takes over instead. follow_lid=false in display.conf turns it off.
+# display) takes over instead, and so does a profile named "default" when none
+# matches: autorandr.service applies it then (--default default), and lid-sync
+# is the only owner of the layout while its watcher runs, so it applies the
+# same one (#579). follow_lid=false in display.conf turns it off.
 display_config="${DWM_DISPLAY_CONFIG:-$config_dir/display.conf}"
 # The built-in display this turned off: the outputs connected then, and its
 # line in the layout, so lid open puts it back where it was.
@@ -1077,6 +1083,58 @@ lid_geometry() {
 	}' "$2"
 }
 
+# A host name change (#579). The display manager stores the session's X
+# cookie under the host name (FamilyLocal, "HOST/unix:N"), and X clients look
+# it up under the current one: after a change, every new terminal or
+# application is refused ("Authorization required") until the next login.
+# This adds the cookie under the current name. Of the display's FamilyLocal
+# cookies, the one the X server accepts is chosen (a file can hold stale ones
+# from earlier sessions), each tried alone under the current name. Prints
+# xauth-hostname and current (nothing to do), added, none (no cookie the
+# server takes) or skipped (not a local display, or no xauth or xprop).
+xauth_hostname() {
+	local file=${XAUTHORITY:-${HOME:-/nonexistent}/.Xauthority} display=${DISPLAY:-} number host host_hex
+	local work family num number_hex rest candidate status=0
+	local -A tried=()
+	case $display in
+	:* | unix:*) number=${display#*:} number=${number%%.*} ;;
+	*) number= ;;
+	esac
+	if [[ ! $number =~ ^[0-9]+$ ]] || ! command -v xauth >/dev/null 2>&1 ||
+		! command -v xprop >/dev/null 2>&1 || [[ ! -f $file ]]; then
+		printf 'xauth-hostname\tskipped\n'
+		return 0
+	fi
+	# Already connects (a cookie for this name, or a wildcard one).
+	if timeout 5 xprop -display ":$number" -root -len 0 WM_NAME >/dev/null 2>&1; then
+		printf 'xauth-hostname\tcurrent\n'
+		return 0
+	fi
+	host=$(uname -n)
+	host_hex=$(printf '%s' "$host" | od -An -tx1 -v | tr -d ' \n')
+	number_hex=$(printf '%s' "$number" | od -An -tx1 -v | tr -d ' \n')
+	work=$(mktemp -d) || return 1
+	# nlist: family addrlen addr numlen num namelen name datalen data, in hex;
+	# FamilyLocal is 0100.
+	while read -r family _ _ _ num rest; do
+		[[ $family == 0100 && $num == "$number_hex" ]] || continue
+		[[ -z ${tried[$rest]:-} ]] || continue
+		candidate=$(printf '0100 %04x %s %04x %s %s' "$((${#host_hex} / 2))" "$host_hex" "${#number}" "$num" "$rest")
+		tried[$rest]=1
+		rm -f -- "$work/try"
+		printf '%s\n' "$candidate" | xauth -q -f "$work/try" nmerge - 2>/dev/null || continue
+		if XAUTHORITY=$work/try timeout 5 xprop -display ":$number" -root -len 0 WM_NAME >/dev/null 2>&1; then
+			printf '%s\n' "$candidate" | xauth -q -f "$file" nmerge - 2>/dev/null || status=1
+			rm -rf -- "$work"
+			((status == 0)) || return 1
+			printf 'xauth-hostname\tadded\n'
+			return 0
+		fi
+	done < <(xauth -f "$file" nlist 2>/dev/null)
+	rm -rf -- "$work"
+	printf 'xauth-hostname\tnone\n'
+}
+
 lid_sync() {
 	local work status=0
 	lid_follow_enabled || {
@@ -1143,13 +1201,17 @@ lid_sync_in() {
 		} >"$lid_marker" && chmod 600 "$lid_marker"
 	}
 
+	local autorandr_dir=$config_home/autorandr
+	local -a autorandr_change=(autorandr --change)
+	[[ ! -d ${HOME:-/nonexistent}/.autorandr ]] || autorandr_dir=$HOME/.autorandr
+	[[ ! -d $autorandr_dir/default ]] || autorandr_change+=(--default default)
 	if command -v autorandr >/dev/null 2>&1 &&
-		[[ -n $(timeout 15 autorandr --detected 2>/dev/null) ]]; then
+		{ ((${#autorandr_change[@]} > 2)) || [[ -n $(timeout 15 autorandr --detected 2>/dev/null) ]]; }; then
 		((closed && internal_on && ${#externals[@]} > 0)) && record_lid_off
-		timeout 60 autorandr --change >/dev/null 2>&1 || :
+		timeout 60 "${autorandr_change[@]}" >/dev/null 2>&1 || :
 		lid_seen_update
 		apply_saved_dpi >/dev/null 2>&1 || :
-		lid_note "the lid or the monitors changed: applied the matching autorandr profile"
+		lid_note "the lid or the monitors changed: applied the matching autorandr profile, or its default"
 		printf 'lid-sync\tautorandr\n'
 		return 0
 	fi
@@ -1404,6 +1466,10 @@ dpi-apply-saved)
 lid-sync)
 	[[ $# == 1 ]] || die "lid-sync takes no arguments"
 	lid_sync
+	;;
+xauth-hostname)
+	[[ $# == 1 ]] || die "xauth-hostname takes no arguments"
+	xauth_hostname
 	;;
 lid-set)
 	[[ $# == 2 ]] || die "lid-set requires on or off"

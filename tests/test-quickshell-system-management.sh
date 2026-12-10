@@ -26,6 +26,13 @@ grep -Fq 'required property var systemManagementModel' "$system_pane"
 
 grep -Fq 'function systemManagementCommand(action, args)' "$commands"
 
+# #579: a host name change adds the X cookie under the new name, from the
+# hostname watch (Settings' own change and outside ones) and at the start.
+grep -Fq 'command: Commands.settingsDisplayCommand("xauth-hostname")' "$system_model"
+test "$(grep -c 'root.syncXauthHostname();' "$system_model")" -eq 2
+awk '/id: hostnameDiscoveryModel/ { found = 1 } found && /root.syncXauthHostname\(\);/ { ok = 1; exit } found && /^    }/ { exit } END { exit !ok }' \
+	"$system_model"
+
 # Lifecycle: open/close pairing follows the same shape every other
 # Settings-only model in this shell already uses (network/bluetooth/audio/
 # power/defaults/autostart/appearance) -- never polled, gated on

@@ -239,6 +239,9 @@ SHARE_DIR = ${PREFIX}/share/lyona
 # autorandr runs these around a layout change: Picom kept out of it (#386),
 # and light-locker's leftover blanking windows cleared after it (#416).
 AUTORANDR_HOOKS = 50-lyona-picom 60-lyona-locker
+# And this before it picks a profile: the service's run is left to lid-sync on
+# a display whose lid watcher runs, so one program owns the layout (#579).
+AUTORANDR_BLOCK_HOOKS = 40-lyona-lid-sync
 AUTORANDR_HOOK_DIR = /etc/xdg/autorandr
 PRIVILEGED_HELPERS = scripts/dwm-settings-display-root scripts/dwm-system-health-root \
 	scripts/lyona-update-root scripts/dwm-settings-fingerprint-root scripts/lyona-fingerprint-pam
@@ -500,6 +503,9 @@ install-system:
 		for hook in ${AUTORANDR_HOOKS}; do \
 			install -Dm755 config/autorandr/$$hook ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d/$$hook; \
 		done; \
+	done
+	for hook in ${AUTORANDR_BLOCK_HOOKS}; do \
+		install -Dm755 config/autorandr/$$hook ${DESTDIR}${AUTORANDR_HOOK_DIR}/block.d/$$hook; \
 	done
 	@# From before S12-13, these were installed as commands.
 	for name in ${INSTALL_LIB_NAMES} ${RETIRED_LIB_NAMES}; do \
@@ -842,6 +848,8 @@ uninstall:
 		for hook in ${AUTORANDR_HOOKS}; do rm -f ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d/$$hook; done; \
 		rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d 2>/dev/null || true; \
 	done
+	for hook in ${AUTORANDR_BLOCK_HOOKS}; do rm -f ${DESTDIR}${AUTORANDR_HOOK_DIR}/block.d/$$hook; done
+	-rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR}/block.d 2>/dev/null
 	-rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR} 2>/dev/null
 	-rmdir ${DESTDIR}${SHARE_DIR}/config ${DESTDIR}${SHARE_DIR}/xdg/picom ${DESTDIR}${SHARE_DIR}/xdg/tmux \
 		${DESTDIR}${SHARE_DIR}/xdg ${DESTDIR}${SHARE_DIR} 2>/dev/null
@@ -1268,6 +1276,7 @@ check-simple-watch-orphans:
 
 check-autorandr-picom-hook:
 	tests/test-autorandr-picom-hook.sh
+	tests/test-autorandr-lid-sync-hook.sh
 
 check-locker-recover:
 	tests/test-locker-recover.sh
@@ -1279,6 +1288,7 @@ check-blank-watch:
 # watcher, against stand-ins for xrandr, logind and autorandr.
 check-lid-display:
 	tests/test-lid-display.sh
+	tests/test-xauth-hostname.sh
 
 # Fingerprint authentication (#483): the PAM tool against a fake root, and the
 # Settings helper against stand-ins for fprintd.
@@ -1767,6 +1777,7 @@ check-install-manifest: all
 		for phase in preswitch postswitch; do \
 			for hook in ${AUTORANDR_HOOKS}; do printf 'etc/xdg/autorandr/%s.d/%s\n' "$$phase" "$$hook"; done; \
 		done; \
+		for hook in ${AUTORANDR_BLOCK_HOOKS}; do printf 'etc/xdg/autorandr/block.d/%s\n' "$$hook"; done; \
 		for name in $(notdir ${PRIVILEGED_HELPERS}); do \
 			printf 'usr/libexec/lyona/%s\n' "$$name"; \
 		done; \

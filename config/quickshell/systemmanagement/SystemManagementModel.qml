@@ -1144,7 +1144,35 @@ Scope {
     // even before Settings is ever opened, so a Quickshell restart mid-update
     // can reattach on its own. Confirmed dispatch stays owned by root/UI --
     // this model only accepts fixed update commands (startUpdate).
-    Component.onCompleted: Qt.callLater(function() { operationModel.requestSnapshot(); })
+    Component.onCompleted: Qt.callLater(function() {
+        operationModel.requestSnapshot();
+        root.syncXauthHostname();
+    })
+
+    // #579: the display manager stores the session's X cookie under the host
+    // name, and X clients look it up under the current one, so after a host
+    // name change every new terminal or application is refused until the next
+    // login. dwm-settings-display xauth-hostname adds the cookie under the
+    // current name; it does nothing while the cookie works. Run when the host
+    // name changes, and once at the start, for a change made while Settings
+    // was not running. A request while it runs runs it again after.
+    function syncXauthHostname() {
+        if (xauthHostnameProcess.running) {
+            xauthHostnameProcess.again = true;
+            return;
+        }
+        xauthHostnameProcess.running = true;
+    }
+    Process {
+        id: xauthHostnameProcess
+        property bool again: false
+        command: Commands.settingsDisplayCommand("xauth-hostname")
+        running: false
+        onRunningChanged: if (!running && again) {
+            again = false;
+            Qt.callLater(function() { xauthHostnameProcess.running = true; });
+        }
+    }
 
     // The one watch-domains process the discoveries below share (#286).
     SystemWatchHub {
@@ -1187,13 +1215,17 @@ Scope {
         onInvalidated: regionalModel.invalidate("locale")
     }
     // #544: a host name change made outside Settings (hostnamectl) retires a
-    // host name preview prepared against the old name.
+    // host name preview prepared against the old name. #579: any change, also
+    // Settings' own, adds the X cookie under the new name.
     SystemProviderDiscovery {
         id: hostnameDiscoveryModel
         hub: systemWatchHub
         domain: "hostname"
         onSnapshotRequested: root.requestSnapshot(false)
-        onInvalidated: regionalModel.invalidate("hostname")
+        onInvalidated: {
+            regionalModel.invalidate("hostname");
+            root.syncXauthHostname();
+        }
     }
     SystemProviderDiscovery {
         id: accountDiscoveryModel

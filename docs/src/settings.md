@@ -50,11 +50,17 @@ Opening the lid, or unplugging the last monitor, turns it back on: where it
 was, when the monitors are the same ones; otherwise in the last layout you
 kept in Displays (**Keep changes**) when it fits the monitors now
 connected, which may put it beside them; otherwise centred below the main
-monitor. A matching autorandr profile takes over when there is one. A
-built-in display you turned off yourself stays off while a monitor stays
-connected; unplugging the last one turns it back on. It is on by default; the
+monitor. A matching autorandr profile takes over when there is one, and so
+does an autorandr profile named `default` when none matches. A built-in
+display you turned off yourself stays off while a monitor stays connected;
+unplugging the last one turns it back on. It is on by default; the
 **Laptop lid** switch in Displays turns it off (it writes `follow_lid=false` to
 `display.conf` in the lyona XDG config directory).
+
+On a laptop, Lyona alone changes the layout when a monitor is plugged in or
+out: autorandr's own service, which udev also starts then, leaves the change
+to Lyona, so the layout changes once, not twice. On a computer without a
+built-in display, autorandr's service handles it as usual.
 
 The Displays section also sets display scaling. Enter an Xft DPI between 72 and
 384, or use the 100%, 125%, 150%, 175%, and 200% presets. Applying writes
@@ -250,7 +256,10 @@ parts that don't start or end with a hyphen, at most 64 characters. A name
 that doesn't fit is refused before anything is read. The same preview,
 confirmation card and administrator prompt as a timezone change follow, and
 Settings reads the name back to confirm it took. Programs that are already
-running may show the old name until they restart.
+running may show the old name until they restart. New windows keep opening
+after the change: the display manager stores your X session's key under the
+host name, and Lyona adds it under the new one, also for a change made with
+`hostnamectl` (when Settings notices it, or when the panel next starts).
 
 **Automatic network time** shows whether NTP is enabled and whether the
 clock was synchronized as of the last read, with **Review enable...**/
