@@ -200,8 +200,31 @@ tmux is an optional terminal workspace, not a graphical terminal emulator. Set
   terminal, `dwm-settings-display preview-status` shows the preview's token,
   and `dwm-settings-display discard TOKEN` removes it without applying
   anything.
+- A laptop's layout when a monitor is plugged in, or the lid closes, comes
+  from Lyona's `dwm-lid-watch` alone; autorandr's own service leaves it to
+  Lyona there (it shows `PROFILE (blocked)` in `journalctl -u autorandr`).
+  To see what Lyona did: `journalctl -t lyona-display`. An autorandr profile
+  you saved still wins when it matches, and so does one named `default`; run
+  `dwm-settings-display lid-sync` to apply the rules now. On a computer
+  without a built-in display, no lid watcher runs and autorandr works as
+  usual.
 
 ---
+
+## New windows will not open after a host name change
+
+Terminals and applications started after the host name changed fail with
+"Authorization required": the display manager stored the X session's key
+under the old name. Lyona adds it under the new one when Settings sees the
+change, and when the panel starts. To do it by hand, from a terminal that is
+still open:
+
+```sh
+dwm-settings-display xauth-hostname
+```
+
+It prints `added` when it fixed it, and `current` when nothing was wrong.
+Logging out and back in fixes it too.
 
 ## NVIDIA / Suspend Issues
 

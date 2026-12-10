@@ -82,7 +82,7 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
 - **The update:** use `lyona-update` (or Settings), or from a checkout run
   `git pull` and `./install.sh`. **Log out and back in afterwards**: the
   fullscreen fixes, the panel keyboard focus and the workspace split are in
-  the new `dwm`.
+  the new `dwm`, and the laptop lid watcher starts at login.
 - **The first update runs beta.2's code, once.** beta.2's helper installs this
   release, and beta.2's `lyona-update` checks it.
 - **Install the new packages yourself, before or after the update:**
@@ -116,7 +116,9 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
   not install: run `install-mybash`, then open a new shell.
 - **Before a rollback to beta.2:** the fingerprint enroll rule stays in
   `/etc/polkit-1/rules.d/` (remove the file to undo it); beta.2's `dwm` ignores
-  Ctrl+Alt+Tab; and `install-topgrade` does not come back.
+  Ctrl+Alt+Tab; `install-topgrade` does not come back; and the autorandr hook
+  `/etc/xdg/autorandr/block.d/40-lyona-lid-sync` stays, doing nothing, as
+  beta.2 has no lid watcher for it to find (remove the file to undo it).
 
 ## Known issues
 
@@ -146,7 +148,11 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
 - **This release's own images:** none has been installed yet.
 - **The Raspberry Pi 4 check** of this release: accepted for after the
   release.
-- **The laptop lid (#549)** on a real laptop with an external monitor.
+- **The laptop lid (#549, #579)** on a real laptop with an external monitor:
+  the lid rules, and one layout change, not two, for each plug, unplug, lid
+  close and lid open.
+- **A host name change in a full session (#579):** tested against a private
+  X server with the host name changed in a namespace, not through LightDM.
 - **#534 in a real session:** screen readers, two monitors, and the hotkeys
   migration on an existing `hotkeys.toml`.
 - **x86_64 hardware:** NVIDIA and the legacy NVIDIA drivers, Wi-Fi installs,
