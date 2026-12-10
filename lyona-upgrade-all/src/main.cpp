@@ -185,14 +185,17 @@ int edit_config(const std::string &path)
 	return executor.run({argv}).ok() ? kOk : kFailed;
 }
 
-// NAME, available/planned/left-out, then what it updates (its title) or why
-// it is left out. The phase and issue a step was written in stay in the
-// catalog, for the code and tests (#582).
+// NAME, available/planned/left-out, then what it updates (its titles: one
+// name can cover several steps, as system does the system update and
+// Pi-hole) or why it is left out. The phase and issue a step was written in
+// stay in the catalog, for the code and tests (#582).
 int list_steps()
 {
 	std::map<std::string, std::string> titles;
-	for (const auto &step : implemented_steps())
-		titles[step.name] = step.title;
+	for (const auto &step : implemented_steps()) {
+		std::string &text = titles[step.name];
+		text += (text.empty() ? "" : ", ") + std::string(step.title);
+	}
 	for (const auto &entry : catalog()) {
 		const char *state = entry.coverage == Coverage::Implemented ? "available"
 			: entry.coverage == Coverage::Planned                ? "planned"

@@ -45,6 +45,8 @@ for name in lyona system self_update custom_commands; do
 done
 # What a step updates, not the phase it was written in (#582).
 assert_contains "$out" $'skills\tavailable\tSkills'
+# A name covering several steps lists all their titles.
+assert_contains "$out" $'system\tavailable\tSystem update, Pi-hole'
 grep -q 'phase 3\|#56[4-9]' "$out" && fail "--list-steps shows internal phase names: $(grep -m1 'phase 3\|#56[4-9]' "$out")"
 # A newer Topgrade on this machine: every step it lists must be in the list.
 if command -v topgrade >/dev/null 2>&1; then
