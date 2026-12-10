@@ -10,7 +10,7 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [2026.12.0-beta.1] - 2026-12-09
 
-Twelfth beta of the Arch Linux line, and the fourth for aarch64. It also carries
+Eleventh beta of the Arch Linux line, and the third for aarch64. It also carries
 2026.11.0-beta.3, which was prepared but never published. New since
 2026.11.0-beta.2: `lyona-upgrade-all` replaces Topgrade (#551, #569); the
 terminal is chosen for the GPU from Ghostty, kitty and xfce4-terminal, and the

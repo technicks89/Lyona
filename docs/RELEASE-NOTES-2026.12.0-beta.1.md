@@ -1,6 +1,6 @@
 # lyona 2026.12.0-beta.1
 
-Twelfth beta of the Arch Linux line, and the fourth release for aarch64. This
+Eleventh beta of the Arch Linux line, and the third release for aarch64. This
 is a **pre-release**: the ISO workflow publishes every release with
 `--prerelease`, and a beta is never promoted to Latest.
 
@@ -72,13 +72,16 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
   the new `dwm`.
 - **The first update runs beta.2's code, once.** beta.2's helper installs this
   release, and beta.2's `lyona-update` checks it.
-- **New packages, which the update does not install:**
-  - the terminals: `sudo pacman -S --needed ghostty kitty xfce4-terminal mesa-utils tmux`
-    (no `ghostty` on aarch64). `lyona-update` names the missing ones. Until
-    then, Super+X opens a terminal you already have, Alacritty included;
-  - the headers `lyona-upgrade-all` is built with:
-    `sudo pacman -S --needed tomlplusplus cli11`. Without them the update
-    installs everything else and says so; the next update builds it.
+- **Install the new packages yourself, before or after the update:**
+  `sudo pacman -S --needed ghostty kitty xfce4-terminal mesa-utils tmux tomlplusplus cli11`
+  (leave out `ghostty` on aarch64). This first update runs beta.2's
+  `lyona-update`, which does not check for them, so Settings will not name
+  them; later updates do.
+  - Until the terminals are installed, Super+X opens a terminal you already
+    have, Alacritty included.
+  - Without `tomlplusplus` and `cli11`, the update installs everything else
+    but leaves `lyona-upgrade-all` out; the next update after you install
+    them builds it.
 - **Packages are never removed for you.** Alacritty, Starship, zoxide, bat,
   arch-audit and `topgrade-bin` stay until you remove them (`CHANGELOG.md`,
   "Upgrading to 2026.12", has the commands and the order).
@@ -87,7 +90,9 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
     is still the shipped default, keeping a `.bak.DATE` copy;
   - the **Ctrl+Alt+Tab** binding is added when no key of yours uses that chord
     and your Super+Alt+F1 line is still the shipped default;
-  - each update keeps `panel-widgets.conf` with its backup (#520);
+  - updates made by this release on keep `panel-widgets.conf` with their
+    backup (#520); the backup taken by this first update, made by beta.2's
+    code, does not hold it;
   - `~/.config/topgrade.toml` is never changed: the first `lyona-upgrade-all`
     run offers to import it.
 - **The new shell prompt** comes with the new mybash, which `lyona-update` does
