@@ -96,4 +96,33 @@ else
 	printf 'SKIP: the live-install check (lyona-upgrade-all is not built)\n'
 fi
 
+# A release built without the headers, over an install that has the tool
+# (#580): the live-install check reports the earlier copy, and install-system
+# removes it and its man page, so what is installed matches the manifest.
+stale=$work/stale
+mkdir -p "$stale/bin" "$stale/share/man/man1"
+printf '#!/bin/sh\n' >"$stale/bin/lyona-upgrade-all"
+chmod +x "$stale/bin/lyona-upgrade-all"
+printf '.TH old\n' >"$stale/share/man/man1/lyona-upgrade-all.1"
+reported=$(DWM_TEST_MODE=1 LYONA_INSTALL_UPGRADE_ALL_BUILD=lyona-upgrade-all/build/not-built verify_lines "$stale")
+grep -Fq "STALE INSTALL: lyona-upgrade-all is not built, but $stale/bin/lyona-upgrade-all is installed" <<<"$reported" ||
+	{ printf 'the stale tool was not reported:\n%s\n' "$reported" >&2; exit 1; }
+grep -Fq "STALE INSTALL: lyona-upgrade-all is not built, but $stale/share/man/man1/lyona-upgrade-all.1 is installed" <<<"$reported"
+if [[ -x $repo/dwm && -x $repo/dwm-xwatch ]]; then
+	stage=$work/stage
+	mkdir -p "$stage/usr/bin" "$stage/usr/share/man/man1"
+	printf '#!/bin/sh\n' >"$stage/usr/bin/lyona-upgrade-all"
+	chmod +x "$stage/usr/bin/lyona-upgrade-all"
+	printf '.TH old\n' >"$stage/usr/share/man/man1/lyona-upgrade-all.1"
+	make -s -C "$repo" install-system DESTDIR="$stage" PREFIX=/usr \
+		UPGRADE_ALL=lyona-upgrade-all/build/not-built >"$work/install.out" 2>&1 ||
+		{ cat "$work/install.out" >&2; exit 1; }
+	[[ ! -e $stage/usr/bin/lyona-upgrade-all && ! -e $stage/usr/share/man/man1/lyona-upgrade-all.1 ]] ||
+		{ printf 'install-system kept the earlier lyona-upgrade-all\n' >&2; exit 1; }
+	grep -Fq "Removed the previous release's lyona-upgrade-all" "$work/install.out"
+	grep -Fq 'sudo pacman -S --needed tomlplusplus cli11' "$work/install.out"
+else
+	printf 'SKIP: install-system over a stale tool (run make all first)\n'
+fi
+
 printf 'upgrade-all install tests: PASS\n'

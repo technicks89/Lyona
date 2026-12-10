@@ -9,9 +9,10 @@
 // Clean-room: see executor.hpp.
 #pragma once
 
-#include <toml++/toml.hpp>
-
+// toml++ stays in config.cpp (#580): it costs about a second in each file
+// that includes it, and most include this one.
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,6 +20,9 @@
 namespace upgrade_all {
 
 enum class NotifyEnd { Always, Never, OnFailure };
+
+// The merged TOML document, defined in config.cpp.
+struct Document;
 
 struct Config {
 	// [misc]
@@ -60,8 +64,9 @@ struct Config {
 	std::vector<std::pair<std::string, std::string>> commands;
 
 	// The merged document, for the steps of later phases to read their own
-	// tables from.
-	toml::table document;
+	// tables from (through config_bool and the others below); empty for a
+	// default Config.
+	std::shared_ptr<const Document> document;
 	// Where it was read from, for messages; empty when there was no file.
 	std::vector<std::string> sources;
 };

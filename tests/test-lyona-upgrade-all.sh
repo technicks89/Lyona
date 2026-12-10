@@ -212,7 +212,7 @@ run --only system
 expect_log "sudo $fake/pacman -Syu" "pacman -Syu" "pacdiff -o"
 assert_contains "$out" '/etc/pacman.conf.pacnew'
 
-# Pi-hole: skipped without it; sudo pihole -up with it.
+# Pi-hole: skipped without it; sudo pihole -up with it, found in the root path (#580).
 reset
 tool pacman
 run --only system --show-skipped
@@ -221,7 +221,7 @@ reset
 tool pacman
 tool pihole
 run --only system
-expect_log "sudo $fake/pacman -Syu" "pacman -Syu" "sudo pihole -up" "pihole -up"
+expect_log "sudo $fake/pacman -Syu" "pacman -Syu" "sudo $fake/pihole -up" "pihole -up"
 
 # A dry run prints the upgrade and runs only what reads.
 reset
@@ -235,7 +235,7 @@ reset
 tool pacman
 run --only system -n
 expect_log
-assert_contains "$out" "would run: sudo $fake/pacman -Syu"
+assert_contains "$out" "would run: $fake/sudo $fake/pacman -Syu"
 
 # ── lyona ────────────────────────────────────────────────────────────────
 
@@ -507,6 +507,66 @@ expect_status 0
 expect_sudo_log
 expect_log "doas $fake/pacman -Syu" "pacman -Syu"
 
+# Root commands come from the root path (#580: /usr/local/sbin,
+# /usr/local/bin and /usr/bin; $fake and $sysbin here), never from a folder
+# on the user's PATH, which the user can write. The user's own copy of a tool
+# is passed over for the root path's; a tool only the user has is not run as
+# root at all; and the user's own sudo is never the one used.
+userbin=$work/userbin
+mkdir -p "$userbin"
+reset
+tool pacman
+tool_in "$userbin" pacman 'echo "user pacman ran" >&2'
+extra_env=(PATH="$userbin:$fake:$sysbin")
+run --only system
+expect_status 0
+expect_log "sudo $fake/pacman -Syu" "pacman -Syu"
+assert_not_contains "$out" 'user pacman ran'
+reset
+rm -f "$fake/pacman"
+tool_in "$userbin" pacman
+extra_env=(PATH="$userbin:$fake:$sysbin")
+run --only system
+expect_status 1
+assert_contains "$out" "pacman is not in $fake:$sysbin, where commands run as root are looked up; not run"
+expect_log
+reset
+tool pacman
+tool_in "$userbin" sudo 'echo "user sudo ran" >&2'
+extra_env=(PATH="$userbin:$fake:$sysbin")
+run --only system
+expect_status 0
+expect_log "sudo $fake/pacman -Syu" "pacman -Syu"
+assert_not_contains "$out" 'user sudo ran'
+# A sudo_command named without a path and found only on the user's PATH is
+# not run either: not with the password up front, and not for a step.
+reset
+tool pacman
+tool_in "$userbin" doas 'echo "user doas ran" >&2'
+printf '[misc]\nsudo_command = "doas"\npre_sudo = true\n' | config
+extra_env=(PATH="$userbin:$fake:$sysbin")
+run --only system
+expect_status 1
+assert_contains "$out" "doas is not in $fake:$sysbin, where commands run as root are looked up"
+assert_not_contains "$out" 'user doas ran'
+reset
+tool pacman
+tool_in "$userbin" doas 'echo "user doas ran" >&2'
+printf '[misc]\nsudo_command = "doas"\n' | config
+extra_env=(PATH="$userbin:$fake:$sysbin")
+run --only system
+expect_status 1
+assert_contains "$out" "doas is not in $fake:$sysbin, where commands run as root are looked up; not run"
+assert_not_contains "$out" 'user doas ran'
+rm -rf "$userbin"
+# --env PATH= is an empty PATH, the starting folder: replaced as well.
+reset
+printf '[commands]\npath = "printf %%s \\"$PATH\\" >%s"\n' "$work/custom.path" | config
+run --only custom_commands --env PATH=
+expect_status 0
+assert_equals /dev/null "$(cat "$work/custom.path")" '--env PATH= leaves no empty PATH'
+extra_env=()
+
 # -y with steps: yes only for those.
 reset
 tool pacman
@@ -606,7 +666,7 @@ assert_no_file "$work/xdg/lyona/upgrade-all.toml"
 # script(1) starts $SHELL, else the account's login shell: nologin for CI's
 # nobody. Hence SHELL=/bin/sh, as the other script(1) tests set it.
 import_run() {
-	printf '%s\n' "$1" | /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
+	printf '%s\n' "$1" | /usr/bin/env -i LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
 		SHELL=/bin/sh TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1
 }
 if [[ -x /usr/bin/script ]]; then
@@ -615,7 +675,7 @@ if [[ -x /usr/bin/script ]]; then
 		tool pacman
 		cp "$work/topgrade.before" "$work/xdg/topgrade.toml"
 		rm -f "$work/xdg/lyona/upgrade-all.toml"
-		printf '%s\n' "$answer" | /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
+		printf '%s\n' "$answer" | /usr/bin/env -i LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
 			SHELL=/bin/sh TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1 ||
 			fail "the import run failed: $(cat "$out")"
 		cmp -s "$work/topgrade.before" "$work/xdg/topgrade.toml" || fail "Topgrade's file was changed"
@@ -630,7 +690,7 @@ if [[ -x /usr/bin/script ]]; then
 			assert_not_contains "$work/xdg/lyona/upgrade-all.toml" 'assume_yes = true'
 		fi
 		: >"$log"
-		printf '' | /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
+		printf '' | /usr/bin/env -i LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
 			SHELL=/bin/sh TERM=dumb /usr/bin/script -qec "$bin --no-ask-retry --notify-end never --only system" /dev/null >"$out" 2>&1 || true
 		assert_not_contains "$out" 'Import Topgrade'
 	done
@@ -676,7 +736,7 @@ if [[ -x /usr/bin/script ]]; then
 	# the default file it writes would stop that.
 	reset
 	printf '[misc]\nassume_yes = true\n' >"$work/xdg/topgrade.toml"
-	/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" EDITOR=/usr/bin/true \
+	/usr/bin/env -i LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" EDITOR=/usr/bin/true \
 		"$bin" --edit-config </dev/null >"$out" 2>&1 || fail "--edit-config without a terminal failed: $(cat "$out")"
 	assert_not_contains "$out" 'Import Topgrade'
 	assert_not_contains "$out" 'in a terminal once to import'
@@ -688,7 +748,7 @@ fi
 # --edit-config with a bare file name creates it in the current folder.
 reset
 mkdir -p "$work/cwd"
-(cd "$work/cwd" && /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" EDITOR=/usr/bin/true \
+(cd "$work/cwd" && /usr/bin/env -i LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" EDITOR=/usr/bin/true \
 	"$bin" --config local.toml --edit-config </dev/null >"$out" 2>&1) ||
 	fail "--edit-config with a bare file name failed: $(cat "$out")"
 assert_file "$work/cwd/local.toml"

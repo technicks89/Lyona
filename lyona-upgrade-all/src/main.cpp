@@ -11,7 +11,7 @@
 #include "executor.hpp"
 #include "steps.hpp"
 
-#include <CLI/CLI.hpp>
+#include "cli.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -236,6 +236,27 @@ bool check_names(const std::vector<std::string> &names, const char *flag)
 	return good;
 }
 
+// PATH without its empty and relative entries (a leading, trailing or doubled
+// ':', or "bin"), which would mean the working folder (#580): which() never
+// searches them, and the tools the steps run do not either. With none left,
+// a folder that holds nothing, since an empty PATH means the working folder.
+void drop_relative_path_entries()
+{
+	const char *path = std::getenv("PATH");
+	if (!path)
+		return;
+	std::string kept;
+	std::istringstream entries(path);
+	for (std::string entry; std::getline(entries, entry, ':');)
+		if (!entry.empty() && entry.front() == '/')
+			kept += (kept.empty() ? "" : ":") + entry;
+	// An empty PATH (--env PATH=) is replaced too.
+	if (kept.empty())
+		kept = "/dev/null";
+	if (kept != path)
+		setenv("PATH", kept.c_str(), 1);
+}
+
 bool contains(const std::vector<std::string> &list, const std::string &name)
 {
 	return std::find(list.begin(), list.end(), name) != list.end();
@@ -308,6 +329,7 @@ int main(int argc, char **argv)
 		}
 		setenv(assignment.substr(0, equals).c_str(), assignment.substr(equals + 1).c_str(), 1);
 	}
+	drop_relative_path_entries();
 
 	RunType run_type = RunType::Wet;
 	if (options.dry || options.run_type == "dry")

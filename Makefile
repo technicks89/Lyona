@@ -437,13 +437,23 @@ install-system:
 	install -Dm755 dwm ${DESTDIR}${PREFIX}/bin/dwm
 	install -Dm755 ${THUMB} ${DESTDIR}${PREFIX}/bin/${THUMB}
 	sed "s/VERSION/${VERSION}/g" dwm.1 | install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/dwm.1
-	@# Left out of the build without its headers (UPGRADE_ALL above).
+	@# Left out of the build without its headers (UPGRADE_ALL above). An
+	@# earlier release's copy is removed then (#580): it would not match this
+	@# release, and the manifest and the live-install check leave it out. An
+	@# update backs it up first, so a rollback puts it back.
 	if test -e ${UPGRADE_ALL}; then \
 		install -Dm755 ${UPGRADE_ALL} ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all && \
 		sed "s/VERSION/${VERSION}/g" ${UPGRADE_ALL_MAN} | \
 			install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1; \
 	else \
 		echo "==> lyona-upgrade-all was not built (it needs tomlplusplus and cli11); not installed."; \
+		if test -e ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all || test -L ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all; then \
+			rm -f ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1 || exit 1; \
+			echo "==> Removed the previous release's lyona-upgrade-all, which this release could not rebuild."; \
+			echo "    Install tomlplusplus and cli11 (sudo pacman -S --needed tomlplusplus cli11); the next update builds it."; \
+		else \
+			rm -f ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1; \
+		fi; \
 	fi
 	sed "s|@PREFIX@|${PREFIX}|g" dwm.desktop | \
 		install -Dm644 /dev/stdin ${DESTDIR}${XSESSIONSDIR}/dwm.desktop

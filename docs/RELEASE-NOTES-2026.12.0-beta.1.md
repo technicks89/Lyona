@@ -43,7 +43,11 @@ Fixed:
 - `lyona-upgrade-all` says why a check failed, under the right step, and the
   update terminal floats with Alacritty again (#582);
 - the terminals are listed in one place, so a change can no longer miss one
-  script, as the Alacritty update terminal was missed (#583).
+  script, as the Alacritty update terminal was missed (#583);
+- `lyona-upgrade-all` runs root commands only from `/usr/local/sbin`,
+  `/usr/local/bin` and `/usr/bin`, never from your `PATH`, ignores empty and
+  relative `PATH` entries, builds in about a quarter less time, and an install
+  without its headers removes an earlier copy instead of keeping it (#580).
 
 `CHANGELOG.md` has the complete list.
 

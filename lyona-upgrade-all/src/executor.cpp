@@ -136,6 +136,12 @@ std::vector<std::string> Executor::sudo_words() const
 	auto words = split_words(sudo_command_);
 	if (words.empty())
 		words.push_back("sudo");
+	// The program that runs everything as root, never one from the
+	// caller's PATH (#580). One not in root_path() is left as named, and
+	// nothing runs it (sudo_found).
+	if (words.front().find('/') == std::string::npos)
+		if (auto found = which_root(words.front()))
+			words.front() = *found;
 	return words;
 }
 
@@ -145,11 +151,36 @@ bool Executor::sudo_is_sudo() const
 	return program.substr(program.find_last_of('/') + 1) == "sudo";
 }
 
+bool Executor::sudo_found() const
+{
+	return root_ || sudo_words().front().find('/') != std::string::npos;
+}
+
+std::string Executor::not_in_root_path(const std::string &program) const
+{
+	std::string name = sudo_found() ? program : sudo_words().front();
+	name = name.substr(name.rfind('/') + 1);
+	return name + " is not in " + root_path() + ", where commands run as root are looked up";
+}
+
 std::vector<std::string> Executor::sudo_prefix() const
 {
 	if (root_)
 		return {};
 	return sudo_words();
+}
+
+std::optional<std::vector<std::string>> Executor::as_root(const std::vector<std::string> &argv) const
+{
+	if (argv.empty() || !sudo_found())
+		return std::nullopt;
+	auto program = which_root(argv.front());
+	if (!program)
+		return std::nullopt;
+	std::vector<std::string> result = sudo_prefix();
+	result.push_back(*program);
+	result.insert(result.end(), argv.begin() + 1, argv.end());
+	return result;
 }
 
 void Executor::note_sudo_state()
@@ -161,6 +192,8 @@ void Executor::note_sudo_state()
 	// renewing it (-N, sudo 1.9.15 and later). The program alone: sudo
 	// refuses command options such as -E with -v. Its exit status alone: the
 	// interrupt flag says nothing about this check.
+	if (!sudo_found())
+		return;
 	sudo_noted_ = true;
 	sudo_cached_before_ = run_quietly({sudo_words().front(), "-N", "-n", "-v"}).status == 0;
 }
@@ -180,9 +213,22 @@ void Executor::forget_sudo() const
 Exit Executor::run(const Command &command) const
 {
 	std::vector<std::string> argv;
-	if (command.sudo)
+	if (command.sudo && !sudo_found()) {
+		std::cerr << "lyona-upgrade-all: " << not_in_root_path("") << "; not run\n";
+		return {127, false};
+	} else if (command.sudo && command.fixed_program) {
 		argv = sudo_prefix();
-	argv.insert(argv.end(), command.argv.begin(), command.argv.end());
+		argv.insert(argv.end(), command.argv.begin(), command.argv.end());
+	} else if (command.sudo && !command.argv.empty()) {
+		auto rooted = as_root(command.argv);
+		if (!rooted) {
+			std::cerr << "lyona-upgrade-all: " << not_in_root_path(command.argv.front()) << "; not run\n";
+			return {127, false};
+		}
+		argv = std::move(*rooted);
+	} else {
+		argv = command.argv;
+	}
 	if (argv.empty())
 		return {};
 
@@ -342,6 +388,10 @@ Exit Executor::refresh_sudo(bool noninteractive) const
 {
 	if (root_)
 		return {};
+	if (!sudo_found()) {
+		std::cerr << "lyona-upgrade-all: " << not_in_root_path("") << '\n';
+		return {127, false};
+	}
 	auto argv = sudo_prefix();
 	if (noninteractive)
 		argv.push_back("-n");
@@ -407,6 +457,34 @@ void Executor::stop_sudo_loop()
 	loop_pid_ = -1;
 }
 
+namespace {
+
+// NAME in the absolute entries of PATHS (#580: an empty or relative entry
+// would be the folder the run started in).
+std::optional<std::string> which_in(const std::string &name, const std::string &paths)
+{
+	auto usable = [](const std::string &path) {
+		struct stat info {};
+		return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) && access(path.c_str(), X_OK) == 0;
+	};
+	size_t start = 0;
+	for (;;) {
+		size_t end = paths.find(':', start);
+		std::string dir = paths.substr(start, end == std::string::npos ? std::string::npos : end - start);
+		if (!dir.empty() && dir.front() == '/') {
+			std::string candidate = dir + "/" + name;
+			if (usable(candidate))
+				return candidate;
+		}
+		if (end == std::string::npos)
+			break;
+		start = end + 1;
+	}
+	return std::nullopt;
+}
+
+} // namespace
+
 std::optional<std::string> which(const std::string &name)
 {
 	auto usable = [](const std::string &path) {
@@ -416,23 +494,21 @@ std::optional<std::string> which(const std::string &name)
 	if (name.find('/') != std::string::npos)
 		return usable(name) ? std::optional<std::string>(name) : std::nullopt;
 	const char *path = std::getenv("PATH");
-	std::string paths = path ? path : "/usr/local/bin:/usr/bin:/bin";
-	// Every entry, empty ones included (leading, doubled or trailing): an
-	// empty entry is the current directory, as for the shell.
-	size_t start = 0;
-	for (;;) {
-		size_t end = paths.find(':', start);
-		std::string dir = paths.substr(start, end == std::string::npos ? std::string::npos : end - start);
-		if (dir.empty())
-			dir = ".";
-		std::string candidate = dir + "/" + name;
-		if (usable(candidate))
-			return candidate;
-		if (end == std::string::npos)
-			break;
-		start = end + 1;
-	}
-	return std::nullopt;
+	return which_in(name, path ? path : "/usr/local/bin:/usr/bin:/bin");
+}
+
+std::string root_path()
+{
+	const char *test = std::getenv("LYONA_UPGRADE_ALL_TEST_ROOT_PATH");
+	return test && *test ? test : "/usr/local/sbin:/usr/local/bin:/usr/bin";
+}
+
+std::optional<std::string> which_root(const std::string &name)
+{
+	std::string base = name.substr(name.rfind('/') + 1);
+	if (base.empty())
+		return std::nullopt;
+	return which_in(base, root_path());
 }
 
 std::string display(const std::vector<std::string> &argv)

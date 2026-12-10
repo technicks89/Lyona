@@ -409,6 +409,38 @@ next commands in this terminal; also after a failed step or a Ctrl-C during
 one. A password sudo had cached before the run stays cached, and a
 .B misc.sudo_command
 other than sudo (such as doas) is left alone.
+.PP
+A command run as root, and the sudo command itself, are looked up in
+.IR /usr/local/sbin ,
+.I /usr/local/bin
+and
+.I /usr/bin
+only, never on your
+.BR PATH ,
+so nothing in a folder you can write runs as root. A tool installed only
+elsewhere (in
+.IR ~/.local/bin ,
+say) is not run as root: the step fails and says where it looked. TeX
+Live's
+.B tlmgr
+needs its link in
+.I /usr/local/bin
+for that
+.RB ( "tlmgr path add" ).
+Two exceptions name their program themselves: a
+.B misc.sudo_command
+given as a path, and the
+.I /nix/var/nix/profiles/default
+profile's own
+.B nix
+for the Nix upgrade.
+.PP
+Empty and relative
+.B PATH
+entries (a leading, trailing or doubled colon, or
+.IR bin )
+are ignored, for the programs this runs and the ones they run: they would
+mean the folder you started in.
 .SH INTERRUPTING
 Ctrl-C stops the running command. When run in a terminal,
 .B lyona-upgrade-all
