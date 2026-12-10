@@ -34,8 +34,12 @@ jobs:
     container:
       image: archlinux:base-devel
       # Several acceptance tests create private namespaces, a private system
-      # bus, and nested Xvfb displays.
+      # bus, and nested Xvfb displays. An init as PID 1 reaps the processes a
+      # test kills, as in a session and in scripts/ci-local.sh: without one a
+      # killed process whose parent has gone stays a zombie, and a test's
+      # kill -0 still finds it (tests/test-lid-display.sh, #579).
       options: >-
+        --init
         --security-opt seccomp=unconfined
         --security-opt apparmor=unconfined
     defaults:
