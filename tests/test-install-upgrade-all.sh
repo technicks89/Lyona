@@ -66,7 +66,7 @@ fi
 # and lyona-update) compares the built tool and its man page with the
 # installed ones, and backs them up; a tree without the build skips both.
 verify_lines() { # PREFIX: the lines verify_install prints about the tool
-	USER_HOME=$work/home PREFIX=$1 DATADIR=$1/share XSESSIONSDIR=$1/xsessions \
+	USER_HOME=$work/home PREFIX=$1 MANPREFIX=$1/share/man DATADIR=$1/share XSESSIONSDIR=$1/xsessions \
 		XDG_DATA_HOME=$work/data XDG_STATE_HOME=$work/state XDG_CONFIG_HOME=$work/config \
 		LYONA_INSTALL_REPO_DIR=$repo lyona_lib=$repo/scripts bash --posix -c '
 		. "$LYONA_INSTALL_REPO_DIR/scripts/lyona-install-verify.sh"
@@ -108,21 +108,24 @@ reported=$(DWM_TEST_MODE=1 LYONA_INSTALL_UPGRADE_ALL_BUILD=lyona-upgrade-all/bui
 grep -Fq "STALE INSTALL: lyona-upgrade-all is not built, but $stale/bin/lyona-upgrade-all is installed" <<<"$reported" ||
 	{ printf 'the stale tool was not reported:\n%s\n' "$reported" >&2; exit 1; }
 grep -Fq "STALE INSTALL: lyona-upgrade-all is not built, but $stale/share/man/man1/lyona-upgrade-all.1 is installed" <<<"$reported"
-if [[ -x $repo/dwm && -x $repo/dwm-xwatch ]]; then
-	stage=$work/stage
-	mkdir -p "$stage/usr/bin" "$stage/usr/share/man/man1"
-	printf '#!/bin/sh\n' >"$stage/usr/bin/lyona-upgrade-all"
-	chmod +x "$stage/usr/bin/lyona-upgrade-all"
-	printf '.TH old\n' >"$stage/usr/share/man/man1/lyona-upgrade-all.1"
-	make -s -C "$repo" install-system DESTDIR="$stage" PREFIX=/usr \
-		UPGRADE_ALL=lyona-upgrade-all/build/not-built >"$work/install.out" 2>&1 ||
-		{ cat "$work/install.out" >&2; exit 1; }
+# install-system's own preflight decides whether the tree is built and
+# current; when it is not, the case is skipped.
+stage=$work/stage
+mkdir -p "$stage/usr/bin" "$stage/usr/share/man/man1"
+printf '#!/bin/sh\n' >"$stage/usr/bin/lyona-upgrade-all"
+chmod +x "$stage/usr/bin/lyona-upgrade-all"
+printf '.TH old\n' >"$stage/usr/share/man/man1/lyona-upgrade-all.1"
+if make -s -C "$repo" install-system DESTDIR="$stage" PREFIX=/usr MANPREFIX=/usr/share/man \
+	UPGRADE_ALL=lyona-upgrade-all/build/not-built >"$work/install.out" 2>&1; then
 	[[ ! -e $stage/usr/bin/lyona-upgrade-all && ! -e $stage/usr/share/man/man1/lyona-upgrade-all.1 ]] ||
 		{ printf 'install-system kept the earlier lyona-upgrade-all\n' >&2; exit 1; }
 	grep -Fq "Removed the previous release's lyona-upgrade-all" "$work/install.out"
 	grep -Fq 'sudo pacman -S --needed tomlplusplus cli11' "$work/install.out"
+elif grep -Fq 'Run make before install-system.' "$work/install.out"; then
+	printf 'SKIP: install-system over a stale tool (%s)\n' "$(grep -Fm1 'Run make before install-system.' "$work/install.out")"
 else
-	printf 'SKIP: install-system over a stale tool (run make all first)\n'
+	cat "$work/install.out" >&2
+	exit 1
 fi
 
 printf 'upgrade-all install tests: PASS\n'

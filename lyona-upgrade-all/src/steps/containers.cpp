@@ -65,9 +65,13 @@ StepResult step_containers(const StepContext &context)
 	if (!tool)
 		return not_installed(runtime);
 	bool sudo = config_bool(context.config, "containers", "use_sudo", false);
-	// As root, the runtime is the one in root_path() (#580).
-	if (sudo && !context.executor.as_root({runtime}))
-		return StepResult::failed(context.executor.not_in_root_path(runtime) + " (containers.use_sudo)");
+	// As root, the runtime is the one in root_path() (#580), for every
+	// command here, the version check too.
+	if (sudo) {
+		if (!context.executor.as_root({runtime}))
+			return StepResult::failed(context.executor.not_in_root_path(runtime) + " (containers.use_sudo)");
+		tool = which_root(runtime);
+	}
 	auto prefixed = [&](std::vector<std::string> argv) {
 		return sudo ? *context.executor.as_root(argv) : argv;
 	};

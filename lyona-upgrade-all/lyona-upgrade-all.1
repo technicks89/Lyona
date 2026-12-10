@@ -417,7 +417,8 @@ and
 .I /usr/bin
 only, never on your
 .BR PATH ,
-so nothing in a folder you can write runs as root. A tool installed only
+so a folder you put on your PATH cannot choose what runs as root. A tool
+installed only
 elsewhere (in
 .IR ~/.local/bin ,
 say) is not run as root: the step fails and says where it looked. TeX
