@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Write the documentation site's colours from config/themes.toml (#558).
+
+docs-palette [--check] [THEMES [OUTPUT]]
+
+Dark mode is Tokyo Night and light mode Tokyo Night Day (SITE_THEMES), fixed:
+the site does not follow the desktop's [active] theme. The
+roles are the ones the dwm-titus site's stylesheet uses (paper, panel, line,
+ink, muted, dim, accent, link, warm), filled from the palette: in dark mode the
+paper is term_bg taken halfway to black, as dwm-titus's near-black page; the
+panels and lines are mixed from it toward the text; ink is the stronger of
+term_fg and selfgcolor; the accent is selbordercolor, links term_color6, and
+code highlighting the ANSI colours (term_color*), through Shiki's
+css-variables theme.
+
+A colour that would read below WCAG AA against a background it sits on
+(4.5:1) is moved toward the ink until it passes, so a hue darkens in light mode
+and lightens in dark mode, and every pairing the site uses is readable.
+
+--check exits 1, changing nothing, when OUTPUT is not what this would write.
+"""
+
+import sys
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+DEFAULT_THEMES = REPO / "config/themes.toml"
+DEFAULT_OUTPUT = REPO / "docs/site/styles/palette.css"
+
+# The site's dark and light themes, from themes.toml.
+SITE_THEMES = ("tokyonight", "tokyonight-day")
+
+AA = 4.5
+
+
+def luminance(colour):
+    channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def contrast(a, b):
+    x, y = luminance(a), luminance(b)
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+
+
+def mix(a, b, t):
+    """A colour t of the way from a to b."""
+    channels = []
+    for i in (1, 3, 5):
+        x, y = int(a[i : i + 2], 16), int(b[i : i + 2], 16)
+        channels.append(round(x + (y - x) * t))
+    return "#" + "".join(f"{c:02X}" for c in channels)
+
+
+def readable(colour, backgrounds, toward):
+    """colour, moved toward `toward` in 5% steps until it reads at AA on every background."""
+    for step in range(21):
+        candidate = mix(colour, toward, step / 20)
+        if all(contrast(candidate, bg) >= AA for bg in backgrounds):
+            return candidate
+    # The palette's own colours cannot get there: fall back to black or white.
+    extreme = "#000000" if luminance(backgrounds[0]) > 0.18 else "#FFFFFF"
+    if toward != extreme:
+        return readable(colour, backgrounds, extreme)
+    raise SystemExit(f"docs-palette: no readable variant of {colour} on {', '.join(backgrounds)}")
+
+
+def roles(theme):
+    """The site's colour roles for one palette."""
+    t = {key: value.upper() for key, value in theme.items() if isinstance(value, str) and value.startswith("#")}
+    dark = theme.get("dark_mode", True)
+    bg, fg = t["term_bg"], t["term_fg"]
+    ink = max((fg, t["selfgcolor"]), key=lambda c: contrast(c, bg))
+    if dark:
+        paper = mix(bg, "#000000", 0.5)
+        panel = mix(paper, ink, 0.035)
+        panel2 = mix(paper, ink, 0.065)
+        code = mix(paper, ink, 0.02)
+    else:
+        paper = bg
+        panel = mix(paper, ink, 0.045)
+        panel2 = mix(paper, "#FFFFFF", 0.7)
+        code = panel2
+    backgrounds = [paper, panel, panel2, code]
+    accent = readable(t["selbordercolor"], backgrounds, ink)
+    out = {
+        "paper": paper,
+        "panel": panel,
+        "panel-2": panel2,
+        "code": code,
+        "line": mix(paper, ink, 0.16),
+        "ink": readable(ink, backgrounds, ink),
+        "muted": readable(mix(t["term_color7"], ink, 0.25), backgrounds, ink),
+        "dim": readable(t["term_color8"], backgrounds, ink),
+        "accent": accent,
+        "link": readable(t["term_color6"], backgrounds, ink),
+        "warm": readable(t["term_color3"], backgrounds, ink),
+        "accent-fg": paper,
+        # The window dots on code blocks: decoration, so the raw ANSI colours.
+        "dot-red": t["term_color1"],
+        "dot-yellow": t["term_color3"],
+        "dot-green": t["term_color2"],
+        "shadow": "rgba(0, 0, 0, 0.4)" if dark else "rgba(28, 35, 30, 0.14)",
+    }
+    if contrast(out["accent-fg"], accent) < AA:
+        out["accent-fg"] = readable(out["accent-fg"], [accent], "#000000" if luminance(accent) > 0.18 else "#FFFFFF")
+    # Shiki's css-variables theme.
+    code_colours = {
+        "foreground": out["ink"],
+        "background": code,
+        "token-keyword": readable(t["term_color5"], backgrounds, ink),
+        "token-string": readable(t["term_color2"], backgrounds, ink),
+        "token-string-expression": readable(t["term_color2"], backgrounds, ink),
+        "token-constant": readable(t["term_color3"], backgrounds, ink),
+        "token-function": readable(t["term_color4"], backgrounds, ink),
+        "token-parameter": readable(t["term_color6"], backgrounds, ink),
+        "token-comment": readable(t["term_color8"], backgrounds, ink),
+        "token-punctuation": out["muted"],
+        "token-link": out["link"],
+    }
+    out.update({f"astro-code-{k}": v for k, v in code_colours.items()})
+    return out
+
+
+def block(selector, values, scheme):
+    lines = [f"{selector} {{", f"  color-scheme: {scheme};"]
+    lines += [f"  --{name}: {value};" for name, value in values.items()]
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def render(themes_path):
+    data = tomllib.loads(Path(themes_path).read_text())
+    dark_name, light_name = SITE_THEMES
+    for name in SITE_THEMES:
+        if name not in data["theme"]:
+            raise SystemExit(f"docs-palette: {themes_path} has no [theme.{name}]")
+    dark, light = roles(data["theme"][dark_name]), roles(data["theme"][light_name])
+    head = (
+        f"/* Generated by scripts/docs-palette from config/themes.toml: {dark_name} (dark)\n"
+        f"   and {light_name} (light). Do not edit; run make docs-palette. */"
+    )
+    # Dark unless the page says light; the page's script always says which.
+    # Without the script, the system's light preference is followed.
+    no_script = block(":root:not([data-theme])", light, "light").replace("\n", "\n  ")
+    return "\n\n".join(
+        [
+            head,
+            block(":root", dark, "dark"),
+            block(':root[data-theme="light"]', light, "light"),
+            "@media (prefers-color-scheme: light) {\n  " + no_script + "\n}",
+        ]
+    ) + "\n"
+
+
+def main(argv):
+    check = "--check" in argv
+    args = [a for a in argv if a != "--check"]
+    themes = Path(args[0]) if args else DEFAULT_THEMES
+    output = Path(args[1]) if len(args) > 1 else DEFAULT_OUTPUT
+    text = render(themes)
+    if check:
+        if not output.exists() or output.read_text() != text:
+            print(f"docs-palette: {output} is out of date; run make docs-palette", file=sys.stderr)
+            return 1
+        return 0
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

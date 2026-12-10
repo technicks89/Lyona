@@ -1,3 +1,10 @@
+---
+title: "Settings"
+description: "Displays, input, network, Bluetooth, audio, power, appearance, accounts and the system, from one Settings application."
+navLabel: "Settings"
+eyebrow: "Desktop control"
+---
+
 # Settings
 
 The unified Settings application is one place to see and change the desktop:
@@ -36,6 +43,18 @@ The machine-oriented `dwm-settings-display` helper exposes `discover` and
 directory. Legacy incomplete layouts remain available to
 `dwm-display-profile`, but Settings requires them to be resaved as complete
 layouts before preview or persistent installation.
+
+On a laptop, closing the lid with a monitor connected turns the built-in
+display off, without suspending, and moves its windows to the monitors.
+Opening the lid, or unplugging the last monitor, turns it back on: where it
+was, when the monitors are the same ones; otherwise in the last layout you
+kept in Displays (**Keep changes**) when it fits the monitors now
+connected, which may put it beside them; otherwise centred below the main
+monitor. A matching autorandr profile takes over when there is one. A
+built-in display you turned off yourself stays off while a monitor stays
+connected; unplugging the last one turns it back on. It is on by default; the
+**Laptop lid** switch in Displays turns it off (it writes `follow_lid=false` to
+`display.conf` in the lyona XDG config directory).
 
 The Displays section also sets display scaling. Enter an Xft DPI between 72 and
 384, or use the 100%, 125%, 150%, 175%, and 200% presets. Applying writes

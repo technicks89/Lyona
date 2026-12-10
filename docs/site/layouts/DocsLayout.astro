@@ -1,0 +1,132 @@
+---
+// The page frame. Adapted from the dwm-titus documentation site's
+// docs/src/layouts/DocsLayout.astro (https://github.com/ChrisTitusTech/dwm-titus,
+// MIT License; see LICENSE), with lyona's wording, search and copy buttons.
+import "../styles/palette.css";
+import "../styles/global.css";
+import { pages, projectLinks, type DocPage } from "../lib/pages";
+
+interface Props {
+  page?: DocPage;
+  title?: string;
+  eyebrow?: string;
+  description?: string;
+  wide?: boolean;
+}
+
+const { page, wide = false } = Astro.props;
+const title = Astro.props.title ?? page?.title ?? "Documentation";
+const eyebrow = Astro.props.eyebrow ?? page?.eyebrow ?? "Documentation";
+const description = Astro.props.description || page?.description || "lyona: a keyboard-driven X11 desktop for Arch Linux and Arch Linux ARM, built on dwm and Quickshell.";
+const pageIndex = page ? pages.findIndex((p) => p.slug === page.slug) : -1;
+const previous = pageIndex > 0 ? pages[pageIndex - 1] : undefined;
+const next = pageIndex >= 0 && pageIndex < pages.length - 1 ? pages[pageIndex + 1] : undefined;
+const pathname = Astro.url.pathname;
+const canonical = new URL(pathname === "/index.html" ? "/" : pathname, Astro.site);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0d0e13" />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <title>{title} | lyona</title>
+    <script is:inline>
+      document.documentElement.dataset.js = "true";
+      try {
+        const savedTheme = localStorage.getItem("lyona-docs-theme");
+        const systemLight = window.matchMedia("(prefers-color-scheme: light)").matches;
+        document.documentElement.dataset.theme = savedTheme || (systemLight ? "light" : "dark");
+      } catch (_) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <button class="menu-button" type="button" aria-label="Open documentation navigation" aria-expanded="false" data-menu-button hidden>
+          <span></span><span></span><span></span>
+        </button>
+        <a class="site-brand" href="/" aria-label="lyona documentation home">
+          <img class="site-mark" src="/favicon.svg" alt="" width="32" height="32" />
+          <span><strong>lyona</strong><small>Arch Linux X11 desktop</small></span>
+        </a>
+        <div class="site-header-actions">
+          <a class="header-link" href="https://github.com/technicks89/Lyona/releases/latest">Get the latest release</a>
+          <button class="theme-button" type="button" aria-label="Switch color theme" data-theme-button hidden>
+            <span class="theme-sun" aria-hidden="true">Light</span>
+            <span class="theme-moon" aria-hidden="true">Dark</span>
+          </button>
+          <a class="repo-button" href="https://github.com/technicks89/Lyona">GitHub <span aria-hidden="true">-&gt;</span></a>
+        </div>
+      </div>
+    </header>
+
+    <div class="site-frame" data-wide={wide ? "true" : "false"}>
+      <aside class="sidebar" aria-label="Documentation navigation">
+        <div class="sidebar-intro">
+          <span class="status-dot"></span>
+          <span>Arch Linux / X11 native</span>
+        </div>
+        <div class="sidebar-search" role="search" data-search hidden>
+          <label class="visually-hidden" for="search-input">Search the documentation</label>
+          <input id="search-input" type="search" placeholder="Search   /" autocomplete="off" spellcheck="false" />
+          <ol class="search-results" id="search-results" hidden></ol>
+        </div>
+        <nav>
+          <p class="nav-label">The desktop guide</p>
+          <ol>
+            {pages.map((item) => {
+              const active = item.slug === page?.slug;
+              return (
+                <li>
+                  <a href={item.href} aria-current={active ? "page" : undefined}>
+                    <span>{item.number}</span>
+                    <strong>{item.title}</strong>
+                  </a>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+        <div class="sidebar-links">
+          {projectLinks.map((link) => <a href={link.href}>{link.label} <span aria-hidden="true">-&gt;</span></a>)}
+        </div>
+        <p class="sidebar-note">Keyboard first, from the first boot to the last rollback.</p>
+      </aside>
+
+      <button class="sidebar-scrim" type="button" aria-label="Close documentation navigation" data-menu-close hidden></button>
+
+      <main id="main-content" class="main-content" tabindex="-1">
+        <div class="page-meta">
+          <span>{eyebrow}</span>
+          <span>Updated with the current release</span>
+        </div>
+        <article class:list={["doc-content", { "doc-content-wide": wide }]}>
+          <slot />
+        </article>
+        {page && (
+          <nav class="page-turner" aria-label="Previous and next documentation pages">
+            {previous ? <a class="page-previous" href={previous.href} rel="prev"><span>Previous</span><strong>{previous.title}</strong></a> : <span></span>}
+            {next ? <a class="page-next" href={next.href} rel="next"><span>Next</span><strong>{next.title}</strong></a> : <span></span>}
+          </nav>
+        )}
+        <footer class="site-footer">
+          <p>lyona is an open source X11 desktop for Arch Linux.</p>
+          <p><a href="https://github.com/technicks89/Lyona/blob/main/LICENSE">License</a> <span>/</span> <a href="https://github.com/technicks89/Lyona/issues">Report an issue</a></p>
+        </footer>
+      </main>
+    </div>
+
+    <script>
+      import "../lib/site.ts";
+    </script>
+  </body>
+</html>

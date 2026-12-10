@@ -3,7 +3,7 @@ set -euo pipefail
 
 # lyona-upgrade-all replaced Topgrade (#569). install.sh's plan no longer
 # offers Topgrade; its old option and DWM_INSTALL_TOPGRADE are accepted, said
-# to do nothing, and change nothing, until the next release. Its headers are
+# to do nothing, and change nothing, in the 2026.12 releases. Its headers are
 # required packages, and nothing installs Topgrade any more.
 
 # shellcheck source=tests/lib.sh

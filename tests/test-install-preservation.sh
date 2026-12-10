@@ -141,7 +141,9 @@ fi
 mkdir -p "$TEST_REPO"
 tar -C "$repo" \
 	--exclude='./.git' \
-	--exclude='./docs/book' \
+	--exclude='./docs/node_modules' \
+	--exclude='./docs/dist' \
+	--exclude='./docs/.astro' \
 	--exclude='./release' \
 	--exclude='./dwm' \
 	--exclude='./*.o' \

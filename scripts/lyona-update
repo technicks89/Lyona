@@ -1506,7 +1506,7 @@ fingerprint_rollback_note() {
 		[[ -f $file ]] && grep -q '^# lyona-fingerprint' -- "$file" 2>/dev/null && uses+=" $use"
 	done
 	[[ -n $uses ]] || return 0
-	printf 'Fingerprint is on for:%s. A release before 2026.11.0-beta.2 has no Settings > Fingerprint, so those lines stay in /etc/pam.d and the password keeps working; to remove them, see "After a rollback" in docs/FINGERPRINT.md.' "$uses"
+	printf 'Fingerprint is on for:%s. A release before 2026.11.0-beta.2 has no Settings > Fingerprint, so those lines stay in /etc/pam.d and the password keeps working; to remove them, see https://github.com/technicks89/Lyona/blob/main/docs/FINGERPRINT.md#after-a-rollback.' "$uses"
 }
 
 # What the Settings pane says when runtime_verify found that the running dwm

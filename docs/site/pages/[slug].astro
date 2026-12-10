@@ -1,0 +1,17 @@
+---
+// Every page in SUMMARY.md, at its old address (install.html, keybinds.html).
+import DocsLayout from "../layouts/DocsLayout.astro";
+import { markdownPages } from "../lib/pages";
+import { pageHtml } from "../lib/html";
+
+export function getStaticPaths() {
+  return markdownPages.map((page) => ({ params: { slug: page.slug }, props: { page } }));
+}
+
+const { page } = Astro.props;
+const html = await pageHtml(page);
+---
+
+<DocsLayout page={page}>
+  <Fragment set:html={html} />
+</DocsLayout>

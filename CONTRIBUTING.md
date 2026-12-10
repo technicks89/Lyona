@@ -13,7 +13,7 @@ target. Arch Linux is the sole supported distribution.
 - Keep durable requirements in `SPEC.md`; do not copy future roadmap phases
   into `docs/roadmap/TASKS.md` before they become active.
 - Do not commit `config.h`, build products, release artifacts, ISO images, or
-  generated mdBook output.
+  the documentation site's packages and build (`docs/node_modules`, `docs/dist`).
 
 ## Development Setup
 
@@ -96,7 +96,7 @@ submitting a pull request.
 | Shell or installer | `scripts/run-tests make check-shell check-format` and focused tests |
 | X11 behavior | `scripts/run-tests make check-xvfb-runtime check-monitor-tags` |
 | Quickshell QML | `scripts/run-tests make check-quickshell-qml` plus real or nested X11 runtime validation |
-| Documentation | `mdbook build docs` |
+| Documentation | `make check-docs`, then `npm --prefix docs ci && npm --prefix docs run build` |
 | Installer or package mapping | `scripts/run-tests make check-arch-packages` on Arch |
 | Arch archiso | `scripts/run-tests make check-archiso` plus all evidence required by [SPEC.md Section 9.4](SPEC.md#94-arch-image-validation) |
 | Raspberry Pi image | `scripts/run-tests make check-rpi-image`, a build on an aarch64 Arch Linux ARM host, and its evidence |

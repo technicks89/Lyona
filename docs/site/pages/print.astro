@@ -1,0 +1,30 @@
+---
+// Every page, in order, to print: the Markdown pages' HTML, and the Astro
+// pages' bodies (Development Progress) where SUMMARY.md lists them.
+import DevelopmentProgress from "../components/DevelopmentProgress.astro";
+import DocsLayout from "../layouts/DocsLayout.astro";
+import { pages } from "../lib/pages";
+import { pageHtml } from "../lib/html";
+
+const astroBodies: Record<string, any> = { "development-progress": DevelopmentProgress };
+for (const page of pages) {
+  if (!page.module && !astroBodies[page.slug]) throw new Error(`print.astro has no body for ${page.slug}.html`);
+}
+const bodies = await Promise.all(pages.map((page) => (page.module ? pageHtml(page) : "")));
+---
+
+<DocsLayout title="Every page" eyebrow="To print">
+  <p class="print-note">Every page of the lyona documentation, in order. Print it from your browser.</p>
+  {
+    pages.map((page, i) => {
+      const Body = astroBodies[page.slug];
+      return page.module ? (
+        <section class="print-page" id={page.slug} set:html={bodies[i]} />
+      ) : (
+        <section class="print-page" id={page.slug}>
+          <Body />
+        </section>
+      );
+    })
+  }
+</DocsLayout>

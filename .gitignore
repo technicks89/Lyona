@@ -32,9 +32,12 @@ program.log
 # Local Vicinae AppImage extraction/staging tree
 /vicinae/
 
-# Generated mdBook output. Documentation source lives under docs/src/.
-/docs/book/
-/docs/docs/
+# The documentation site (Astro): its packages and build output. The pages live
+# under docs/src/; the site's own files are docs/site/, docs/public/ and
+# docs/package*.json.
+/docs/node_modules/
+/docs/dist/
+/docs/.astro/
 
 # Local Serena project metadata/cache
 /.serena/

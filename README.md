@@ -54,7 +54,7 @@ supported. The table, with what each validation did not cover, is in
 ## Recent Changes
 
 The newest release's notes summarize what changed and what is still being
-qualified: [2026.11.0-beta.3](./docs/RELEASE-NOTES-2026.11.0-beta.3.md).
+qualified: [2026.12.0-beta.1](./docs/RELEASE-NOTES-2026.12.0-beta.1.md).
 [CHANGELOG.md](./CHANGELOG.md) has the complete list.
 
 ## Install
@@ -130,7 +130,7 @@ experimental: it has been validated in a virtual machine, not on a board.
 
 | Profile | Includes |
 | --- | --- |
-| `core` | The X11 session, required dependencies, one terminal emulator, and `lyona-upgrade-all`, which updates everything installed in one run. |
+| `core` | The X11 session, required dependencies, the terminals (Ghostty on x86_64, kitty and xfce4-terminal, with `dwm-terminal` picking one for the GPU), tmux, and `lyona-upgrade-all`, which updates everything installed in one run. |
 | `recommended` | The complete everyday desktop, including Quickshell, Firefox, the Thunar file manager, NetworkManager (enabled only when no other network manager is in use; on Arch Linux ARM it offers to replace the stock systemd-networkd), BlueZ (`bluetooth.service` enabled), GNOME Keyring, AppImages in the launcher (Gear Lever with `--with-gearlever`), theming, screenshots, audio, and brightness tools. |
 | `full` | The recommended desktop plus wallpaper, display-manager, and supported Arch gaming integrations (Steam, Gamescope, GameMode, MangoHud and GOverlay via `multilib`). |
 

@@ -5,25 +5,30 @@ on:
     branches:
       - main
     paths:
-      - "docs/book.toml"
-      - "docs/src/**"
-      - "docs/theme/**"
+      - "docs/**"
+      - "config/themes.toml"
+      - "scripts/docs-palette"
+      - "tests/test-docs-site.py"
+      - "Makefile"
       - ".github/workflows/docs.yaml"
   pull_request:
     paths:
-      - "docs/book.toml"
-      - "docs/src/**"
-      - "docs/theme/**"
+      - "docs/**"
+      - "config/themes.toml"
+      - "scripts/docs-palette"
+      - "tests/test-docs-site.py"
+      - "Makefile"
       - ".github/workflows/docs.yaml"
   workflow_dispatch:
 
+# Only the deploy job publishes, so only it gets the Pages and OIDC tokens.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Deploys queue behind one another; a pull request's runs have a group of
+# their own, so a check never waits for, or holds up, a deploy.
 concurrency:
-  group: "pages"
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
   cancel-in-progress: false
 
 jobs:
@@ -34,16 +39,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # mdbook reads only the files; history is not needed (Sync Sprint
+          # The build reads only the files; history is not needed (Sync Sprint
           # 16 R16-39).
           fetch-depth: 1
           persist-credentials: false
-      - name: Install mdbook
-        uses: peaceiris/actions-mdbook@ee69d230fe19748b7abf22df32acaa93833fad08 # v2
+      - name: Check the generated palette and the pages
+        run: make check-docs
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          mdbook-version: "0.5.3"
-      - name: Build with mdbook
-        run: mdbook build docs
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - name: Install the site's packages
+        # Exactly the versions in package-lock.json, with no install scripts.
+        run: npm --prefix docs ci --ignore-scripts --no-audit --no-fund
+      - name: Build with Astro
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+        run: npm --prefix docs run build
       - name: Setup Pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
@@ -51,10 +65,13 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
-          path: ./docs/book
+          path: ./docs/dist
 
   deploy:
     if: github.event_name != 'pull_request'
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

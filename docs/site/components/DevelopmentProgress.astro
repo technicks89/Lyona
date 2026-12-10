@@ -1,0 +1,654 @@
+---
+// The Development Progress page's body: how lyona got here, in the shape of
+// the dwm-titus site's page of the same name. Its layout and styles are
+// adapted from that page, docs/src/pages/development-progress.astro
+// (https://github.com/ChrisTitusTech/dwm-titus, MIT License; see LICENSE); the
+// text is lyona's own, from CHANGELOG.md, the release notes and the git
+// history. The figures are as of the date in the kicker: update them with it.
+//
+// pages/development-progress.astro shows it, print.astro prints it, and
+// index.json.ts reads this file's markup as text for the search index, so
+// keep the text in the markup, not in expressions.
+const repo = "https://github.com/technicks89/Lyona";
+---
+
+<div class="progress-page">
+  <section class="progress-hero" aria-labelledby="progress-title">
+    <div class="progress-hero-copy">
+      <p class="progress-kicker">Development story / August to December 2026</p>
+      <h1 id="progress-title">From a dwm-titus fork to <em>a desktop at home on Arch.</em></h1>
+      <p class="progress-dek">dwm-titus began as a desktop you installed on top of Arch Linux. When it became Fedora-only and gained its own install image, lyona was forked to keep it on Arch, and built an install image for Arch too. In four months it grew signed updates you can roll back, a Settings application for the everyday jobs, and a second architecture, while staying a fast, keyboard-first dwm desktop.</p>
+    </div>
+    <aside class="progress-direction" aria-label="Overall direction">
+      <div>
+        <p class="progress-section-kicker">Overall direction</p>
+        <blockquote>Keep dwm's speed and focus. Make it <span>feel native on Arch.</span></blockquote>
+      </div>
+      <p><strong>One platform</strong> Arch Linux and Arch Linux ARM, on X11, and nothing else: one package manager, one set of tests and one install path to get right. A Wayland session is not in scope.</p>
+    </aside>
+  </section>
+
+  <section class="progress-metrics" aria-label="Repository snapshot, December 2026">
+    <div><strong>690</strong><span>commits</span></div>
+    <div><strong>237</strong><span>pull requests merged</span></div>
+    <div><strong>11</strong><span>beta releases</span></div>
+    <div><strong>2</strong><span>architectures</span></div>
+  </section>
+
+  <section class="progress-story" aria-labelledby="timeline-title">
+    <div class="progress-timeline-wrap">
+      <div class="progress-heading">
+        <div>
+          <p class="progress-section-kicker">The big picture</p>
+          <h2 id="timeline-title">Four chapters so far</h2>
+        </div>
+        <p>Read from the changelog and the release notes, not a list of commits.</p>
+      </div>
+      <div class="progress-timeline">
+        <article>
+          <time datetime="2026-08">August / The fork</time>
+          <h3 id="keeping-dwm-titus-on-arch">Keeping dwm-titus on Arch</h3>
+          <p>When dwm-titus went Fedora-only, lyona took its installer, dependency map and diagnostics back to pacman and Arch package names, built its own Arch install image with archiso, and began calendar versions with 2026.08.0-beta.1.</p>
+        </article>
+        <article>
+          <time datetime="2026-09">September / Catching up</time>
+          <h3 id="sync-sprints-and-reviews">Sync sprints and reviews</h3>
+          <p>Fifteen sync sprints brought over upstream's work and fixed what whole-repository reviews found, ending in 2026.10.0-beta.1; Sync Sprint 16 fixed what that release's review and first VM install found, and became the first signed release, beta.2.</p>
+        </article>
+        <article>
+          <time datetime="2026-10">October / Installing and updating</time>
+          <h3 id="an-image-that-finishes-the-job">An image that finishes the job</h3>
+          <p>A smaller image with the CachyOS kernel, GRUB for BIOS and UEFI, Wi-Fi, your keyboard layout and nearby mirrors at install, then updates and rollback working end to end.</p>
+        </article>
+        <article>
+          <time datetime="2026-11">November and December / Reach</time>
+          <h3 id="arm-and-the-everyday-extras">ARM, and the everyday extras</h3>
+          <p>Images for aarch64 machines and the Raspberry Pi, fingerprint login, clipboard history and the panel from the keyboard; then lyona-upgrade-all and a terminal chosen for the GPU.</p>
+        </article>
+      </div>
+    </div>
+
+    <aside class="progress-recent" aria-labelledby="recent-title">
+      <p class="progress-section-kicker">Recent progress / December 2026</p>
+      <h2 id="recent-title">2026.12 takes shape</h2>
+      <div class="progress-phases">
+        <article><h3 id="upgrade-everything">Upgrade everything <span>Merged</span></h3><p>lyona-upgrade-all updates lyona, Arch packages, toolchains, editors and more, and replaces Topgrade.</p></article>
+        <article><h3 id="terminal-for-the-gpu">Terminal for the GPU <span>Merged</span></h3><p>Ghostty, kitty or xfce4-terminal, picked from what the GPU can draw, with the Rust tools gone.</p></article>
+        <article><h3 id="monitors-and-lids">Monitors and lids <span>Merged</span></h3><p>Tags shared fairly between monitors, and a closed lid that hands its windows to the monitor.</p></article>
+        <article><h3 id="this-guide">This guide <span>Merged</span></h3><p>Rebuilt on Astro in the dwm-titus style, checked page by page against the code.</p></article>
+      </div>
+    </aside>
+  </section>
+
+  <section class="progress-areas" aria-labelledby="areas-title">
+    <div class="progress-areas-intro">
+      <p class="progress-section-kicker">Major areas improved</p>
+      <h2 id="areas-title">What changed under the surface</h2>
+      <p>Over three hundred closed issues, in six areas you can see.</p>
+    </div>
+    <article><span>01</span><h3 id="arch-all-the-way-down">Arch all the way down</h3><p>pacman and Arch package names everywhere, every AUR build through one helper with reviewed pins, and the CachyOS repositories and kernel as an option.</p></article>
+    <article><span>02</span><h3 id="an-installer-that-finishes">An installer that finishes</h3><p>The image connects to Wi-Fi, uses your keyboard for passwords, lets you change an answer or retry, boots BIOS and UEFI, and asks for an encrypted disk at the splash.</p></article>
+    <article><span>03</span><h3 id="updates-you-can-undo">Updates you can undo</h3><p>Releases signed through Sigstore and checked with cosign before they unpack, a backup before every update, and a rollback that works from a text console.</p></article>
+    <article><span>04</span><h3 id="two-architectures">Two architectures</h3><p>x86_64 and aarch64 from one source: a generic image for UEFI machines and virtual machines, and an image for the Raspberry Pi 4 and 5.</p></article>
+    <article><span>05</span><h3 id="settings-not-the-terminal">Settings, not the terminal</h3><p>Displays with a timed preview, input, network, Bluetooth, sound, power, fingerprint, host name and time zone, from one application.</p></article>
+    <article><span>06</span><h3 id="tested-before-it-ships">Tested before it ships</h3><p>A full test suite in CI and on every branch, X11 and Quickshell tests under Xvfb, and fresh virtual-machine installs and updates before each release.</p></article>
+  </section>
+
+  <section class="progress-gains" aria-labelledby="gains-title">
+    <div class="progress-gains-title">
+      <p class="progress-section-kicker">What users gain</p>
+      <h2 id="gains-title">dwm's focus, with the rest of the desktop already done.</h2>
+    </div>
+    <div class="progress-gain-list">
+      <article><strong>Installed in one sitting</strong><p>Boot the image, answer a few questions, and log in to a finished desktop, or add lyona to an Arch system you already have.</p></article>
+      <article><strong>A bad update is not the end</strong><p>Every update keeps a backup, and lyona-update rolls back, even when the desktop will not start.</p></article>
+      <article><strong>The same desktop on ARM</strong><p>A Snapdragon laptop or a Raspberry Pi runs the same keys, panel and Settings as a PC.</p></article>
+      <article><strong>Still dwm underneath</strong><p>Tiling, tags and the keyboard first, with every key in one file that reloads when you save it.</p></article>
+    </div>
+  </section>
+
+  <footer class="progress-sources">
+    <p>Figures as of December 2026.</p>
+    <nav aria-label="Development overview sources">
+      <a href={`${repo}/commits/main/`}>Commit history</a>
+      <a href={`${repo}/blob/main/CHANGELOG.md`}>Changelog</a>
+      <a href={`${repo}/blob/main/docs/roadmap/ROADMAP.md`}>Roadmap</a>
+      <a href={`${repo}/releases`}>Releases</a>
+    </nav>
+  </footer>
+</div>
+
+<style>
+  .progress-page {
+    display: grid;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    box-shadow: 0 30px 85px var(--shadow);
+    overflow: hidden;
+  }
+
+  .progress-page :is(h1, h2, h3, p, blockquote) {
+    margin-top: 0;
+  }
+
+  .progress-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(19rem, 0.65fr);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .progress-hero-copy {
+    position: relative;
+    padding: clamp(2rem, 5vw, 4.6rem) clamp(1.5rem, 5vw, 4rem);
+    overflow: hidden;
+  }
+
+  .progress-hero-copy::after {
+    content: "";
+    position: absolute;
+    right: -5rem;
+    bottom: -8rem;
+    width: 15rem;
+    height: 15rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2.3rem color-mix(in srgb, var(--accent) 3%, transparent), 0 0 0 4.6rem color-mix(in srgb, var(--accent) 2%, transparent);
+    pointer-events: none;
+  }
+
+  .progress-kicker,
+  .progress-section-kicker {
+    margin-bottom: 0.85rem;
+    color: var(--link);
+    font-size: 0.67rem;
+    font-weight: 800;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  .progress-hero h1 {
+    max-width: 13ch;
+    margin-bottom: 1.3rem;
+    font-size: clamp(3rem, 5.5vw, 5.3rem);
+  }
+
+  .progress-hero h1 em {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .progress-dek {
+    max-width: 68ch;
+    margin-bottom: 0;
+    color: var(--muted);
+    font-size: 0.95rem;
+    line-height: 1.7;
+  }
+
+  .progress-direction {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: clamp(1.8rem, 4vw, 3rem);
+    border-left: 1px solid var(--line);
+    background: linear-gradient(150deg, color-mix(in srgb, var(--panel) 80%, transparent), color-mix(in srgb, var(--link) 5%, transparent));
+  }
+
+  .progress-direction blockquote {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: var(--serif);
+    font-size: clamp(1.7rem, 3vw, 2.5rem);
+    letter-spacing: -0.035em;
+    line-height: 1.08;
+  }
+
+  .progress-direction blockquote span {
+    color: var(--link);
+  }
+
+  .progress-direction > p:last-child {
+    margin: 2rem 0 0;
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.73rem;
+    line-height: 1.55;
+  }
+
+  .progress-direction > p strong {
+    display: block;
+    margin-bottom: 0.35rem;
+    color: var(--warm);
+    font-size: 0.63rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .progress-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .progress-metrics div {
+    min-height: 6.1rem;
+    padding: 1.25rem 1.5rem;
+    border-right: 1px solid var(--line);
+  }
+
+  .progress-metrics div:last-child {
+    border-right: 0;
+  }
+
+  .progress-metrics strong,
+  .progress-metrics span {
+    display: block;
+  }
+
+  .progress-metrics strong {
+    margin-bottom: 0.35rem;
+    color: var(--accent);
+    font-family: var(--serif);
+    font-size: 2rem;
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+
+  .progress-metrics span {
+    color: var(--muted);
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .progress-story {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(22rem, 0.65fr);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .progress-timeline-wrap,
+  .progress-recent {
+    padding: clamp(1.6rem, 4vw, 2.5rem);
+  }
+
+  .progress-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 2rem;
+    align-items: end;
+    margin-bottom: 1.5rem;
+  }
+
+  .progress-heading h2,
+  .progress-recent h2,
+  .progress-areas-intro h2,
+  .progress-gains h2 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 1.9rem;
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+  }
+
+  .progress-heading > p {
+    max-width: 22rem;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.68rem;
+    text-align: right;
+  }
+
+  .progress-timeline {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1.1rem;
+  }
+
+  .progress-timeline article {
+    position: relative;
+    padding-top: 1.4rem;
+    border-top: 1px solid var(--link);
+  }
+
+  .progress-timeline article::before {
+    content: "";
+    position: absolute;
+    top: -0.34rem;
+    left: 0;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .progress-timeline time {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: var(--link);
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .progress-timeline h3,
+  .progress-phases h3,
+  .progress-areas h3 {
+    margin: 0 0 0.55rem;
+    font-size: 0.86rem;
+    line-height: 1.3;
+  }
+
+  .progress-timeline p,
+  .progress-phases p,
+  .progress-areas p,
+  .progress-gain-list p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.68rem;
+    line-height: 1.55;
+  }
+
+  .progress-recent {
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .progress-recent h2 {
+    margin-bottom: 1.2rem;
+  }
+
+  .progress-phases {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.55rem;
+  }
+
+  .progress-phases article {
+    min-height: 6rem;
+    padding: 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--panel-2);
+  }
+
+  .progress-phases h3 {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .progress-phases h3 span {
+    color: var(--accent);
+    font-size: 0.52rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .progress-areas {
+    display: grid;
+    grid-template-columns: 1.2fr repeat(3, 1fr);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .progress-areas-intro,
+  .progress-areas article {
+    min-height: 10.5rem;
+    padding: 1.5rem;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .progress-areas-intro {
+    grid-row: span 2;
+    min-height: 21rem;
+    background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent);
+  }
+
+  .progress-areas-intro h2 {
+    margin-bottom: 0.85rem;
+  }
+
+  .progress-areas-intro > p:last-child {
+    color: var(--muted);
+    font-size: 0.73rem;
+  }
+
+  .progress-areas article:nth-last-child(-n + 3) {
+    border-bottom: 0;
+  }
+
+  .progress-areas article:nth-child(4),
+  .progress-areas article:nth-child(7) {
+    border-right: 0;
+  }
+
+  .progress-areas article span {
+    display: block;
+    margin-bottom: 0.8rem;
+    color: var(--dim);
+    font-family: var(--serif);
+    font-size: 0.75rem;
+    font-style: italic;
+  }
+
+  .progress-gains {
+    display: grid;
+    grid-template-columns: minmax(19rem, 0.78fr) 1.22fr;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .progress-gains-title {
+    padding: 2rem;
+    color: var(--accent-fg);
+    background: var(--accent);
+  }
+
+  .progress-gains-title .progress-section-kicker {
+    color: var(--accent-fg);
+  }
+
+  .progress-gains-title h2 {
+    color: var(--accent-fg);
+    font-size: 2rem;
+  }
+
+  .progress-gain-list {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .progress-gain-list article {
+    padding: 1.6rem 1.2rem;
+    border-right: 1px solid var(--line);
+  }
+
+  .progress-gain-list article:last-child {
+    border-right: 0;
+  }
+
+  .progress-gain-list strong {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: var(--link);
+    font-family: var(--serif);
+    font-size: 1.05rem;
+    font-weight: 500;
+  }
+
+  .progress-sources {
+    display: flex;
+    justify-content: space-between;
+    gap: 1.5rem;
+    padding: 1rem 1.4rem;
+    color: var(--dim);
+    background: color-mix(in srgb, var(--panel) 55%, transparent);
+    font-size: 0.62rem;
+  }
+
+  .progress-sources p {
+    margin: 0;
+  }
+
+  .progress-sources nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    justify-content: flex-end;
+  }
+
+  .progress-sources a {
+    color: var(--muted);
+  }
+
+  .progress-sources code {
+    padding: 0.05rem 0.2rem;
+  }
+
+  @media (max-width: 1200px) {
+    .progress-hero,
+    .progress-story,
+    .progress-gains {
+      grid-template-columns: 1fr;
+    }
+
+    .progress-direction,
+    .progress-recent {
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
+
+    .progress-direction blockquote {
+      max-width: 22ch;
+    }
+
+    .progress-areas {
+      grid-template-columns: 1fr 1fr 1fr;
+    }
+
+    .progress-areas-intro {
+      grid-column: span 3;
+      grid-row: auto;
+      min-height: 0;
+      border-right: 0;
+    }
+
+    .progress-areas article:nth-child(4) {
+      border-right: 0;
+    }
+
+    .progress-gains-title {
+      color: var(--accent-fg);
+    }
+  }
+
+  @media (max-width: 860px) {
+    .progress-metrics,
+    .progress-timeline,
+    .progress-gain-list {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .progress-metrics div:nth-child(2),
+    .progress-gain-list article:nth-child(2) {
+      border-right: 0;
+    }
+
+    .progress-metrics div:nth-child(-n + 2),
+    .progress-gain-list article:nth-child(-n + 2) {
+      border-bottom: 1px solid var(--line);
+    }
+
+    .progress-areas {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .progress-areas-intro {
+      grid-column: span 2;
+    }
+
+    .progress-areas article:nth-child(odd) {
+      border-right: 0;
+    }
+
+    .progress-areas article:nth-child(4) {
+      border-right: 1px solid var(--line);
+    }
+
+    .progress-areas article:nth-last-child(-n + 3) {
+      border-bottom: 1px solid var(--line);
+    }
+
+    .progress-areas article:nth-last-child(-n + 2) {
+      border-bottom: 0;
+    }
+
+    .progress-sources {
+      flex-direction: column;
+    }
+
+    .progress-sources nav {
+      justify-content: flex-start;
+    }
+  }
+
+  @media (max-width: 580px) {
+    .progress-metrics,
+    .progress-timeline,
+    .progress-phases,
+    .progress-areas,
+    .progress-gain-list {
+      grid-template-columns: 1fr;
+    }
+
+    .progress-heading {
+      display: block;
+    }
+
+    .progress-heading > p {
+      margin-top: 0.6rem;
+      text-align: left;
+    }
+
+    .progress-metrics div,
+    .progress-metrics div:nth-child(2),
+    .progress-gain-list article,
+    .progress-gain-list article:nth-child(2),
+    .progress-areas article {
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .progress-metrics div:last-child,
+    .progress-gain-list article:last-child,
+    .progress-areas article:last-child {
+      border-bottom: 0;
+    }
+
+    .progress-areas-intro {
+      grid-column: auto;
+    }
+  }
+
+  /* Printed (Every page, or this page), with or without background
+     graphics: black text on white, as global.css prints the other pages. */
+  @media print {
+    .progress-page,
+    .progress-page * {
+      color: #000 !important;
+      background: none !important;
+      border-color: #888 !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+  }
+</style>

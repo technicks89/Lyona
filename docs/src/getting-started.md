@@ -1,3 +1,10 @@
+---
+title: "Getting Started"
+description: "The first keys to know, how tags and layouts work, and the window overview, for a first session in lyona."
+navLabel: "Getting Started"
+eyebrow: "First session"
+---
+
 # Getting Started
 
 > lyona is an Arch Linux-only X11 desktop. These instructions assume a
@@ -29,6 +36,24 @@ Tags 1-9 act as workspaces. Use `Super` + a number from `1` through `9` to switc
 | Switch to tag | `Super` + `1`–`9` |
 | Move window to tag | `Super` + `Shift` + `1`–`9` |
 | Show all tags | `Super` + `0` |
+
+### Tags with more than one monitor
+
+With two or more monitors the nine tags are shared out between them, and each
+monitor's panel shows only its own. When they don't split evenly, the main
+monitor gets the extra ones first, so it never has fewer than another:
+
+| Monitors | Tags |
+|----------|------|
+| 1 | 1-9 |
+| 2 | 1-5 / 6-9 |
+| 3 | 1-3 / 4-6 / 7-9 |
+| 4 | 1-3 / 4-5 / 6-7 / 8-9 |
+
+`Super` + a number for a tag on another monitor moves the focus to that
+monitor and shows the tag there; `Super` + `Shift` + a number sends the window
+to the monitor that has the tag. The window overview (`Super` + `O`) groups
+windows the same way.
 
 ## Layouts
 

@@ -1,0 +1,20 @@
+---
+// Development Progress, adapted from the dwm-titus site's page of the same
+// name (https://github.com/ChrisTitusTech/dwm-titus, MIT License; see
+// LICENSE). Its body and styles are in components/DevelopmentProgress.astro.
+import DevelopmentProgress from "../components/DevelopmentProgress.astro";
+import DocsLayout from "../layouts/DocsLayout.astro";
+import { pages } from "../lib/pages";
+
+const page = pages.find((p) => p.slug === "development-progress");
+---
+
+<DocsLayout
+  page={page}
+  title="Development Progress"
+  description="How lyona grew from a fork of dwm-titus into an Arch Linux and Arch Linux ARM desktop, from August to December 2026."
+  eyebrow="Project evolution"
+  wide={true}
+>
+  <DevelopmentProgress />
+</DocsLayout>

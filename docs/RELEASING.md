@@ -12,8 +12,8 @@ use `make native` for published binaries.
 5. Run `scripts/run-tests make check-arch-packages` on Arch Linux.
 6. Run `scripts/run-tests make check-quickshell-qml check-quickshell-health-xvfb
    check-quickshell-settings-xvfb` when QML changed.
-7. Run `scripts/run-tests mdbook build docs` when published documentation
-   changed.
+7. Run `scripts/run-tests make check-docs`, then `npm --prefix docs ci` and
+   `npm --prefix docs run build`, when published documentation changed.
 8. Run `scripts/run-tests make release-check` and confirm the artifact is named
    `release/lyona-VERSION.tar.gz`. When the release ships an installer
    image, build it per "Arch installer ISO" below and confirm it is named
@@ -67,8 +67,8 @@ It signs the source archive and the ISO before anything is published, which
 cannot be signed. The workflow runs `scripts/lyona-release` as:
 
 ```sh
-scripts/lyona-release --version v2026.11.0-beta.3 --iso lyona-2026.11.0-beta.3-x86_64.iso \
-	--bundle BUNDLE --notes docs/RELEASE-NOTES-2026.11.0-beta.3.md --prerelease --skip-checks
+scripts/lyona-release --version v2026.12.0-beta.1 --iso lyona-2026.12.0-beta.1-x86_64.iso \
+	--bundle BUNDLE --notes docs/RELEASE-NOTES-2026.12.0-beta.1.md --prerelease --skip-checks
 ```
 
 `BUNDLE` is the signing step's bundle. The version must match `config.mk`; a
@@ -419,7 +419,7 @@ they match). It is run by hand, from the Actions tab or:
 
 ```sh
 gh workflow run build-iso.yml -f channel=main
-gh workflow run build-iso.yml -f channel=beta -f notes=docs/RELEASE-NOTES-2026.11.0-beta.3.md
+gh workflow run build-iso.yml -f channel=beta -f notes=docs/RELEASE-NOTES-2026.12.0-beta.1.md
 ```
 
 It asks for the channel:

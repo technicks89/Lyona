@@ -1,3 +1,10 @@
+---
+title: "Arch Installation"
+description: "Install lyona on Arch Linux or Arch Linux ARM, from the install image or onto an existing Arch system."
+navLabel: "Installation"
+eyebrow: "Start here"
+---
+
 # Arch Installation
 
 > **lyona is Arch Linux-only.** Arch Linux with Xorg is required for
@@ -364,7 +371,7 @@ It installs the `full` profile unless you choose another with `--profile`:
 such as wallpapers and display-manager setup. On x86_64 Arch, `full` can also
 install Steam, Gamescope, GameMode, MangoHud, and GOverlay after repository
 approval.
-See [Dependencies and Package Profiles](./dependencies.md) for exactly which
+See [Dependencies](./dependencies.md) for exactly which
 packages each profile installs.
 The installer separately asks before enabling the `multilib` repository for
 Steam, Gamescope, GameMode, and MangoHud. Declining skips the gaming subset
