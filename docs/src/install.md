@@ -846,12 +846,33 @@ dwm-settings-display dpi-reset
 dwm-settings-display dpi-apply-saved
 dwm-settings-display lid-sync
 dwm-settings-display lid-set on|off
+dwm-settings-display xauth-hostname
 ```
 
 `lid-sync` applies the laptop lid rules (#549) to the current lid and
-monitors; `dwm-lid-watch`, started at login, runs it when the lid opens or
-closes and when a monitor is plugged in or out. `lid-set off` turns the rules
-off (`follow_lid=false` in `${XDG_CONFIG_HOME:-$HOME/.config}/lyona/display.conf`).
+monitors; `dwm-lid-watch`, started at login on a machine with a built-in
+display (an `eDP`, `LVDS` or `DSI` connector), runs it when the lid opens or
+closes and when a monitor is plugged in or out, and stops it at logout.
+`lid-set off` turns the rules off (`follow_lid=false` in
+`${XDG_CONFIG_HOME:-$HOME/.config}/lyona/display.conf`).
+
+While `dwm-lid-watch` runs, `lid-sync` is the only program that changes the
+layout on hotplug (#579): autorandr's udev rule also starts
+`autorandr.service`, and the installed hook
+`/etc/xdg/autorandr/block.d/40-lyona-lid-sync` blocks that service run's
+profiles for a display whose watcher holds its lock, unless the lid rules are
+off. `lid-sync` calls `autorandr --change` itself when a profile matches,
+adding `--default default` when you have a `default` profile (a folder or a
+link), as the service would; when that fails, it applies the lid rules
+instead. An `autorandr` you run yourself is never blocked. One case is left:
+autorandr's `--default default` fallback ignores block hooks, so with a
+`default` profile and no other match the service applies it as well. Both
+arrive at the same layout, but it can be applied twice.
+
+`xauth-hostname` adds the X session's cookie under the current host name when
+a host name change left it only under the old one (#579): the display manager
+stores it under the host name, and X clients refuse to start without one for
+the current name. Settings runs it when the host name changes.
 
 Discovery and live previews require `xrandr`, and the hotplug watch requires
 `udevadm`. Persistent install and rollback additionally require `pkexec` plus

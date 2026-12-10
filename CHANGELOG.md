@@ -31,15 +31,23 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   confirmation and administrator prompt as a timezone change, and Settings
   reads the name back. Only valid host names are accepted (letters, digits
   and hyphens in dot-separated parts, at most 64 characters), and a change
-  made with `hostnamectl` while Settings is open shows up there (#544).
+  made with `hostnamectl` while Settings is open shows up there (#544). New
+  windows keep opening after a change: the X session's cookie is added under
+  the new name, which the display manager had stored under the old one
+  (#579).
 - Laptops: closing the lid with a monitor connected turns the built-in display
   off (without suspending) and moves its windows to the monitors; opening the
   lid, or unplugging the last monitor, turns it back on, where it was when the
   monitors are the same, otherwise centred below the main monitor. A
-  matching autorandr profile takes over when there is one, and a built-in
-  display turned off by hand stays off. On by default: turn it off with the
-  new **Laptop lid** switch in Settings > Displays, or `follow_lid=false` in
-  `~/.config/lyona/display.conf` (#549).
+  matching autorandr profile takes over when there is one (also a `default`
+  profile when none matches), and a built-in display turned off by hand stays
+  off. On by default: turn it off with the new **Laptop lid** switch in
+  Settings > Displays, or `follow_lid=false` in `~/.config/lyona/display.conf`
+  (#549). Lyona is then the only program that changes the layout on hotplug:
+  an autorandr hook leaves the change from autorandr's own service to it,
+  except with the switch off. A profile autorandr fails to apply falls back to
+  the lid rules. The lid watcher runs only on a computer with a built-in
+  display, and stops what it started at logout (#579).
 - `lyona-upgrade-all`, Lyona's own replacement for Topgrade, which every
   install now has (#551, #563, #569): run it in a terminal to update
   everything installed in one go (`man lyona-upgrade-all`). It takes Topgrade's

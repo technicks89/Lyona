@@ -7,10 +7,15 @@
 # together, a moment after the last one.
 #
 # Started by autostart.sh; one runs per display, holding a lock for its life
-# (a second one exits at once). It ends with its X display (an xprop that stays
-# connected to it). Does nothing on a machine without a built-in display:
-# lid-sync finds none and says so. follow_lid=false in
-# ~/.config/lyona/display.conf, or Settings > Displays, turns the rules off.
+# (a second one exits). It ends with its X display (an xprop that stays
+# connected to it), and stops a lid-sync it started on the way (#579). On a
+# machine without a built-in display (no eDP, LVDS or DSI connector) it exits
+# at once (#579). follow_lid=false in ~/.config/lyona/display.conf, or
+# Settings > Displays, turns the rules off.
+#
+# While it runs, lid-sync is the only owner of the layout on hotplug (#579):
+# autorandr's block.d hook (config/autorandr/40-lyona-lid-sync) leaves the
+# change to it when udev starts autorandr.service, by finding this lock held.
 set -u
 
 lyona_lib=${BASH_SOURCE[0]%/*}
@@ -33,6 +38,18 @@ if [ -z "$helper" ]; then
 	esac
 fi
 [ -n "$helper" ] && [ -x "$helper" ] || exit 0
+# Only a machine with a built-in display: its connector is there with the lid
+# closed too.
+has_built_in() {
+	local connector
+	for connector in "${DWM_LID_WATCH_DRM_DIR:-/sys/class/drm}"/card*-*; do
+		case ${connector##*/} in
+		card*-eDP-* | card*-LVDS-* | card*-DSI-*) return 0 ;;
+		esac
+	done
+	return 1
+}
+has_built_in || exit 0
 # Seconds of quiet after an event before lid-sync runs, and between tries
 # while a Settings preview holds the display.
 settle=${DWM_LID_WATCH_SETTLE:-1}
@@ -40,9 +57,11 @@ retry=${DWM_LID_WATCH_RETRY:-5}
 runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 display_key=$(printf '%s' "$DISPLAY" | tr -c 'A-Za-z0-9._-' '_')
 
-# One watcher per display. Nothing it starts inherits this lock (8>&-).
+# One watcher per display. Nothing it starts inherits this lock (8>&-). A
+# second one waits a moment before it gives up: autorandr's block hook probes
+# the lock with a brief shared lock of its own.
 if [ -d "$runtime" ] && command -v flock >/dev/null 2>&1; then
-	preview_lock "$runtime/lyona-lid-watch.$display_key.lock" 8 0 || exit 0
+	preview_lock "$runtime/lyona-lid-watch.$display_key.lock" 8 2 || exit 0
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/dwm-lid-watch.XXXXXX") || exit 0
@@ -88,10 +107,27 @@ wanted() {
 }
 
 # lid-sync; fails (1) when a Settings preview holds the display (75), to be
-# tried again a while later.
+# tried again a while later. It runs in a process group of its own (setsid
+# without a fork: this shell has no job control), so stop_sync ends it and the
+# xrandr or autorandr it runs when the watcher stops, at logout too (#579).
+sync_pid=
+# shellcheck disable=SC2329 # run by the loop's TERM trap
+stop_sync() {
+	[ -n "$sync_pid" ] || return 0
+	kill -TERM -- "-$sync_pid" 2>/dev/null || kill -TERM "$sync_pid" 2>/dev/null || :
+	sync_pid=
+}
 run_sync() {
 	local status=0 result
-	result=$("$helper" lid-sync 2>&1 8>&- 3>&-) || status=$?
+	if command -v setsid >/dev/null 2>&1; then
+		setsid "$helper" lid-sync >"$work/sync.out" 2>&1 </dev/null 8>&- 3>&- &
+	else
+		"$helper" lid-sync >"$work/sync.out" 2>&1 </dev/null 8>&- 3>&- &
+	fi
+	sync_pid=$!
+	wait "$sync_pid" || status=$?
+	sync_pid=
+	result=$(cat -- "$work/sync.out" 2>/dev/null)
 	case $result in
 	*'lid-sync'$'\t''applied'* | *'lid-sync'$'\t''autorandr'* | *'lid-sync'$'\t''failed'*) ;;
 	*) [ "$status" = 0 ] || [ "$status" = 75 ] || note "lid-sync failed ($status): ${result:-no output}" ;;
@@ -101,6 +137,8 @@ run_sync() {
 }
 
 (
+	# The watcher stops this loop with TERM: lid-sync goes with it.
+	trap 'stop_sync; exit 143' HUP INT TERM
 	pending=1
 	while :; do
 		if [ "$pending" = 1 ]; then
