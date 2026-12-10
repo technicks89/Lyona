@@ -38,9 +38,9 @@ Scope {
     // in time stops capture until the user turns it on again.
     property bool backendReady: false
     property bool backendFailed: false
-    // Copies owned by xclip or xsel refused too (#535), off until turned on:
-    // pass -c and gopass copy through them.
-    property bool skipXclip: false
+    // Copies owned by xclip or xsel refused too (#535), on unless turned off
+    // (#581): pass -c and gopass copy through them.
+    property bool skipXclip: true
     // What the Capture switch shows: off while the source has failed, so the
     // click the status asks for retries instead of turning capture off and
     // deleting the saved history (#516).
@@ -94,7 +94,7 @@ Scope {
         const lines = text.trim().split("\n");
         if (lines.length < 3 || !Protocol.isHeader(lines[0].split("\t"), "clipboard-history-protocol", 1)
                 || lines[lines.length - 1] !== "complete\tstatus") return false;
-        let capture = false, persist = false, available = true, skip = false;
+        let capture = false, persist = false, available = true, skip = true;
         for (const line of lines.slice(1, -1)) {
             const fields = line.split("\t");
             if (fields[0] === "state") available = fields[1] === "available";

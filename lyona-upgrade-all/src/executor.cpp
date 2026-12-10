@@ -95,6 +95,29 @@ Exit wait_child(pid_t pid)
 	return result;
 }
 
+// Runs ARGV with no terminal (/dev/null in and out) and waits: for sudo's
+// own checks, which must never prompt or print. In a process group of its
+// own, so a Ctrl-C at the terminal cannot stop it; this process only notes
+// one meanwhile, and so lives to finish what it started (sudo -k).
+Exit run_quietly(const std::vector<std::string> &argv)
+{
+	InterruptGuard guard;
+	pid_t pid = fork();
+	if (pid < 0)
+		return {1, false};
+	if (pid == 0) {
+		setpgid(0, 0);
+		int null_fd = open("/dev/null", O_RDWR);
+		if (null_fd >= 0) {
+			dup2(null_fd, STDIN_FILENO);
+			dup2(null_fd, STDOUT_FILENO);
+			dup2(null_fd, STDERR_FILENO);
+		}
+		exec_child(argv);
+	}
+	return wait_child(pid);
+}
+
 } // namespace
 
 Executor::Executor(RunType run_type, std::string sudo_command, int verbosity)
@@ -102,16 +125,56 @@ Executor::Executor(RunType run_type, std::string sudo_command, int verbosity)
 {
 }
 
-Executor::~Executor() { stop_sudo_loop(); }
+Executor::~Executor()
+{
+	stop_sudo_loop();
+	forget_sudo();
+}
+
+std::vector<std::string> Executor::sudo_words() const
+{
+	auto words = split_words(sudo_command_);
+	if (words.empty())
+		words.push_back("sudo");
+	return words;
+}
+
+bool Executor::sudo_is_sudo() const
+{
+	const std::string program = sudo_words().front();
+	return program.substr(program.find_last_of('/') + 1) == "sudo";
+}
 
 std::vector<std::string> Executor::sudo_prefix() const
 {
 	if (root_)
 		return {};
-	auto words = split_words(sudo_command_);
-	if (words.empty())
-		words.push_back("sudo");
-	return words;
+	return sudo_words();
+}
+
+void Executor::note_sudo_state()
+{
+	if (root_ || run_type_ == RunType::Dry || !sudo_is_sudo())
+		return;
+	// sudo -N -n -v checks the cached password itself (a rule letting one
+	// command run without a password would pass sudo -n true), without
+	// renewing it (-N, sudo 1.9.15 and later). The program alone: sudo
+	// refuses command options such as -E with -v. Its exit status alone: the
+	// interrupt flag says nothing about this check.
+	sudo_noted_ = true;
+	sudo_cached_before_ = run_quietly({sudo_words().front(), "-N", "-n", "-v"}).status == 0;
+}
+
+void Executor::forget_sudo() const
+{
+	if (!sudo_noted_ || sudo_cached_before_)
+		return;
+	if (run_quietly({sudo_words().front(), "-k"}).status != 0) {
+		// Kept noted, so the destructor tries once more.
+		std::cerr << "lyona-upgrade-all: sudo -k failed; run it yourself so sudo forgets the password\n";
+		return;
+	}
+	sudo_noted_ = false;
 }
 
 Exit Executor::run(const Command &command) const

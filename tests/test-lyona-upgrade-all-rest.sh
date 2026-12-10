@@ -392,12 +392,32 @@ mkdir -p "$work/state/skills"
 extra_env=(XDG_STATE_HOME="$work/state")
 run --only skills
 expect_status 0
-expect_log "npx --yes skills update -g"
+expect_log "npx --yes skills@1.10.1 update -g"
 printf '[skills]\npackage_manager = "bun"\n' | config
 : >"$log"
 run --only skills
 expect_status 0
-expect_log "bunx skills update -g"
+expect_log "bunx skills@1.10.1 update -g"
+printf '[skills]\npackage_manager = "pnpm"\nversion = "1.11.0"\n' | config
+tool pnpx
+: >"$log"
+run --only skills
+expect_status 0
+expect_log "pnpx skills@1.11.0 update -g"
+for bad in latest '^1.10.0' 1.10 1.10.1-rc..1 01.10.1 1.10.1-01 1.10.1-rc.01; do
+	printf '[skills]\nversion = "%s"\n' "$bad" | config
+	run --only skills
+	expect_status 1
+	assert_contains "$out" "[skills] version must be a release such as 1.10.1, not \"$bad\""
+done
+for good in 1.11.0-rc-1.2 1.11.0-0 1.11.0-0a.10 1.11.0-01a; do
+	printf '[skills]\nversion = "%s"\n' "$good" | config
+	: >"$log"
+	run --only skills
+	expect_status 0
+	expect_log "npx --yes skills@$good update -g"
+done
+
 printf '[skills]\npackage_manager = "yarn"\n' | config
 run --only skills --show-skipped
 expect_status 0

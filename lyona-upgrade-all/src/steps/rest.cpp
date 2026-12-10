@@ -404,6 +404,11 @@ StepResult step_restarts(const StepContext &context)
 
 StepResult step_rtcl(const StepContext &context) { return one_command(context, "rupdate", "rtcl", {}); }
 
+// The skills release the runners fetch when skills is not installed: a fixed
+// one, never whatever the registry calls latest that day (#581). Raise it
+// after checking the new release; [skills] version overrides it.
+constexpr const char *kSkillsVersion = "1.10.1";
+
 StepResult step_skills(const StepContext &context)
 {
 	const char *state = std::getenv("XDG_STATE_HOME");
@@ -416,15 +421,27 @@ StepResult step_skills(const StepContext &context)
 		skills = {*tool};
 	} else {
 		std::string manager = config_string(context.config, "skills", "package_manager", "npm");
+		std::string version = config_string(context.config, "skills", "version", kSkillsVersion);
+		// A release number (semver): MAJOR.MINOR.PATCH, and an optional
+		// pre-release of dot-separated identifiers (1.11.0-rc.1, -rc-1),
+		// none empty, a numeric one without leading zeros (-01 is not one).
+		// Its syntax only: npm says whether it exists.
+		static const std::regex version_pattern(
+			R"re((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))re"
+			R"re((-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?)re");
+		if (!std::regex_match(version, version_pattern))
+			return StepResult::failed("[skills] version must be a release such as " + std::string(kSkillsVersion) +
+						  ", not \"" + version + "\"");
+		std::string package = "skills@" + version;
 		std::vector<std::string> runner;
 		if (manager == "npm")
-			runner = {"npx", "--yes", "skills"};
+			runner = {"npx", "--yes", package};
 		else if (manager == "pnpm")
-			runner = {"pnpx", "skills"};
+			runner = {"pnpx", package};
 		else if (manager == "bun")
-			runner = {"bunx", "skills"};
+			runner = {"bunx", package};
 		else if (manager == "yarn")
-			runner = {"yarn", "dlx", "skills"};
+			runner = {"yarn", "dlx", package};
 		else
 			return StepResult::failed("[skills] package_manager must be npm, pnpm, bun or yarn, not \"" + manager + "\"");
 		auto found = which(runner[0]);

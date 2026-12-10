@@ -7,6 +7,7 @@
 # Source after lib.sh, make_workspace and the root check; needs $bin.
 
 log=$work/log
+sudo_log=$work/sudo-log
 out=$work/out
 fake=$work/fake
 # Tools in a folder the user cannot write: as pacman or the AUR installs
@@ -19,12 +20,34 @@ extra_env=()
 # A fresh set of fake tools and config for each case.
 reset() {
 	[[ ! -d $sysbin ]] || chmod 700 "$sysbin"
-	rm -rf "$fake" "$sysbin" "${work:?}/xdg" "${work:?}/home" "$log" "$out"
+	rm -rf "$fake" "$sysbin" "${work:?}/xdg" "${work:?}/home" "$log" "$out" "$sudo_log" "${work:?}/sudo-cached"
 	mkdir -p "$fake" "$sysbin" "$work/xdg/lyona" "$work/home"
 	: >"$log"
 	extra_env=()
-	# sudo records itself, then runs the command with the fake PATH.
-	tool sudo 'case $1 in -v) exit 0 ;; esac; exec "$@"'
+	# sudo records itself, then runs the command with the fake PATH. Its own
+	# cache check (-N -n -v) and sudo -k (#581) go to $sudo_log instead; the
+	# check says nothing is cached unless $work/sudo-cached exists.
+	sudo_stub
+}
+
+sudo_stub() {
+	{
+		printf '#!/bin/sh
+'
+		printf 'case "$*" in
+'
+		printf '"-N -n -v") printf "%%s\\n" "sudo -N -n -v" >>"%s"; [ -e "%s" ]; exit ;;
+' "$sudo_log" "$work/sudo-cached"
+		printf '"-k") printf "%%s\\n" "sudo -k" >>"%s"; exit 0 ;;
+' "$sudo_log"
+		printf 'esac
+'
+		printf 'printf "%%s\n" "${0##*/}${*:+ $*}" >>"%s"
+' "$log"
+		printf 'case $1 in -v) exit 0 ;; -E) shift ;; esac; exec "$@"
+'
+	} >"$fake/sudo"
+	chmod +x "$fake/sudo"
 }
 
 # tool NAME [BODY]: a fake that logs "NAME ARGS" and then runs BODY.

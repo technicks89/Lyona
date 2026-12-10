@@ -1127,7 +1127,8 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     lock ($XDG_STATE_HOME/skills/.skill-lock.json, else
     ~/.agents/.skill-lock.json), `skills update -g`, through `npx --yes`,
     `pnpx`, `bunx` or `yarn dlx` (`skills.package_manager`) when skills is not
-    installed.
+    installed, which fetch a pinned skills release (`skills.version`, a
+    version number; never the latest, #581).
   - Others: ProtonPlus (`update all`, native or its Flatpak, only when
     `--help` lists it), `protonup` (`--yes` with `-y`), `jetpack global
     update`, rtcl's `rupdate`.

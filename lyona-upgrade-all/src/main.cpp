@@ -419,6 +419,10 @@ int main(int argc, char **argv)
 		return kOk;
 	}
 
+	// Whether sudo has a password cached before anything here gives it one
+	// (#581): forget_sudo, after the last step, leaves such a password alone.
+	executor.note_sudo_state();
+
 	// The password up front (pre_sudo, and before the loop keeps it fresh).
 	if (config.pre_sudo || config.sudo_loop) {
 		Exit refreshed = executor.refresh_sudo(false);
@@ -532,6 +536,7 @@ int main(int argc, char **argv)
 	}
 	run_commands(config.post_commands);
 	executor.stop_sudo_loop();
+	executor.forget_sudo();
 	set_title(config, "lyona-upgrade-all");
 
 	// The summary.

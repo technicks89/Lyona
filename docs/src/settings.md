@@ -174,8 +174,8 @@ turn it on there; **Save** keeps the list across restarts in a private file,
 and turning either off deletes that file, as does **Clear all**. Copies from
 identifiable password managers, and copies an application marks as secret,
 are not kept, but a password copied from a browser extension or a terminal can
-be, and so can one from `pass -c` or `gopass` unless **Skip xclip** is on
-(it refuses every copy made through `xclip` or `xsel`). [CLIPBOARD-PRIVACY.md](https://github.com/technicks89/Lyona/blob/main/docs/CLIPBOARD-PRIVACY.md) has the
+be. Copies from `pass -c` or `gopass` are not kept while **Skip xclip** is on,
+which it is by default: it refuses every copy made through `xclip` or `xsel`. [CLIPBOARD-PRIVACY.md](https://github.com/technicks89/Lyona/blob/main/docs/CLIPBOARD-PRIVACY.md) has the
 full policy and its limits.
 
 ## System

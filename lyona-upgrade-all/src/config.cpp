@@ -434,6 +434,7 @@ constexpr KeySpec kStepKeys[] = {
 	{"lensfun", "use_sudo", 'b'},
 	{"mandb", "enable", 'b'},
 	{"skills", "package_manager", 's'},
+	{"skills", "version", 's'},
 };
 
 void check_step_keys(const toml::table &document)
@@ -871,6 +872,9 @@ std::string config_reference_text()
 # package_manager = "npm"       # runs skills when it is not installed: npm
 #                               # (npx), pnpm (pnpx), bun (bunx) or yarn
 #                               # (yarn dlx)
+# version = "1.10.1"            # the skills release those fetch: a release
+#                               # number only (1.11.0, 1.11.0-rc.1), never
+#                               # "latest" or a range
 )";
 }
 

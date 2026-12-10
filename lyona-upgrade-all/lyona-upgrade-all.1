@@ -265,7 +265,9 @@ or
 .B yarn dlx
 when skills is not installed, as
 .B skills.package_manager
-says).
+says; they fetch skills 1.10.1, or the release
+.B skills.version
+names, never the latest).
 audit and tailscale (Topgrade 18 does not run them on Linux) and sera (not
 identified) are left out.
 .TP
@@ -393,6 +395,17 @@ question is asked only once. Relative
 .B [include]
 paths in it are made absolute, so they still point where they did.
 A file that cannot be read stops the run with exit status 2.
+.SH SUDO
+After the last step,
+.B lyona-upgrade-all
+runs
+.BR "sudo \-k" ,
+so a password given to sudo during the run, by a root step or by a tool that
+runs sudo itself (paru, yay, a custom command), is not left cached for the
+next commands in this terminal; also after a failed step or a Ctrl-C during
+one. A password sudo had cached before the run stays cached, and a
+.B misc.sudo_command
+other than sudo (such as doas) is left alone.
 .SH INTERRUPTING
 Ctrl-C stops the running command. When run in a terminal,
 .B lyona-upgrade-all
