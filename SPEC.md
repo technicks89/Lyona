@@ -1249,7 +1249,9 @@ configuration and unrelated application configuration by default.
 - Each Quickshell panel must show only the tags owned by its monitor, using the
   `_DWM_MONITOR_DESKTOPS` root property to match screen geometry with dwm's
   logical monitor order and current tag, and mark the tags that have windows
-  (#474).
+  (#474). Which tags a monitor owns comes from dwm's `_DWM_MONITOR_TAGMASKS`
+  (#583); the shell works it out with dwm's rule only for a dwm that does not
+  publish it.
 - With two or more keyboard layouts, the panel shows the active one and a click
   switches to the next (#470); its panel widget switch hides it. The clock
   shows seconds only when the user turns that on (#472), and only then updates

@@ -7,19 +7,13 @@ lyona_lib=${BASH_SOURCE[0]%/*}
 [[ -f $lyona_lib/dwm-xdg.sh ]] || lyona_lib=${lyona_lib%bin}lib/lyona
 # shellcheck source=scripts/dwm-xdg.sh
 . "$lyona_lib/dwm-xdg.sh"
+# shellcheck source=scripts/lyona-terminals.sh
+. "$lyona_lib/lyona-terminals.sh"
 
-# The terminals Lyona installs, best first (#552). Ghostty and kitty draw with
-# the GPU and need desktop OpenGL (Ghostty about 4.3, kitty 3.3); xfce4-terminal
-# draws on the CPU and runs anywhere. Which one this machine gets is decided
-# here, at launch, not at install: the ISO installer has no display to ask, and
-# GPUs change. The others are what a user may have installed instead; Alacritty,
-# the terminal before 2026.12, comes last, so a system updated without the new
-# terminals (lyona-update installs no packages) still opens one.
-GPU_TERMINALS=(ghostty kitty)
-CPU_TERMINAL=xfce4-terminal
-OTHER_TERMINALS=(st xterm warp-terminal alacritty)
-GHOSTTY_GL=403
-KITTY_GL=303
+# The terminals and their order are lyona-terminals.sh's (#583). The GPU ones
+# need desktop OpenGL; the CPU one runs anywhere. Which one this machine gets
+# is decided here, at launch, not at install: the ISO installer has no display
+# to ask, and GPUs change (#552).
 
 # Strict mode (DWM_TERMINAL_TRUSTED=1, set by Settings' password change, #552):
 # a terminal counts only when the program it resolves to, and every folder
@@ -121,30 +115,25 @@ machine_gl() {
 # resort (one that may not start beats none). Unknown OpenGL (no display, no
 # glxinfo) starts at the top: the terminal says so itself if it cannot run.
 automatic_terminals() {
-	local gl
+	local gl name need
+	local -a above=()
 	if ! gl=$(machine_gl); then
-		printf '%s\n' "${GPU_TERMINALS[@]}" "$CPU_TERMINAL" "${OTHER_TERMINALS[@]}"
+		printf '%s\n' "${LYONA_TERMINALS[@]}"
 		return
 	fi
-	if ((gl >= GHOSTTY_GL)); then
-		printf '%s\n' ghostty kitty "$CPU_TERMINAL" "${OTHER_TERMINALS[@]}"
-	elif ((gl >= KITTY_GL)); then
-		printf '%s\n' kitty "$CPU_TERMINAL" "${OTHER_TERMINALS[@]}" ghostty
-	else
-		printf '%s\n' "$CPU_TERMINAL" "${OTHER_TERMINALS[@]}" kitty ghostty
-	fi
+	for name in "${LYONA_TERMINALS[@]}"; do
+		need=$(lyona_terminal_min_gl "$name")
+		if [[ -n $need ]] && ((gl < need)); then
+			# Above this machine: tried last, the least demanding first.
+			above=("$name" "${above[@]}")
+		else
+			printf '%s\n' "$name"
+		fi
+	done
+	((${#above[@]} == 0)) || printf '%s\n' "${above[@]}"
 }
 
-# How TERMINAL runs a command given after it: the option that takes the rest of
-# the command line (xfce4-terminal's -e takes a single string; kitty takes the
-# command itself).
-exec_option() {
-	case ${1##*/} in
-	kitty) ;;
-	xfce4-terminal) printf '%s\n' -x ;;
-	*) printf '%s\n' -e ;;
-	esac
-}
+exec_option() { lyona_terminal_exec_option "$1"; }
 
 # tmux in every plain terminal, when asked for (DWM_TMUX=1). DWM_HERDR=1, from
 # when this was Herdr, still works for one release (#552).

@@ -149,7 +149,19 @@ finger (#535), and fullscreen fixes in dwm (#533). See
   now go to the main monitor first, so it never has fewer than another
   monitor. 2 monitors are now 1-5 / 6-9 (was 1-4 / 5-9), and 4 monitors
   1-3 / 4-5 / 6-7 / 8-9; 1 and 3 monitors are unchanged. dwm, the bar and the
-  overview agree (#550).
+  overview agree (#550). dwm publishes each monitor's tags in
+  `_DWM_MONITOR_TAGMASKS`, and the bar and the overview show those instead of
+  working the split out again. Until you log out after updating, the old
+  `dwm` still runs without it, so the shell keeps the rule as its fallback
+  (#583).
+- One list of terminals, `scripts/lyona-terminals.sh`: which ones lyona knows,
+  in what order, and how each runs a command, names its window and sets its
+  title. `dwm-terminal`, the update terminal, `check-deps.sh`,
+  `dwm-diagnostics`, Settings > Defaults and `install.sh` read it, instead of
+  each keeping its own copy, and a test fails when a script lists terminals of
+  its own (#583). `check-deps.sh`, `dwm-diagnostics` and Settings > Defaults
+  check them in that order, so xterm now comes before warp-terminal, as it
+  already did in `dwm-terminal`.
 - The terminal is now chosen for the GPU, and the Rust tools are gone (#552).
   `Super`+`X` opens `dwm-terminal`, which opens Ghostty when the GPU has
   OpenGL 4.3, kitty with OpenGL 3.3, and xfce4-terminal otherwise (it draws

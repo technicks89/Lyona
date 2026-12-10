@@ -96,13 +96,3 @@ detect_adapter() {
 is_laptop() {
 	[ -n "$(detect_battery)" ]
 }
-
-detect_terminal() {
-	for t in ghostty kitty xfce4-terminal st warp-terminal xterm alacritty; do
-		if command -v "$t" &>/dev/null; then
-			echo "$t"
-			return
-		fi
-	done
-	echo "xterm"
-}

@@ -135,6 +135,51 @@ TestCase {
         compare(WindowsLib.workspaceIndexesForMonitor(0, 0, 9), []);
     }
 
+    // The masks dwm publishes for the same table (#583): monitor N's has bit
+    // W set for each workspace W it owns.
+    function masksFor(screens) {
+        const owners = splitTable[String(screens)];
+        const masks = [];
+        for (let monitor = 0; monitor < screens; monitor++) {
+            let mask = 0;
+            for (let workspace = 0; workspace < 9; workspace++) {
+                if (owners[workspace] === String(monitor)) {
+                    mask |= 1 << workspace;
+                }
+            }
+            masks.push(mask);
+        }
+        return masks;
+    }
+
+    function test_monitorWorkspaceIndexes_reads_dwms_masks_and_agrees_with_the_rule() {
+        for (let screens = 1; screens <= 4; screens++) {
+            const masks = masksFor(screens);
+            for (let monitor = 0; monitor < screens; monitor++) {
+                compare(WindowsLib.monitorWorkspaceIndexes(monitor, screens, 9, masks),
+                    WindowsLib.workspaceIndexesForMonitor(monitor, screens, 9),
+                    screens + " monitors, monitor " + monitor);
+            }
+        }
+    }
+
+    function test_monitorWorkspaceIndexes_masks_win_over_the_rule() {
+        // Whatever dwm publishes is what the bar shows: here 1-3 / 4-9.
+        compare(WindowsLib.monitorWorkspaceIndexes(0, 2, 9, [7, 504]), [0, 1, 2]);
+        compare(WindowsLib.monitorWorkspaceIndexes(1, 2, 9, [7, 504]), [3, 4, 5, 6, 7, 8]);
+        compare(WindowsLib.resolveWindowLocation(3, twoMonitorRows(), 9, 2, [7, 504]),
+            { "tagIndex": 3, "monitorIndex": 1 });
+    }
+
+    function test_monitorWorkspaceIndexes_falls_back_without_usable_masks() {
+        // A dwm from before #583 (no masks), masks for another monitor count
+        // (mid-change), or an empty mask: the rule.
+        compare(WindowsLib.monitorWorkspaceIndexes(1, 2, 9, []), [5, 6, 7, 8]);
+        compare(WindowsLib.monitorWorkspaceIndexes(1, 2, 9, undefined), [5, 6, 7, 8]);
+        compare(WindowsLib.monitorWorkspaceIndexes(1, 2, 9, [511]), [5, 6, 7, 8]);
+        compare(WindowsLib.monitorWorkspaceIndexes(1, 2, 9, [511, 0]), [5, 6, 7, 8]);
+    }
+
     function test_resolveWindowLocation_splits_workspaces_with_the_leftover_on_the_main_monitor() {
         // 9 workspaces / 2 monitors: monitor 0 owns tags 0-4, monitor 1 owns
         // tags 5-8 (#550).

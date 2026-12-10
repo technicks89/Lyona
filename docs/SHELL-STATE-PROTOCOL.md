@@ -30,6 +30,7 @@ order the shell's panels use. A tag index is 0 to 8.
 | Property | Type | Written by dwm when | Value |
 | --- | --- | --- | --- |
 | `_DWM_MONITOR_DESKTOPS` | `INTEGER`, 5 per monitor | the selected tag changes on any monitor, or monitors change | for each monitor, by logical index: x, y, width, height, and its first selected tag |
+| `_DWM_MONITOR_TAGMASKS` | `CARDINAL`, 1 per monitor | monitors change; only when a mask changes (#583) | for each monitor, by logical index: the tags it owns, bit N for tag N (2 monitors: `31, 480`, tags 1-5 and 6-9). The bridge prints `monitor_tagmasks=31,480`, and the panel and the overview show these tags. Unset by a dwm from before 2026.12.0-beta.1, still running until logout after an update: the panel then works the split out itself (`DwmStateWindows.js`, the #550 rule) |
 | `_DWM_SELECTED_MONITOR` | `CARDINAL`, 1 | the selected monitor changes | the selected monitor's logical index |
 | `_DWM_MONITOR_WINDOWS` | `WINDOW`, 1 per monitor | any monitor's selected window changes, or monitors change | for each monitor, by logical index: its selected window, or 0 (None) when it has none. Each panel names its own monitor's window from it (`dwm-quickshell-state`'s `monitor_windows=`) |
 | `_DWM_LAYOUT` | `CARDINAL`, 1 | the selected monitor's layout changes | an index into dwm's `layouts[]` |
