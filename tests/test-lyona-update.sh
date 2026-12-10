@@ -643,7 +643,10 @@ assert_contains "$work/err" "install them with: sudo pacman -S --needed $missing
 # has not got them, and its own lyona-update does not ask for them). The one
 # build here that includes lyona-upgrade-all: the release builds it.
 printf 'cli11\n' >"$work/pacman-missing"
-status=$(WITH_UPGRADE_ALL=auto apply_source --dry-run 2>"$work/err") || {
+# Compilers exported in the caller's shell stay out of the staging build, which
+# is compared with the root helper's, built with the Makefile's own: with these
+# leaking in, dwm and lyona-upgrade-all would not build at all.
+status=$(CC=false CXX=false CFLAGS=-DLYONA_NOT_THIS WITH_UPGRADE_ALL=auto apply_source --dry-run 2>"$work/err") || {
 	lyona_show_file "$work/err"
 	fail 'missing lyona-upgrade-all headers blocked the update'
 }

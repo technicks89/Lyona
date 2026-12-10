@@ -364,6 +364,9 @@ also prints the commands that only read.
 .TP
 .B \-\-edit-config
 Open the configuration file in $VISUAL or $EDITOR, creating it first if it does not exist.
+In a terminal, the Topgrade import question (see
+.BR CONFIGURATION )
+comes first.
 .TP
 .B \-\-config-reference
 Print every configuration key this version reads.
@@ -380,7 +383,9 @@ beside it are read first, in name order; then the
 paths; then the file itself. A later value wins, and tables are merged.
 Keys this version does not read are ignored.
 .PP
-On the first run in a terminal, when the file does not exist but Topgrade's
+On the first run in a terminal, or
+.BR \-\-edit-config ,
+when the file does not exist but Topgrade's
 .I ${XDG_CONFIG_HOME:-~/.config}/topgrade.toml
 does, it asks once whether to import Topgrade's settings. Topgrade's file is
 never changed. Either answer writes the file, readable only by you, so the

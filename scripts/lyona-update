@@ -713,6 +713,17 @@ config_h_from_answers() {
 # since the install profile is not recorded and a user may have left some out.
 # pacman -T resolves provides the way an install would.
 # Arguments: STAGING_DIR.
+# make for the staging build, which the installed files are compared with after
+# the root helper's own build (verify_install). That build runs with a cleared
+# environment, so this one leaves out the compilers and flags this shell may
+# export (CC, CFLAGS, CXX, CXXFLAGS, ...): the Makefile's own apply to both, and
+# a CFLAGS from .bashrc no longer fails the check after the install.
+staging_make() {
+	env -u CC -u CXX -u CPP -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u LDLIBS \
+		-u OPTIMISATIONS -u NATIVE_OPTIMISATIONS -u UPGRADE_ALL_CXXFLAGS \
+		-u MAKEFLAGS -u MFLAGS make "$@"
+}
+
 check_release_packages() {
 	local map=$1/scripts/dwm-packages.sh missing
 	if [[ ! -f $map ]]; then
@@ -1054,10 +1065,10 @@ cmd_apply() {
 	status_phase=building status_detail="Building $requested_version"
 	write_status "$status_phase" "$status_detail" "$status_target" pending ''
 	warn "building $requested_version"
-	if ! make -C "$staging_dir" clean >/dev/null; then
+	if ! staging_make -C "$staging_dir" clean >/dev/null; then
 		die "failed to clean the staging tree"
 	fi
-	if ! make -C "$staging_dir" all; then
+	if ! staging_make -C "$staging_dir" all; then
 		[[ -z $live_config_h ]] ||
 			warn "this build used $live_config_h; if $requested_version added compile-time options, merge them in from its config.def.h"
 		die "build failed for $requested_version; the live install is untouched"

@@ -167,6 +167,10 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   because its release retired it (such as `install-topgrade`). The backup
   before an update held only the commands the new release installs. This
   applies to updates from this release on (#569).
+- `lyona-update` no longer fails its check after installing when the shell
+  exports compiler settings (`CFLAGS`, `CXXFLAGS`, `CC`, `CXX`, ...). Its own
+  build used them and the privileged build did not, so the two builds of dwm
+  and the other programs differed; both now use the Makefile's own (#569).
 - An update removes the `install-herdr` command an earlier release installed;
   it stayed behind after Herdr was dropped (#552).
 - Settings > System: **Install updates** works with the CachyOS repositories.

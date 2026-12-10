@@ -299,12 +299,16 @@ int main(int argc, char **argv)
 	Config config;
 	try {
 		path = config_path(options.config);
-		if (options.edit_config)
-			return edit_config(path);
-		if (!options.config) {
-			if (auto line = offer_topgrade_import(path, interactive(), run_type == RunType::Dry))
+		// Before --edit-config too, in a terminal: the file it would write
+		// first would stop the import from ever being offered. Without one it
+		// is not offered, nor deferred: the file it writes would stop that too.
+		if (!options.config && (!options.edit_config || interactive())) {
+			bool dry = run_type == RunType::Dry && !options.edit_config;
+			if (auto line = offer_topgrade_import(path, interactive(), dry))
 				std::cout << *line << '\n';
 		}
+		if (options.edit_config)
+			return edit_config(path);
 		config = load_config(path);
 	} catch (const std::exception &error) {
 		std::cerr << "lyona-upgrade-all: " << error.what() << '\n';

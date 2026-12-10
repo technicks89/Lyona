@@ -566,6 +566,31 @@ if [[ -x /usr/bin/script ]]; then
 	assert_contains "$work/xdg/lyona/upgrade-all.toml" "$work/xdg/~shared.toml"
 	assert_contains "$work/xdg/lyona/upgrade-all.toml" 'made absolute'
 	assert_contains "$log" "pacman -Syu --noconfirm"
+
+	# --edit-config asks first: the default file it would otherwise write
+	# would stop the import from ever being offered. The editor gets the
+	# imported file.
+	reset
+	printf '[misc]\nassume_yes = true\n' >"$work/xdg/topgrade.toml"
+	rm -rf "$work/edited" && mkdir "$work/edited"
+	# The stand-in editor copies the file it is given into the current folder:
+	# EDITOR is split on spaces, so it names no path of the workspace.
+	(cd "$work/edited" && printf 'y\n' | /usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" \
+		PATH="$fake:/usr/bin" EDITOR="cp -f -t . --" \
+		SHELL=/bin/sh TERM=dumb /usr/bin/script -qec "$bin --edit-config" /dev/null >"$out" 2>&1) ||
+		fail "--edit-config with a Topgrade file failed: $(cat "$out")"
+	assert_contains "$out" 'Import Topgrade'
+	assert_contains "$work/xdg/lyona/upgrade-all.toml" 'assume_yes = true'
+	assert_contains "$work/edited/upgrade-all.toml" 'assume_yes = true'
+	# Without a terminal it does not ask, and does not say to import later:
+	# the default file it writes would stop that.
+	reset
+	printf '[misc]\nassume_yes = true\n' >"$work/xdg/topgrade.toml"
+	/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" EDITOR=/usr/bin/true \
+		"$bin" --edit-config </dev/null >"$out" 2>&1 || fail "--edit-config without a terminal failed: $(cat "$out")"
+	assert_not_contains "$out" 'Import Topgrade'
+	assert_not_contains "$out" 'in a terminal once to import'
+	assert_not_contains "$work/xdg/lyona/upgrade-all.toml" 'assume_yes = true'
 else
 	printf 'note: script(1) is missing; the terminal import cases were not run\n'
 fi
