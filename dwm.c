@@ -85,7 +85,7 @@ enum { NetSupported, NetWMName, NetWMPid, NetWMState, NetWMCheck,
        NetWMWindowTypeMenu, NetWMWindowTypePopupMenu, NetWMWindowTypeDropdownMenu,
        NetWMWindowTypeCombo, NetWMWindowTypeDnd,
        NetClientList, NetDesktopNames, NetDesktopViewport, NetNumberOfDesktops, NetCurrentDesktop,
-       NetWMDesktop, NetDwmMonitorDesktops, NetDwmSelectedMonitor, NetDwmMonitorWindows, NetDwmLayout, NetDwmSetLayout, NetDwmLayoutSettings,
+       NetWMDesktop, NetDwmMonitorDesktops, NetDwmMonitorTagMasks, NetDwmSelectedMonitor, NetDwmMonitorWindows, NetDwmLayout, NetDwmSetLayout, NetDwmLayoutSettings,
        NetDwmKeyboardGroup, NetDwmKeyboardSymbols, NetDwmSetKeyboardGroup,
        NetCloseWindow, NetWMStrut, NetWMStrutPartial, NetLast };
 enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMLast };
@@ -4245,6 +4245,7 @@ setup(void)
 	netatom[NetDesktopNames] = XInternAtom(dpy, "_NET_DESKTOP_NAMES", False);
 	netatom[NetWMDesktop] = XInternAtom(dpy, "_NET_WM_DESKTOP", False);
 	netatom[NetDwmMonitorDesktops] = XInternAtom(dpy, "_DWM_MONITOR_DESKTOPS", False);
+	netatom[NetDwmMonitorTagMasks] = XInternAtom(dpy, "_DWM_MONITOR_TAGMASKS", False);
 	netatom[NetDwmSelectedMonitor] = XInternAtom(dpy, "_DWM_SELECTED_MONITOR", False);
 	netatom[NetDwmMonitorWindows] = XInternAtom(dpy, "_DWM_MONITOR_WINDOWS", False);
 	netatom[NetDwmLayout] = XInternAtom(dpy, "_DWM_LAYOUT", False);
@@ -5363,6 +5364,38 @@ updatefullscreenmonitors(void)
 	cachevalid = 1;
 }
 
+/* _DWM_MONITOR_TAGMASKS (#583): each monitor's tags, one mask a monitor in
+ * logical order (as _DWM_MONITOR_DESKTOPS), so the panel and the overview
+ * show the tags dwm uses instead of working the split out again. A property
+ * of its own: _DWM_MONITOR_DESKTOPS keeps its five numbers a monitor, so a
+ * reader from before still reads it. Written only when a mask changes, which
+ * is when the monitors do. */
+static void
+updatemonitortagmasks(int count)
+{
+	static long *cache;
+	static int cachelen = -1;
+	long *masks;
+	Monitor *m;
+	int logicalindex;
+
+	masks = ecalloc(count, sizeof(long));
+	for (m = mons; m; m = m->next) {
+		logicalindex = getmonlogicalindex(m);
+		if (logicalindex >= 0 && logicalindex < count)
+			masks[logicalindex] = getmontagmask(m->num);
+	}
+	if (cachelen == count && !memcmp(cache, masks, count * sizeof(long))) {
+		free(masks);
+		return;
+	}
+	XChangeProperty(dpy, root, netatom[NetDwmMonitorTagMasks], XA_CARDINAL, 32,
+		PropModeReplace, (unsigned char *)masks, count);
+	free(cache);
+	cache = masks;
+	cachelen = count;
+}
+
 void
 updatecurrentdesktop(void)
 {
@@ -5404,6 +5437,7 @@ updatecurrentdesktop(void)
 	XChangeProperty(dpy, root, netatom[NetDwmMonitorDesktops], XA_INTEGER, 32,
 		PropModeReplace, (unsigned char *)monitor_desktops, count * 5);
 	free(monitor_desktops);
+	updatemonitortagmasks(count);
 	updateselectedmonitor();
 	updatefullscreenmonitors();
 	updatelayoutprop();

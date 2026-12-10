@@ -80,12 +80,36 @@ function titleForMonitor(monitorWindows, monitorIndex, activeWindowId, activeTit
 }
 
 // The workspaces a monitor owns, by its logical index (0 is the main
-// monitor). The same rule as dwm.c's computemontagmask(), so the bar and the
-// overview agree with dwm: an even split, with the leftover workspaces going
-// to the first monitors in logical order, so the main monitor never has fewer
-// than another (2 monitors: 1-5 / 6-9, #550). DwmState.qml's
-// workspaceIndexes(screen) calls this; it takes plain counts instead of a
-// Quickshell screen, so it runs the same way with no display attached.
+// monitor): the bits of the tag mask dwm publishes for it in
+// _DWM_MONITOR_TAGMASKS (#583), so the bar and the overview show exactly the
+// tags dwm uses. A dwm from before 2026.12.0-beta.1 publishes no masks (and
+// one is still running after an update, until the user logs out), so without
+// a usable mask this falls back to workspaceIndexesForMonitor(), dwm's rule
+// worked out here. Takes plain values instead of a Quickshell screen, so it
+// runs the same way with no display attached.
+function monitorWorkspaceIndexes(monitorIndex, screenCount, workspaceCount, monitorTagMasks) {
+    const masks = monitorTagMasks || [];
+
+    if (workspaceCount > 0 && masks.length === screenCount && monitorIndex >= 0 && monitorIndex < masks.length) {
+        const indexes = [];
+
+        for (let index = 0; index < workspaceCount && index < 31; index++) {
+            if (masks[monitorIndex] & (1 << index)) {
+                indexes.push(index);
+            }
+        }
+        if (indexes.length > 0) {
+            return indexes;
+        }
+    }
+
+    return workspaceIndexesForMonitor(monitorIndex, screenCount, workspaceCount);
+}
+
+// The fallback for a dwm that publishes no masks: the same rule as dwm.c's
+// computemontagmask(), an even split with the leftover workspaces going to
+// the first monitors in logical order, so the main monitor never has fewer
+// than another (2 monitors: 1-5 / 6-9, #550).
 function workspaceIndexesForMonitor(monitorIndex, screenCount, workspaceCount) {
     const indexes = [];
 
@@ -118,12 +142,12 @@ function workspaceIndexesForMonitor(monitorIndex, screenCount, workspaceCount) {
 // caller's Quickshell screen count instead. A desktop that matches no range
 // (a stale window mid monitor-layout change) falls back to tag 0 / monitor 0,
 // the same defensive pattern DwmState.qml's screenForMonitorIndex() uses.
-function resolveWindowLocation(desktop, monitorWorkspaceRows, workspaceCount, fallbackScreenCount) {
+function resolveWindowLocation(desktop, monitorWorkspaceRows, workspaceCount, fallbackScreenCount, monitorTagMasks) {
     const screenCount = Math.max(1, monitorWorkspaceRows.length > 0
         ? monitorWorkspaceRows.length : (fallbackScreenCount || 0));
 
     for (let monitorIndex = 0; monitorIndex < screenCount; monitorIndex++) {
-        if (workspaceIndexesForMonitor(monitorIndex, screenCount, workspaceCount).indexOf(desktop) !== -1) {
+        if (monitorWorkspaceIndexes(monitorIndex, screenCount, workspaceCount, monitorTagMasks).indexOf(desktop) !== -1) {
             return { "tagIndex": desktop, "monitorIndex": monitorIndex };
         }
     }
@@ -134,9 +158,10 @@ function resolveWindowLocation(desktop, monitorWorkspaceRows, workspaceCount, fa
 // Decorates each parsed window entry with its resolved {tagIndex,
 // monitorIndex}, ready for the overview popup (Sprint 7 S7-03) to group by
 // tag without repeating this math.
-function windowsByTag(windows, monitorWorkspaceRows, workspaceCount, fallbackScreenCount) {
+function windowsByTag(windows, monitorWorkspaceRows, workspaceCount, fallbackScreenCount, monitorTagMasks) {
     return windows.map(function(win) {
-        const location = resolveWindowLocation(win.desktop, monitorWorkspaceRows, workspaceCount, fallbackScreenCount);
+        const location = resolveWindowLocation(win.desktop, monitorWorkspaceRows, workspaceCount, fallbackScreenCount,
+            monitorTagMasks);
 
         return {
             "windowId": win.windowId,
@@ -161,8 +186,9 @@ function windowsByTag(windows, monitorWorkspaceRows, workspaceCount, fallbackScr
 // it (group by group, ascending tag, windows within a group in their
 // existing order) -- Sprint 8 S8-01's keyboard navigation selects by this
 // index rather than duplicating the traversal order in two places.
-function groupByTag(windows, monitorWorkspaceRows, workspaceNames, fallbackScreenCount) {
-    const resolved = windowsByTag(windows, monitorWorkspaceRows, workspaceNames.length, fallbackScreenCount);
+function groupByTag(windows, monitorWorkspaceRows, workspaceNames, fallbackScreenCount, monitorTagMasks) {
+    const resolved = windowsByTag(windows, monitorWorkspaceRows, workspaceNames.length, fallbackScreenCount,
+        monitorTagMasks);
     const byTag = {};
     const order = [];
 

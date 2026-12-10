@@ -31,6 +31,13 @@ umask 077
 #
 # `run PROVIDER RESULT-FILE` is what runs inside the terminal.
 
+# A checkout keeps the shared shell code beside the scripts; an install keeps it
+# in PREFIX/lib/lyona, beside PREFIX/bin.
+lyona_lib=${BASH_SOURCE[0]%/*}
+[[ -f $lyona_lib/lyona-terminals.sh ]] || lyona_lib=${lyona_lib%bin}lib/lyona
+# shellcheck source=scripts/lyona-terminals.sh
+. "$lyona_lib/lyona-terminals.sh"
+
 readonly protocol_header=$'update-terminal-protocol\t1\t0'
 readonly title='lyona update'
 # How long launch waits, in tenths of a second, for a terminal that returned at
@@ -140,26 +147,12 @@ run() { # PROVIDER RESULT-FILE
 
 # ---- launching -------------------------------------------------------------
 
-# The terminal command line for CLASS, running the rest of the arguments. Each
-# terminal names its window class its own way; one without a known option runs
-# without a class (it tiles).
+# The terminal command line for CLASS, running the rest of the arguments: how
+# each terminal names its window class is lyona-terminals.sh's (#583).
 terminal_argv() { # TERMINAL CLASS COMMAND...
 	local terminal=$1 class=$2
 	shift 2
-	case ${terminal##*/} in
-	# Ghostty's class must be an application ID, with dots; dwm matches rule
-	# classes as substrings, so the lyona-update-float rule still applies.
-	ghostty) printf '%s\0' "$terminal" "--class=org.lyona.$class" "--x11-instance-name=$class" "--title=$title" -e "$@" ;;
-	kitty) printf '%s\0' "$terminal" --class "$class" --title "$title" "$@" ;;
-	# Its own process, or --class is ignored when another window is open.
-	xfce4-terminal) printf '%s\0' "$terminal" --disable-server "--class=$class" "--title=$title" -x "$@" ;;
-	# Alacritty is no longer installed (#552), but stays a choice for anyone
-	# who installs it (#582): instance and class both.
-	alacritty) printf '%s\0' "$terminal" --class "$class,$class" --title "$title" -e "$@" ;;
-	st) printf '%s\0' "$terminal" -c "$class" -t "$title" -e "$@" ;;
-	xterm) printf '%s\0' "$terminal" -class "$class" -T "$title" -e "$@" ;;
-	*) printf '%s\0' "$terminal" -e "$@" ;;
-	esac
+	lyona_terminal_argv "$terminal" "$class" "$title" "$@"
 }
 
 launch() { # PROVIDER

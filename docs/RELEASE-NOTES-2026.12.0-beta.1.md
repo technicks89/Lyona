@@ -15,7 +15,8 @@ New in this release:
   Starship, zoxide, bat and arch-audit are no longer installed, and tmux
   replaces Herdr as the optional workspace (#552);
 - **workspaces shared fairly between monitors**, the leftover ones going to the
-  main monitor first (#550);
+  main monitor first, with dwm telling the panel which tags each monitor has
+  (#550, #583);
 - **closing a laptop lid** with a monitor connected turns the built-in display
   off and moves its windows to the monitor, with a **Laptop lid** switch in
   Settings (#549);
@@ -40,7 +41,9 @@ Fixed:
 - saving one layout value in Settings reset every unsaved Super+H/L and
   Super+I/D change (#515);
 - `lyona-upgrade-all` says why a check failed, under the right step, and the
-  update terminal floats with Alacritty again (#582).
+  update terminal floats with Alacritty again (#582);
+- the terminals are listed in one place, so a change can no longer miss one
+  script, as the Alacritty update terminal was missed (#583).
 
 `CHANGELOG.md` has the complete list.
 

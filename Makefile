@@ -204,7 +204,8 @@ INSTALL_LIBS = \
 	scripts/dwm-xdg.sh \
 	scripts/dwm-xsession.sh \
 	scripts/dwm-xsettings-config.sh \
-	scripts/lyona-install-verify.sh
+	scripts/lyona-install-verify.sh \
+	scripts/lyona-terminals.sh
 INSTALL_LIB_NAMES = $(notdir ${INSTALL_LIBS})
 # Installed by an earlier S12-13 step and no longer: the developer tool
 # dev-sync-install.sh runs from a checkout, and lyona-update now sources
@@ -1201,6 +1202,7 @@ check-dev-sync-install:
 
 check-terminal:
 	tests/test-dwm-terminal.sh
+	tests/test-lyona-terminals.sh
 
 check-gearlever-install:
 	tests/test-install-gearlever.sh

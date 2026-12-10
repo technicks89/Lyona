@@ -41,7 +41,7 @@ Scope {
     readonly property int monitorCount: root.dwmState.monitorCount()
 
     readonly property var groups: WindowsLib.groupByTag(root.visibleWindows, root.dwmState.monitorWorkspaceRows,
-        root.dwmState.workspaceNames, root.dwmState.monitorCount())
+        root.dwmState.workspaceNames, root.dwmState.monitorCount(), root.dwmState.monitorTagMasks)
 
     // Filtering or closing a card can shrink the list under the selection.
     onFlatCardsChanged: root.selectedIndex = Selection.selectAbsolute(root.selectedIndex, root.flatCards.length)

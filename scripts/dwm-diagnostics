@@ -9,6 +9,8 @@ lyona_lib=${BASH_SOURCE[0]%/*}
 . "$lyona_lib/dwm-xdg.sh"
 # shellcheck source=scripts/dwm-packages.sh
 . "$lyona_lib/dwm-packages.sh"
+# shellcheck source=scripts/lyona-terminals.sh
+. "$lyona_lib/lyona-terminals.sh"
 
 format=human
 required_fail=0
@@ -164,14 +166,14 @@ check_terminal() {
 		return
 	fi
 
-	for cmd in ghostty kitty xfce4-terminal st warp-terminal xterm alacritty; do
+	for cmd in "${LYONA_TERMINALS[@]}"; do
 		if have_cmd "$cmd"; then
 			ok terminal "terminal ($cmd)" "$cmd is available"
 			return
 		fi
 	done
 
-	required_missing terminal "terminal (ghostty kitty xfce4-terminal st warp-terminal xterm)" "No supported terminal is available"
+	required_missing terminal "terminal (${LYONA_TERMINALS[*]})" "No supported terminal is available"
 }
 
 # tmux, the terminal workspace dwm-terminal opens with DWM_TMUX=1 (#552).

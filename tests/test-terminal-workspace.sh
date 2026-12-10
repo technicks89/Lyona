@@ -22,7 +22,7 @@ plan() { # MACHINE OUTPUT [INSTALL.SH OPTIONS...]
 }
 
 plan x86_64 x86.out
-grep -Fq 'Terminal: Ghostty, kitty or xfce4-terminal, chosen when one opens by what the GPU can run' "$work/x86.out"
+grep -Fq 'Terminal: ghostty, kitty or xfce4-terminal, chosen when one opens by what the GPU can run' "$work/x86.out"
 grep -Fq 'Terminal workspace: tmux (set DWM_TMUX=1 to open it in every terminal)' "$work/x86.out"
 if grep -Fqi herdr "$work/x86.out"; then
 	printf 'The plan still mentions Herdr:\n%s\n' "$(grep -Fi herdr "$work/x86.out")" >&2

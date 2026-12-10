@@ -13,6 +13,9 @@ Scope {
     // (0 tile, 1 floating, 2 monocle), or -1 until dwm publishes _DWM_LAYOUT.
     property int layoutIndex: -1
     property var monitorWorkspaceRows: []
+    // Each monitor's tag mask in logical order, from _DWM_MONITOR_TAGMASKS
+    // (#583); [] from a dwm that publishes none.
+    property var monitorTagMasks: []
     // The active XKB group from 0, and a label per group (#470), from
     // _DWM_KEYBOARD_GROUP and _DWM_KEYBOARD_SYMBOLS; -1 and [] until dwm
     // publishes them (or without XKB).
@@ -81,6 +84,14 @@ Scope {
                     });
                 }
                 root.monitorWorkspaceRows = rows;
+            } else if (key === "monitor_tagmasks") {
+                const masks = value.length > 0 ? value.split(",").map(function(field) {
+                    return parseInt(field, 10);
+                }) : [];
+
+                root.monitorTagMasks = masks.every(function(mask) {
+                    return !isNaN(mask) && mask > 0;
+                }) ? masks : [];
             } else if (key === "focused_monitor") {
                 const parsed = parseInt(value, 10);
 
@@ -203,7 +214,7 @@ Scope {
     // describe -- kept out of this Scope so it stays directly unit-testable.
     function windowsByTag() {
         return WindowsLib.windowsByTag(root.windowStates, root.monitorWorkspaceRows, root.workspaceNames.length,
-            root.monitorCount());
+            root.monitorCount(), root.monitorTagMasks);
     }
 
     function focusedScreen() {
@@ -225,11 +236,11 @@ Scope {
             ? root.monitorWorkspaceRows.length : Quickshell.screens.length);
     }
 
-    // The split itself is DwmStateWindows.js's workspaceIndexesForMonitor(),
-    // the one copy of dwm's rule on this side (#550).
+    // The tags dwm publishes for the monitor (#583), or dwm's rule worked out
+    // here for a dwm from before (DwmStateWindows.js).
     function workspaceIndexes(screen) {
-        return WindowsLib.workspaceIndexesForMonitor(root.screenIndex(screen), root.monitorCount(),
-            root.workspaceNames.length);
+        return WindowsLib.monitorWorkspaceIndexes(root.screenIndex(screen), root.monitorCount(),
+            root.workspaceNames.length, root.monitorTagMasks);
     }
 
     function currentWorkspaceForScreen(screen) {

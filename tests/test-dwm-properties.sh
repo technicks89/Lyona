@@ -60,6 +60,7 @@ same 'the properties dwm-quickshell-state sets' "$requests" \
 # NAME: the xprop line dwm would give, and the state line it must become.
 declare -A root_line=(
 	[_DWM_MONITOR_DESKTOPS]='_DWM_MONITOR_DESKTOPS(INTEGER) = 0, 0, 1280, 800, 4'
+	[_DWM_MONITOR_TAGMASKS]='_DWM_MONITOR_TAGMASKS(CARDINAL) = 31, 480'
 	[_DWM_SELECTED_MONITOR]='_DWM_SELECTED_MONITOR(CARDINAL) = 3'
 	[_DWM_MONITOR_WINDOWS]='_DWM_MONITOR_WINDOWS(WINDOW): window id # 0xa00001, 0x0'
 	[_DWM_LAYOUT]='_DWM_LAYOUT(CARDINAL) = 2'
@@ -69,6 +70,7 @@ declare -A root_line=(
 )
 declare -A state_line=(
 	[_DWM_MONITOR_DESKTOPS]='monitor_desktops=0,0,1280,800,4'
+	[_DWM_MONITOR_TAGMASKS]='monitor_tagmasks=31,480'
 	[_DWM_SELECTED_MONITOR]='focused_monitor=3'
 	[_DWM_MONITOR_WINDOWS]='monitor_windows=0xa00001|'
 	[_DWM_LAYOUT]='layout=2'

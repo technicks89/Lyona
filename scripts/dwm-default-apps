@@ -14,6 +14,8 @@ lyona_lib=${BASH_SOURCE[0]%/*}
 . "$lyona_lib/dwm-xdg.sh"
 # shellcheck source=scripts/dwm-desktop-entry.sh
 . "$lyona_lib/dwm-desktop-entry.sh"
+# shellcheck source=scripts/lyona-terminals.sh
+. "$lyona_lib/lyona-terminals.sh"
 lyona_xdg_dirs
 mime_file=$config_home/mimeapps.list
 hotkeys_file=$config_home/lyona/hotkeys.toml
@@ -350,17 +352,8 @@ parsed_desktop_matches_role() {
 	esac
 }
 
-terminal_command_for_id() {
-	case $1 in
-	com.mitchellh.ghostty.desktop) printf '%s\n' ghostty ;;
-	kitty.desktop) printf '%s\n' kitty ;;
-	xfce4-terminal.desktop) printf '%s\n' xfce4-terminal ;;
-	st.desktop) printf '%s\n' st ;;
-	dev.warp.Warp.desktop | warp-terminal.desktop) printf '%s\n' warp-terminal ;;
-	xterm.desktop) printf '%s\n' xterm ;;
-	*) return 1 ;;
-	esac
-}
+# The terminals and their desktop entries are lyona-terminals.sh's (#583).
+terminal_command_for_id() { lyona_terminal_for_desktop_id "$1"; }
 
 # The terminal dwm-terminal opens now, when hotkeys.toml leaves the choice to
 # it (#552): the one beside this script, in a checkout and an install alike.
@@ -376,9 +369,10 @@ automatic_terminal_command() {
 terminal_id_for_command() {
 	local command_name=$1
 	local id command_candidate file
-	for id in com.mitchellh.ghostty.desktop kitty.desktop xfce4-terminal.desktop st.desktop \
-		dev.warp.Warp.desktop warp-terminal.desktop xterm.desktop; do
-		command_candidate=$(terminal_command_for_id "$id") || continue
+	local entry
+	for entry in "${LYONA_TERMINAL_DESKTOP_IDS[@]}"; do
+		id=${entry#*:}
+		command_candidate=${entry%%:*}
 		[[ $command_candidate == "$command_name" ]] || continue
 		command -v "$command_candidate" >/dev/null 2>&1 || continue
 		file=$(desktop_file_for_id "$id" 2>/dev/null) || continue

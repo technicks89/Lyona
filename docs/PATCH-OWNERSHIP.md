@@ -18,6 +18,10 @@ Invariants:
   client management changes, focus changes, and tag switches.
 - `_DWM_MONITOR_DESKTOPS` must expose `x`, `y`, `width`, `height`, and current
   desktop tuples in the same logical order used by monitor tag ownership.
+- `_DWM_MONITOR_TAGMASKS` holds each monitor's `getmontagmask()` in that same
+  order (#583), written by `updatemonitortagmasks()` from
+  `updatecurrentdesktop()` only when a mask changes. `_DWM_MONITOR_DESKTOPS`
+  keeps its five values per monitor, so older readers still read it.
 - `_DWM_MONITOR_WINDOWS` names each monitor's selected window (None for none)
   in that same order. `updatemonitorwindows()` runs once per pass of `run()`'s
   event loop and writes only on a change; the loop flushes before `select()`.

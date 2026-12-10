@@ -10,6 +10,8 @@ lyona_lib=$SCRIPT_DIR
 source "$lyona_lib/dwm-utils.sh"
 # shellcheck disable=SC1091
 source "$lyona_lib/dwm-packages.sh"
+# shellcheck disable=SC1091
+source "$lyona_lib/lyona-terminals.sh"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -160,16 +162,14 @@ echo ""
 
 echo "Terminal Emulators (at least one required):"
 TERM_FOUND=0
-# Detect every terminal dwm-terminal can launch (st and warp-terminal are not in
-# the official repositories, so they are recognised but never recommended).
-for term in ghostty kitty xfce4-terminal st warp-terminal xterm alacritty; do
-	if command -v "$term" &>/dev/null; then
-		printf "  ${GREEN}✓${NC} %s\n" "$term"
-		TERM_FOUND=1
-	fi
-done
+# Every terminal dwm-terminal can launch (lyona-terminals.sh, #583); only the
+# ones lyona installs are recommended.
+while IFS= read -r term; do
+	printf "  ${GREEN}✓${NC} %s\n" "$term"
+	TERM_FOUND=1
+done < <(lyona_terminals_found)
 if [ $TERM_FOUND -eq 0 ]; then
-	printf "  ${RED}✗${NC} No supported terminal found ${YELLOW}(install ghostty, kitty, or xfce4-terminal)${NC}\n"
+	printf "  ${RED}✗${NC} No supported terminal found ${YELLOW}(install %s)${NC}\n" "$(lyona_terminals_text "${LYONA_TERMINALS_INSTALLED[@]}")"
 	MISSING=$((MISSING + 1))
 fi
 if command -v tmux &>/dev/null; then

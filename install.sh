@@ -8,6 +8,9 @@ source "$REPO_DIR/scripts/dwm-utils.sh"
 # shellcheck source=scripts/dwm-packages.sh
 # shellcheck disable=SC1091
 source "$REPO_DIR/scripts/dwm-packages.sh"
+# shellcheck source=scripts/lyona-terminals.sh
+# shellcheck disable=SC1091
+source "$REPO_DIR/scripts/lyona-terminals.sh"
 
 RED='\033[0;31m' GREEN='\033[0;32m' YELLOW='\033[1;33m' CYAN='\033[0;36m' NC='\033[0m'
 info() { printf "${CYAN}[INFO]${NC} %s\n" "$1"; }
@@ -1122,11 +1125,14 @@ print_install_summary() {
 			printf '  Wallpapers: downloaded into %s (pinned commit)\n' "$BG_DIR"
 		fi
 	fi
-	if [[ $ARCH == aarch64 ]]; then
-		printf '  Terminal: kitty or xfce4-terminal, chosen when one opens by what the GPU can run\n'
-	else
-		printf '  Terminal: Ghostty, kitty or xfce4-terminal, chosen when one opens by what the GPU can run\n'
-	fi
+	# Ghostty is not packaged for Arch Linux ARM (dwm-packages.sh).
+	local summary_terminal
+	local -a summary_terminals=()
+	for summary_terminal in "${LYONA_TERMINALS_INSTALLED[@]}"; do
+		[[ $ARCH == aarch64 && $summary_terminal == ghostty ]] || summary_terminals+=("$summary_terminal")
+	done
+	printf '  Terminal: %s, chosen when one opens by what the GPU can run\n' \
+		"$(lyona_terminals_text "${summary_terminals[@]}")"
 	printf '  Terminal workspace: tmux (set DWM_TMUX=1 to open it in every terminal)\n'
 	echo ""
 }
@@ -1525,19 +1531,17 @@ fi
 
 step_timer "Terminal"
 terminal=""
-# dwm-terminal chooses between these when one opens (#552); any one is enough.
-for t in ghostty kitty xfce4-terminal; do command -v "$t" &>/dev/null && {
+# dwm-terminal chooses between the ones lyona installs when one opens (#552);
+# any one is enough.
+for t in "${LYONA_TERMINALS_INSTALLED[@]}"; do command -v "$t" &>/dev/null && {
 	terminal="$t"
 	break
 }; done
 if [[ -n $terminal ]]; then
 	ok "Terminals installed; dwm-terminal opens the best one this machine's GPU can run."
 else
-	warn "None of Ghostty, kitty or xfce4-terminal was installed; falling back to another supported terminal."
-	for t in st warp-terminal xterm; do command -v "$t" &>/dev/null && {
-		terminal="$t"
-		break
-	}; done
+	warn "None of $(lyona_terminals_text "${LYONA_TERMINALS_INSTALLED[@]}") was installed; falling back to another supported terminal."
+	terminal=$(lyona_terminal_first_found || :)
 	if [ -z "$terminal" ]; then
 		install_supported_terminal
 		terminal="$(detect_terminal)"

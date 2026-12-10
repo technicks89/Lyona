@@ -7,8 +7,12 @@ set -eu
 # into 1 to 4 RandR monitors (which Xinerama reports as heads). Each workspace
 # is asked for with _NET_CURRENT_DESKTOP; dwm shows it on the monitor that owns
 # it, and _DWM_MONITOR_DESKTOPS (X Y W H DESKTOP per monitor, in logical order)
-# says which one that was. tests/qml/tst_dwm_state_windows.qml checks the same
-# table against DwmStateWindows.js, the bar's and the overview's copy.
+# says which one that was. dwm also publishes each monitor's mask in
+# _DWM_MONITOR_TAGMASKS (#583), which the bar and the overview read through
+# dwm-quickshell-state: both must match the same table.
+# tests/qml/tst_dwm_state_windows.qml checks that table against
+# DwmStateWindows.js, which reads the masks and keeps the rule as the fallback
+# for a dwm without them.
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 for command_name in Xvfb xprop xdotool xrandr; do
@@ -134,6 +138,27 @@ check_split() {
 	done
 	[ "$owners" = "$expected" ] ||
 		fail "$monitors monitors: workspaces 1-9 are owned by monitors $owners, expected $expected"
+
+	# The masks: monitor N's has bit W set for each workspace W it owns.
+	want=
+	index=0
+	while [ "$index" -lt "$monitors" ]; do
+		mask=0
+		workspace=0
+		while [ "$workspace" -lt 9 ]; do
+			owner=$(printf '%s' "$expected" | cut -c$((workspace + 1)))
+			[ "$owner" != "$index" ] || mask=$((mask | (1 << workspace)))
+			workspace=$((workspace + 1))
+		done
+		want=$want${want:+,}$mask
+		index=$((index + 1))
+	done
+	masks=$(xprop -root _DWM_MONITOR_TAGMASKS 2>/dev/null | sed -n 's/^[^=]*= //p' | tr -d ' ')
+	[ "$masks" = "$want" ] || fail "$monitors monitors: _DWM_MONITOR_TAGMASKS is '$masks', expected $want"
+	# What the bar reads.
+	state=$(env HOME="$home" XDG_CONFIG_HOME="$home/.config" "$repo/scripts/dwm-quickshell-state" 2>/dev/null |
+		sed -n 's/^monitor_tagmasks=//p')
+	[ "$state" = "$want" ] || fail "$monitors monitors: dwm-quickshell-state says monitor_tagmasks=$state, expected $want"
 	stop_session
 }
 
