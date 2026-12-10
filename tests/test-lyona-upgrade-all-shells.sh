@@ -187,7 +187,8 @@ expect_status 0
 assert_contains "$out" 'GitHub CLI extensions: skipped: no gh extensions are installed'
 expect_log "gh extension list"
 
-# A failed check (#582): the tool's error line, picked over the hints after it,
+# A failed check (#582): the tool's error line, picked over the hints around
+# it, then its last line;
 # under the step's own heading, not the step before; a dry run says "check
 # failed", since it ran only checks.
 reset
@@ -195,7 +196,7 @@ tool pacman
 tool gh 'case "$*" in "extension list") echo "hint: see gh help" >&2; echo "error: not logged in, run gh auth login" >&2; echo "Or set GH_TOKEN" >&2; exit 4 ;; esac'
 run --only system,github_cli_extensions
 expect_status 1
-assert_contains "$out" 'GitHub CLI extensions failed: '"$fake"'/gh extension list exited with 4: error: not logged in, run gh auth login'
+assert_contains "$out" 'GitHub CLI extensions failed: '"$fake"'/gh extension list exited with 4: error: not logged in, run gh auth login; last: Or set GH_TOKEN'
 assert_contains "$out" 'GitHub CLI extensions: FAILED ('
 heading=$(grep -n '^== GitHub CLI extensions' "$out" | cut -d: -f1)
 failure=$(grep -n 'GitHub CLI extensions failed' "$out" | cut -d: -f1)

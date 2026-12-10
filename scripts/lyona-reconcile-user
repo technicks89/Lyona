@@ -199,21 +199,37 @@ migrate_hotkeys_lines() {
 	' "$1" "$1"
 }
 
+# has_active_args FILE A B: whether a binding in FILE runs a command with the
+# arguments "A", "B" in a row, whatever the spacing around the comma. Comments
+# (a "#" outside a quoted string) bind nothing.
+has_active_args() {
+	awk -v a="$2" -v b="$3" '
+		{
+			line = ""; quoted = 0
+			for (i = 1; i <= length($0); i++) {
+				c = substr($0, i, 1)
+				if (c == "\"") quoted = !quoted
+				else if (c == "#" && !quoted) break
+				line = line c
+			}
+			if (line ~ ("\"" a "\"[ \t]*,[ \t]*\"" b "\"")) { found = 1; exit }
+		}
+		END { exit !found }' "$1" 2>/dev/null
+}
+
 # Says so when hotkeys.toml has no key for clipboard history (#529): the
 # migration adds Super+V only when it is free and the Super+R line is a shipped
 # default, and said nothing otherwise. The command menu has it either way.
 clipboard_key_notice() {
 	# An active binding only: a commented-out one binds nothing.
-	awk '!/^[[:space:]]*#/ && index($0, "\"clipboard\", \"toggle\"") { found = 1; exit }
-		END { exit !found }' "$1" 2>/dev/null && return 0
+	has_active_args "$1" clipboard toggle && return 0
 	warn "hotkeys.toml has no key for clipboard history (Super+V was taken, or your launcher key is your own). It is in the command menu; to add a key, see docs/src/keybinds.md."
 }
 
 # The same for the panel keyboard (#582): the migration adds Ctrl+Alt+Tab only
 # when it is free and the Super+Alt+F1 line is a shipped default.
 panel_key_notice() {
-	awk '!/^[[:space:]]*#/ && index($0, "\"panel\", \"keyboard\"") { found = 1; exit }
-		END { exit !found }' "$1" 2>/dev/null && return 0
+	has_active_args "$1" panel keyboard && return 0
 	warn "hotkeys.toml has no key to move the keyboard onto the panel (Ctrl+Alt+Tab was taken, or your Super+Alt+F1 key is your own). To add one, see \"The panel from the keyboard\" in docs/src/keybinds.md."
 }
 

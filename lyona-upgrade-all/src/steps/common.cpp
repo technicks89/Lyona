@@ -61,27 +61,44 @@ std::string first_line(const std::string &output)
 	return end == std::string::npos ? output : output.substr(0, end);
 }
 
+namespace {
+
+// TEXT cut to at most 200 bytes, "..." included, and never inside a UTF-8
+// character.
+std::string shortened(std::string text)
+{
+	if (text.size() <= 200)
+		return text;
+	std::size_t cut = 197;
+	while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80)
+		--cut;
+	return text.substr(0, cut) + "...";
+}
+
+} // namespace
+
 std::string error_line(const std::string &error)
 {
-	std::string first, flagged;
+	std::string first, flagged, last;
 	std::istringstream lines(error);
-	for (std::string line; std::getline(lines, line) && flagged.empty();) {
+	for (std::string line; std::getline(lines, line);) {
 		auto start = line.find_first_not_of(" \t\r");
 		if (start == std::string::npos)
 			continue;
 		auto end = line.find_last_not_of(" \t\r");
 		std::string text = line.substr(start, end - start + 1);
+		last = text;
+		if (first.empty())
+			first = text;
 		std::string lower = text;
 		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
-		if (lower.find("error") != std::string::npos || lower.find("fatal") != std::string::npos)
+		if (flagged.empty() && (lower.find("error") != std::string::npos || lower.find("fatal") != std::string::npos))
 			flagged = text;
-		else if (first.empty())
-			first = text;
 	}
 	std::string chosen = flagged.empty() ? first : flagged;
-	if (chosen.size() > 200)
-		chosen = chosen.substr(0, 197) + "...";
-	return chosen;
+	if (last.empty() || last == chosen)
+		return shortened(chosen);
+	return shortened(chosen) + "; last: " + shortened(last);
 }
 
 std::string exited_with(const std::vector<std::string> &argv, const Captured &captured)

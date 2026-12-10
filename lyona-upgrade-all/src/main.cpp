@@ -203,7 +203,10 @@ int list_steps()
 		std::string text = entry.where;
 		if (entry.coverage == Coverage::Implemented) {
 			auto found = titles.find(entry.name);
-			text = found != titles.end() ? found->second : entry.name;
+			// custom_commands' steps come from the configuration.
+			text = found != titles.end()       ? found->second
+				: entry.name == "custom_commands" ? "Your own commands ([commands])"
+								  : entry.name;
 		} else if (entry.coverage == Coverage::Planned) {
 			text = "not written yet";
 		}

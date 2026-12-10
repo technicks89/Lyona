@@ -32,8 +32,9 @@ StepResult installed_by_system(const std::string &name, const std::string &progr
 // The first line of OUTPUT, without its newline.
 std::string first_line(const std::string &output);
 // What a tool said on standard error when it failed (#582): its first line
-// that mentions an error (or "fatal"), else its first non-blank line,
-// trimmed, at most 200 characters. Tools put hints after the error.
+// that mentions an error (or "fatal"), else its first non-blank line (tools
+// put hints after the error), then "; last: " and its last non-blank line
+// when that is another one. Each trimmed, at most 200 bytes.
 std::string error_line(const std::string &error);
 // "ARGV exited with N", and the line error_line picks from its standard error.
 std::string exited_with(const std::vector<std::string> &argv, const Captured &captured);
