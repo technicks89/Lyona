@@ -374,8 +374,11 @@ comes first.
 Print every configuration key this version reads.
 .TP
 .B \-\-list-steps
-List every step name, and whether it is implemented, planned (with its issue)
-or left out.
+List every step name, then
+.B available
+and what it updates, or
+.B left-out
+and why.
 .SH CONFIGURATION
 .I ${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml
 uses Topgrade's table and key names. Files in

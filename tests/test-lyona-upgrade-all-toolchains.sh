@@ -107,13 +107,13 @@ assert_contains "$out" 'TeX Live: skipped: tlmgr is not installed'
 reset
 run --list-steps
 expect_status 0
-listed=$(grep -c $'\timplemented\tphase 3a, #564$' "$out" || true)
+listed=$(listed_available 'phase 3a, #564')
 assert_equals 50 "$listed" 'toolchain steps listed as implemented'
 for step in aqua asdf bob bun bun_packages cargo choosenim composer conda deno dotnet elan flutter gem ghcup go \
 	haxelib julia juliaup mamba miktex mise node opam pip3 pip_review pip_review_local pipupgrade pipx pipxu pixi \
 	platformio_core pnpm poetry pyenv raco ruby_gems rustup rye sdkman stack tlmgr typst uv vcpkg vite_plus \
 	volta_packages yarn zigup zvm; do
-	assert_line "$out" "$step"$'\timplemented\tphase 3a, #564'
+	assert_matches "$out" "^$step"$'\tavailable\t'
 done
 
 # ── Tool present: the commands, in order ─────────────────────────────────

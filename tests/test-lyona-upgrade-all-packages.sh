@@ -79,7 +79,7 @@ EOF
 fresh
 run --list-steps
 expect_status 0
-listed=$(grep -c $'\timplemented\tphase 3c, #566$' "$out" || true)
+listed=$(listed_available 'phase 3c, #566')
 assert_equals 27 "$listed" 'phase 3c steps listed as implemented'
 assert_contains "$out" $'app_man\tleft-out\tis deprecated in Topgrade 18'
 assert_contains "$out" $'nix_helper\tleft-out\tis deprecated in Topgrade 18'

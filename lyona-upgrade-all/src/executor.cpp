@@ -331,6 +331,10 @@ Captured Executor::capture_apart(const std::vector<std::string> &argv,
 		if (fd.fd >= 0)
 			close(fd.fd);
 	result.exit = wait_child(pid);
+	// -vv shows what every check said on standard error, as capture() does;
+	// a failure's summary is the step's to give.
+	if (verbose_ >= 2 && !result.error.empty())
+		std::cerr << result.error << std::flush;
 	return result;
 }
 

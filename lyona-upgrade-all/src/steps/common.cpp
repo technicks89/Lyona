@@ -3,10 +3,13 @@
 // Clean-room: see executor.hpp.
 #include "common.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <climits>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <sstream>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -58,16 +61,64 @@ std::string first_line(const std::string &output)
 	return end == std::string::npos ? output : output.substr(0, end);
 }
 
+namespace {
+
+// TEXT cut to at most 200 bytes, "..." included, and never inside a UTF-8
+// character.
+std::string shortened(std::string text)
+{
+	if (text.size() <= 200)
+		return text;
+	std::size_t cut = 197;
+	while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80)
+		--cut;
+	return text.substr(0, cut) + "...";
+}
+
+} // namespace
+
+std::string error_line(const std::string &error)
+{
+	std::string first, flagged, last;
+	std::istringstream lines(error);
+	for (std::string line; std::getline(lines, line);) {
+		auto start = line.find_first_not_of(" \t\r");
+		if (start == std::string::npos)
+			continue;
+		auto end = line.find_last_not_of(" \t\r");
+		std::string text = line.substr(start, end - start + 1);
+		last = text;
+		if (first.empty())
+			first = text;
+		std::string lower = text;
+		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+		if (flagged.empty() && (lower.find("error") != std::string::npos || lower.find("fatal") != std::string::npos))
+			flagged = text;
+	}
+	std::string chosen = flagged.empty() ? first : flagged;
+	if (last.empty() || last == chosen)
+		return shortened(chosen);
+	return shortened(chosen) + "; last: " + shortened(last);
+}
+
+std::string exited_with(const std::vector<std::string> &argv, const Captured &captured)
+{
+	std::string text = display(argv) + " exited with " + std::to_string(captured.exit.status);
+	std::string why = error_line(captured.error);
+	return why.empty() ? text : text + ": " + why;
+}
+
 std::optional<std::string> read_output(const StepContext &context, const std::vector<std::string> &argv,
 	StepResult &result)
 {
-	Captured captured = context.executor.capture(argv);
+	// Standard error apart: not output, but what the tool says when it fails.
+	Captured captured = context.executor.capture_apart(argv);
 	if (captured.exit.interrupted) {
 		result = StepResult::failed(display(argv) + " was stopped by Ctrl-C", true);
 		return std::nullopt;
 	}
 	if (!captured.ok()) {
-		result = StepResult::failed(display(argv) + " exited with " + std::to_string(captured.exit.status));
+		result = StepResult::failed(exited_with(argv, captured));
 		return std::nullopt;
 	}
 	return captured.output;

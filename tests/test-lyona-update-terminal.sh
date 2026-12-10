@@ -169,6 +169,15 @@ grep -Fq -- '--disable-server --class=lyona-update-float --title=lyona update -x
 	fail "xfce4-terminal was started as: $(cat "$work/terminal.log")"
 grep -Fqx 'sudo pacman -Syu' "$work/tools.log" || fail 'xfce4-terminal did not run the update'
 
+# Alacritty, installed by the user (#582): instance and class both, so the
+# float rule applies.
+cp "$work/bin/ghostty" "$work/bin/alacritty"
+reset
+PATH="$work/bin:$base_path" DWM_TERMINAL=alacritty "$helper" launch system >/dev/null
+grep -Fq -- '--class lyona-update-float,lyona-update-float --title lyona update -e' "$work/terminal.log" ||
+	fail "alacritty was started as: $(cat "$work/terminal.log")"
+grep -Fqx 'sudo pacman -Syu' "$work/tools.log" || fail 'alacritty did not run the update'
+
 # Usage, and no leftover result files.
 if "$helper" launch pacman >/dev/null 2>&1; then fail 'launch accepted an unknown provider'; fi
 if "$helper" run system "$work/no-such-file" >/dev/null 2>&1; then fail 'run accepted a missing result file'; fi
