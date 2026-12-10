@@ -67,6 +67,12 @@ grep -Fq 'env LYONA_SOURCE=iso LYONA_COMMIT=$iso_commit ./install.sh --non-inter
 	printf 'lyona-postinstall.sh does not pass LYONA_SOURCE/LYONA_COMMIT into install.sh.\n' >&2
 	exit 1
 }
+# #569: lyona-upgrade-all, built by install.sh, replaced Topgrade, so the
+# postinstall neither builds Topgrade nor tells install.sh to skip it.
+if grep -Eq 'install_topgrade|install-topgrade|--skip-topgrade' "$postinstall"; then
+	printf 'lyona-postinstall.sh still builds or skips Topgrade, which lyona-upgrade-all replaced.\n' >&2
+	exit 1
+fi
 
 # shellcheck disable=SC2016 # the literal shell source text is what we look for
 grep -Fq 'install -Dm755 "$REPO_SRC/scripts/lyona-cachyos" "$TARGET$CACHYOS_HELPER"' \
@@ -181,7 +187,7 @@ if grep -Fq 'bluetooth' <<<"$(services_case 'lightdm.service')"; then
 fi
 
 step_total=$(awk '/^set_total_steps /{print $2; exit}' "$postinstall")
-# Every step, the Topgrade one too, which runs as `if ! run_logged` (Sync Sprint 16 R16-29).
+# Every step, also any that runs as `if ! run_logged` (Sync Sprint 16 R16-29).
 step_calls=$(grep -cE '^(if ! )?run_logged ' "$postinstall")
 [[ $step_total == "$step_calls" ]] || {
 	printf 'lyona-postinstall.sh reports %s steps but runs %s.\n' "$step_total" "$step_calls" >&2

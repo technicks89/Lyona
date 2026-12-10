@@ -184,11 +184,17 @@ run --only gearlever
 expect_status 0
 expect_log "flatpak info it.mijorus.gearlever" "flatpak run it.mijorus.gearlever --update --all"
 fresh
-tool flatpak 'case $1 in info) exit 1 ;; esac'
+# A read only checks: what it says on standard error stays off the terminal
+# (seen on the XPS: "error: it.mijorus.gearlever ... not installed"); -vv
+# shows it.
+tool flatpak 'case $1 in info) echo "error: it.mijorus.gearlever not installed" >&2; exit 1 ;; esac'
 run --only gearlever --show-skipped
 expect_status 0
 assert_contains "$out" 'Gear Lever: skipped: Gear Lever (Flatpak it.mijorus.gearlever) is not installed'
+assert_not_contains "$out" 'error: it.mijorus.gearlever not installed'
 expect_log "flatpak info it.mijorus.gearlever"
+run --only gearlever -vv
+assert_contains "$out" 'error: it.mijorus.gearlever not installed'
 
 # ── Home Manager and nh (misc.nix_handler) ───────────────────────────────
 

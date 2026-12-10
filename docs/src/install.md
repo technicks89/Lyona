@@ -107,7 +107,7 @@ with the CyberRe boot menu theme, and the lyona boot splash.
 4. **It installs on its own:** Arch with `archinstall`, then lyona's full
    profile as your user, the CachyOS repositories and the `linux-cachyos`
    kernel (normally the only kernel; see "CachyOS repositories and kernel"
-   below), and Topgrade. A progress bar shows
+   below). A progress bar shows
    each step. If something did not go as chosen (a driver that could not be
    installed, for example), the last screen lists it and waits for Enter;
    otherwise it reboots after 15 seconds. Leave the USB stick in until then; if
@@ -455,35 +455,12 @@ Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
   the installer again updates a checkout without changes to the reviewed
   mybash version in place, and leaves one with your edits as it is.
   Offline, the existing checkout is kept.
-  - **Topgrade.** It also installs [Topgrade](https://github.com/topgrade-rs/topgrade),
-    which updates everything with one `topgrade` command. Topgrade is only in
-    the AUR on Arch, so the installer builds the AUR's `topgrade-bin` package,
-    which repackages upstream's release binary, with `makepkg` and installs it
-    with `pacman`. It takes seconds and needs no Rust toolchain.
-  - **What is trusted:** the PKGBUILD is pinned to a reviewed AUR commit, and
-    every file it downloads has a checksum. `makepkg` runs as you, never as
-    root; only the built package is installed with `sudo pacman -U`. See
-    `docs/AUR-PACKAGES.md`.
-  - **When:** it is installed last, after every other step that needs
-    `sudo`. The `sudo` timestamp is closed first, so `sudo` asks for your
-    password again to install the built package. If it fails, the install
-    carries on.
-  - **If it cannot be built** (the AUR or GitHub unreachable, say), the
-    install says so and carries on; run `install-topgrade` later to try again.
-  - **Updates:** `pacman -Syu` does not update AUR packages. Topgrade updates
-    itself, through `yay`, each time it runs.
-  - **Skipping it:** pass `--skip-topgrade` (or set `DWM_INSTALL_TOPGRADE=false`).
-  - **Later, or on an existing install:** run `install-topgrade` (or
-    `scripts/install-topgrade` from the checkout). It does nothing when a
-    Topgrade package is already installed; `install-topgrade --force`
-    reinstalls it, and `--dry-run` shows what it would do.
-  - **Upgrading from a cargo-built Topgrade:** an older lyona built Topgrade
-    with cargo into `~/.cargo/bin`, which comes before the package on `PATH`.
-    `install-topgrade` offers to remove it when run in a terminal, and
-    otherwise says how: `cargo uninstall topgrade`. Nothing removes it
-    silently. lyona no longer installs `rustup` or `cargo-update`; if you have
-    no other use for them, remove them with `sudo pacman -Rns rustup
-    cargo-update`.
+  - **No Topgrade any more.** Earlier releases installed Topgrade here.
+    `lyona-upgrade-all`, which every profile now builds and installs, replaced
+    it (see Updating). `--skip-topgrade` and `DWM_INSTALL_TOPGRADE` are
+    accepted, and do nothing, until the next release. A `topgrade-bin` an
+    earlier install put on the system stays, as your own package: remove it
+    with `sudo pacman -Rns topgrade-bin` if you no longer want it.
 - `full`: `recommended` plus optional extras such as wallpapers, display-manager
   setup, `rsync` and `autorandr`. x86_64 Arch full installs also
   include Steam, Gamescope, 64-bit and 32-bit GameMode and MangoHud support,
@@ -771,7 +748,7 @@ password, and `install-yay` from a terminal adds it later), independent of the p
 required, recommended, or optional packages need it, since everything the
 installer selects is available directly through official `pacman` repos
 (`core`/`extra`/`multilib`). Lyona limits the AUR to where it is needed: today,
-this `yay` helper, Topgrade's pinned `topgrade-bin`, the live medium's driver
+this `yay` helper, the live medium's driver
 for an older NVIDIA card, and the `yay -Syu` that Settings -> System ->
 **Update packages** runs for you (see `docs/AUR-PACKAGES.md`).
 

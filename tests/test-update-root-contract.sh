@@ -39,6 +39,9 @@ grep -o "tree_make_values \"\$[a-z_]*\" '[^']*'" "$helper_src" | sed "s/^[^']*'/
 while IFS= read -r expr; do
 	values=$(make_values "$expr" 2>"$work/make.err") ||
 		fail "the tree's Makefile cannot expand $expr: $(cat "$work/make.err")"
+	# The retired commands may be none: the helper reads that as nothing to back up.
+	# shellcheck disable=SC2016 # the expression as the helper writes it
+	[ "$expr" = '$(RETIRED_COMMAND_NAMES)' ] && continue
 	[ -n "$(printf '%s' "$values" | tr -d '[:space:]')" ] ||
 		fail "the tree's Makefile expands $expr to nothing, which the installed helper relies on"
 done <"$work/exprs"

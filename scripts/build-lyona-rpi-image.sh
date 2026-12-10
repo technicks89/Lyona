@@ -143,7 +143,7 @@ check_root() {
 		[[ -n $(find "$root/var/cache/pacman/pkg" -mindepth 1 -print -quit) ]]; then
 		problem "the package cache is not empty"
 	fi
-	for file in root/.bash_history root/.gnupg root/.cache var/tmp/lyona-yay var/tmp/lyona-topgrade; do
+	for file in root/.bash_history root/.gnupg root/.cache var/tmp/lyona-yay; do
 		[[ ! -e $root/$file ]] || problem "/$file is left"
 	done
 
@@ -512,9 +512,10 @@ arch-chroot "$root" install -d -o "$build_user" -g "$build_user" -m 0755 \
 rsync -a --delete "${rsync_excludes[@]}" "$repo_dir/" "$root$build_home/$checkout_rel/"
 arch-chroot "$root" chown -R "$build_user:$build_user" "$build_home/$checkout_rel"
 
-# yay, then Topgrade after install.sh: built from their pinned PKGBUILDs as the
-# build user while it has no sudo, installed by root from the built package,
-# as the install medium's postinstall does (#328, #339).
+# yay, before install.sh: built from its pinned PKGBUILD as the build user
+# while it has no sudo, installed by root from the built package, as the
+# install medium's postinstall does (#328, #339). lyona-upgrade-all, Topgrade's
+# replacement (#569), comes with install.sh's build.
 build_aur_package() { # SCRIPT NAME
 	local script=$1 name=$2 build=/var/tmp/lyona-$2 package
 	arch-chroot "$root" rm -rf -- "$build"
@@ -553,16 +554,13 @@ printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$build_user" >"$build_sudoers"
 # The GRUB theme is left out: a Pi boots through its firmware, not GRUB.
 install_status=0
 arch-chroot "$root" su - "$build_user" -c \
-	"cd \"\$HOME/$checkout_rel\" && env LYONA_SOURCE=iso LYONA_COMMIT=$build_commit ./install.sh --non-interactive --profile full --skip-topgrade --skip-yay --skip-grub-theme" ||
+	"cd \"\$HOME/$checkout_rel\" && env LYONA_SOURCE=iso LYONA_COMMIT=$build_commit ./install.sh --non-interactive --profile full --skip-yay --skip-grub-theme" ||
 	install_status=$?
 rm -f -- "$build_sudoers"
 ((install_status == 0)) || {
 	err "install.sh failed ($install_status)."
 	exit 1
 }
-
-info "Building Topgrade as $build_user..."
-build_aur_package install-topgrade topgrade
 
 # What install.sh leaves to the image in an image install (LYONA_SOURCE=iso),
 # as the install medium's postinstall does it: NetworkManager (the map's
@@ -644,7 +642,7 @@ printf 'uninitialized\n' >"$root/etc/machine-id"
 rm -f -- "$root/var/lib/dbus/machine-id" "$root/var/lib/systemd/random-seed" \
 	"$root"/etc/ssh/ssh_host_*
 rm -rf -- "$root/root/.bash_history" "$root/root/.gnupg" "$root/root/.cache" \
-	"$root/var/tmp/lyona-yay" "$root/var/tmp/lyona-topgrade" "$root/var/spool/mail/$build_user"
+	"$root/var/tmp/lyona-yay" "$root/var/spool/mail/$build_user"
 rm -rf -- "${root:?}/var/log/journal/"*
 
 info "Checking the root filesystem..."

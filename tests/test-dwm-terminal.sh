@@ -190,7 +190,10 @@ mv "$work/unsafe/ghostty" "$bin/ghostty"
 # Owned by someone other than root: nothing qualifies.
 status=0
 DWM_TERMINAL_TRUSTED=1 run 2>"$work/err" || status=$?
-[[ $status == 127 ]] || { printf 'strict mode used a terminal root does not own (status %s)\n' "$status" >&2; exit 1; }
+[[ $status == 127 ]] || {
+	printf 'strict mode used a terminal root does not own (status %s)\n' "$status" >&2
+	exit 1
+}
 
 # Alacritty, the terminal before 2026.12, is the last resort: an updated
 # system without the new terminals still opens one; any of them comes first.

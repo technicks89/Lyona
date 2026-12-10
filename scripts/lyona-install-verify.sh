@@ -130,6 +130,13 @@ python_sources_file=$work/python-sources
 session_sources_file=$work/session-sources
 default_sources_file=$work/default-sources
 expected_man=$work/dwm.1
+expected_upgrade_all_man=$work/lyona-upgrade-all.1
+# lyona-upgrade-all (#569): built only with its headers, so checked, and backed
+# up, only when the tree has it built. Its build does not depend on the build
+# directory, so the root helper's own build matches this one byte for byte.
+upgrade_all_build=lyona-upgrade-all/build/lyona-upgrade-all
+upgrade_all_target=$prefix/bin/lyona-upgrade-all
+upgrade_all_man_target=$manprefix/man1/lyona-upgrade-all.1
 expected_xsession=$work/dwm.desktop
 privileged_helpers_file=$work/privileged-helpers
 expected_privileged_dir=$work/privileged
@@ -181,6 +188,8 @@ prepare_expected_files() {
 	version=$(awk '$1 == "VERSION" && $2 == "=" { print $3; exit }' "$repo_dir/config.mk")
 	[ -n "$version" ] || die "could not read VERSION from config.mk"
 	sed "s/VERSION/$version/g" "$repo_dir/dwm.1" >"$expected_man"
+	sed "s/VERSION/$version/g" "$repo_dir/lyona-upgrade-all/lyona-upgrade-all.1" \
+		>"$expected_upgrade_all_man" 2>/dev/null || :
 	sed "s|@PREFIX@|$prefix|g" "$repo_dir/dwm.desktop" >"$expected_xsession"
 
 	mkdir -p "$expected_privileged_dir"
@@ -251,6 +260,10 @@ verify_install() {
 	verify_executable "$repo_dir/dwm" "$binary_target" "dwm binary"
 	verify_executable "$repo_dir/lyona-toml" "$prefix/lib/lyona/lyona-toml" "TOML reader"
 	verify_executable "$repo_dir/dwm-xwatch" "$prefix/lib/lyona/dwm-xwatch" "X property watcher"
+	if [ -e "$repo_dir/$upgrade_all_build" ]; then
+		verify_executable "$repo_dir/$upgrade_all_build" "$upgrade_all_target" "lyona-upgrade-all"
+		verify_file "$expected_upgrade_all_man" "$upgrade_all_man_target" "lyona-upgrade-all man page"
+	fi
 	while IFS= read -r install_source; do
 		[ -n "$install_source" ] || continue
 		install_name=${install_source##*/}
@@ -397,6 +410,8 @@ backup_live_install() {
 	add_system_backup_path "$prefix/lib/lyona/lyona-toml"
 	add_system_backup_path "$prefix/lib/lyona/dwm-xwatch"
 	add_system_backup_path "$man_target"
+	add_system_backup_path "$upgrade_all_target"
+	add_system_backup_path "$upgrade_all_man_target"
 	add_system_backup_path "$xsession_target"
 	while IFS= read -r install_source; do
 		[ -n "$install_source" ] || continue

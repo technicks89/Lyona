@@ -519,8 +519,9 @@ if command -v script >/dev/null 2>&1; then
 	# through the environment, so a path with spaces stays one word.
 	run_in_terminal() {
 		status=0
+		# script(1) starts $SHELL, else the login shell: nologin for CI's nobody.
 		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" TERM=dumb \
-			UPGRADE_ALL_BIN="$bin" "$@" "$(command -v script)" -qec \
+			SHELL=/bin/sh UPGRADE_ALL_BIN="$bin" "$@" "$(command -v script)" -qec \
 			'"$UPGRADE_ALL_BIN" --no-ask-retry --notify-end never --only config_update --show-skipped' \
 			/dev/null </dev/null >"$out" 2>&1 || status=$?
 	}

@@ -159,7 +159,6 @@ INSTALL_COMMANDS = \
 	scripts/install-gearlever \
 	scripts/lyona-appimage \
 	scripts/install-mybash \
-	scripts/install-topgrade \
 	scripts/install-yay \
 	scripts/lyona-cachyos \
 	scripts/lyona-console-theme \
@@ -181,7 +180,9 @@ INSTALL_COMMANDS = \
 	scripts/webapp-launch \
 	scripts/xdg-enable-autostart.sh \
 	scripts/xscreensaver-setup.sh
-INSTALL_COMMAND_NAMES = $(notdir ${INSTALL_COMMANDS})
+# lyona-upgrade-all is a command too, though compiled (#569): in the names, so
+# uninstall removes it and an update's backup and rollback cover it.
+INSTALL_COMMAND_NAMES = $(notdir ${INSTALL_COMMANDS}) $(notdir ${UPGRADE_ALL})
 # Shell code the commands source, not commands: installed to PREFIX/lib/lyona,
 # beside PREFIX/bin, where a command finds it relative to itself (a checkout
 # keeps it beside the scripts). Sync Sprint 12 S12-13 step 1.
@@ -212,7 +213,10 @@ RETIRED_LIB_NAMES = dev-sync-install.sh
 # Commands installed before and no longer, removed from PREFIX/bin on install:
 # power-management.sh changed /etc/tlp.conf and sysctl as root, outside the
 # Settings model's preview and recovery (#282); Settings > Power is the way.
-RETIRED_COMMAND_NAMES = power-management.sh
+# install-herdr went with Herdr (#552), install-topgrade with Topgrade (#569).
+# The root helper backs up those still installed before an update removes
+# them, so a rollback puts them back.
+RETIRED_COMMAND_NAMES = power-management.sh install-herdr install-topgrade
 # The session scripts dwm runs at login and logout, not commands: executable,
 # in LIB_DIR, where dwm finds them from its own location (S12-13 step 3). Before,
 # only a per-user copy existed, so an account that never ran install-user had
@@ -279,19 +283,31 @@ XWATCH_LIBS = $(shell ${PKG_CONFIG} --libs x11)
 CLIPBOARD = dwm-clipboard-observer
 CLIPBOARD_MODULES = xcb xcb-xfixes xcb-res
 CLIPBOARD_LIBS = $(shell ${PKG_CONFIG} --libs ${CLIPBOARD_MODULES})
-# lyona-upgrade-all, Topgrade's clean-room replacement in C++20 (#551, #563,
-# D-37). Not in `all`, `install` or INSTALL_COMMANDS until #569: it is built,
-# installed and removed only by its own targets (make lyona-upgrade-all,
-# install-upgrade-all, uninstall-upgrade-all). Its headers (tomlplusplus,
-# cli11) are needed only to build it.
-UPGRADE_ALL = lyona-upgrade-all/build/lyona-upgrade-all
+# lyona-upgrade-all, Topgrade's clean-room replacement in C++20 (#551, D-37),
+# built and installed with the rest since #569. One object per source, built
+# in parallel: as one compiler call it took about 50 s. Its headers
+# (tomlplusplus, cli11: the build-upgrade-all packages) are needed only to
+# build it. `all` and `all-root` leave it out, with a warning, when they are
+# missing: an install from before #569 has not got them, and its installed
+# lyona-update, which builds the next release, does not know to ask for them.
+# `make lyona-upgrade-all` needs them.
+UPGRADE_ALL_DIR = lyona-upgrade-all/build
+UPGRADE_ALL = ${UPGRADE_ALL_DIR}/lyona-upgrade-all
 UPGRADE_ALL_SRC = $(sort $(wildcard lyona-upgrade-all/src/*.cpp lyona-upgrade-all/src/steps/*.cpp))
 UPGRADE_ALL_HDR = $(sort $(wildcard lyona-upgrade-all/src/*.hpp lyona-upgrade-all/src/steps/*.hpp))
+UPGRADE_ALL_OBJ = $(patsubst lyona-upgrade-all/src/%.cpp,${UPGRADE_ALL_DIR}/%.o,${UPGRADE_ALL_SRC})
+# Compiler runs at once: one per CPU, but no more than one per 700 MB of
+# available memory (a file takes up to about 650 MB: a Raspberry Pi has a few
+# GB for four CPUs). Under make -j, make's own job count instead.
+UPGRADE_ALL_JOBS ?=
+# no: `all` and `all-root` leave it out, without a warning (tests that build a
+# whole release many times, and do not test this tool).
+WITH_UPGRADE_ALL ?= auto
 UPGRADE_ALL_MAN = lyona-upgrade-all/lyona-upgrade-all.1
 UPGRADE_ALL_CXXFLAGS ?= ${OPTIMISATIONS} -std=c++20 -Wall -Wextra -pedantic \
 	-Wformat -Wformat-security -fstack-protector-strong -fPIE
 
-all: dwm ${THUMB} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD}
+all: dwm ${THUMB} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD} upgrade-all-if-headers
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $<
@@ -313,7 +329,7 @@ dwm: check-build-deps ${OBJ}
 # never includes config.h. dwm, which does, it builds as an unprivileged user
 # (make dwm). The names all-root and dwm are part of the release-tree contract
 # an installed helper relies on (SPEC.md section 6, #337).
-all-root: check-build-deps ${THUMB} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD} $(filter-out dwm.o,${OBJ})
+all-root: check-build-deps ${THUMB} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD} $(filter-out dwm.o,${OBJ}) upgrade-all-if-headers
 
 ${THUMB}: check-build-deps ${THUMB}.c config.mk Makefile
 	${CC} ${CPPFLAGS} ${CFLAGS} -o $@ ${THUMB}.c ${LDFLAGS} ${THUMB_LIBS}
@@ -408,6 +424,9 @@ install-system:
 		test -e "$$input" || { echo "dwm build input is missing: $$input. Run make before install-system." >&2; exit 1; }; \
 		test ! "$$input" -nt dwm || { echo "dwm is stale. Run make before install-system." >&2; exit 1; }; \
 	done
+	@! test -e ${UPGRADE_ALL} || for input in ${UPGRADE_ALL_SRC} ${UPGRADE_ALL_HDR} config.mk Makefile; do \
+		test ! "$$input" -nt ${UPGRADE_ALL} || { echo "lyona-upgrade-all is stale. Run make before install-system." >&2; exit 1; }; \
+	done
 	$(MAKE) remove-legacy-shared-data
 	$(MAKE) install-gtk-themes
 	$(MAKE) install-cursors
@@ -417,6 +436,14 @@ install-system:
 	install -Dm755 dwm ${DESTDIR}${PREFIX}/bin/dwm
 	install -Dm755 ${THUMB} ${DESTDIR}${PREFIX}/bin/${THUMB}
 	sed "s/VERSION/${VERSION}/g" dwm.1 | install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/dwm.1
+	@# Left out of the build without its headers (UPGRADE_ALL above).
+	if test -e ${UPGRADE_ALL}; then \
+		install -Dm755 ${UPGRADE_ALL} ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all && \
+		sed "s/VERSION/${VERSION}/g" ${UPGRADE_ALL_MAN} | \
+			install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1; \
+	else \
+		echo "==> lyona-upgrade-all was not built (it needs tomlplusplus and cli11); not installed."; \
+	fi
 	sed "s|@PREFIX@|${PREFIX}|g" dwm.desktop | \
 		install -Dm644 /dev/stdin ${DESTDIR}${XSESSIONSDIR}/dwm.desktop
 	@# The AppImage handler (#260): hidden from the launcher, used by MIME type.
@@ -770,6 +797,7 @@ uninstall:
 	rm -f ${DESTDIR}${PREFIX}/bin/dwm \
 		${DESTDIR}${PREFIX}/bin/${THUMB} \
 		${DESTDIR}${MANPREFIX}/man1/dwm.1 \
+		${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1 \
 		${DESTDIR}${XSESSIONSDIR}/dwm.desktop \
 		${DESTDIR}${DATADIR}/applications/lyona-appimage.desktop \
 		${DESTDIR}${SYSUSERS_DIR}/lyona-update.conf \
@@ -1080,34 +1108,52 @@ check-lyona-toml: ${TOML_TOOL}
 		if [ "$$status" -eq 77 ]; then exit 0; fi; \
 		exit "$$status"
 
-# lyona-upgrade-all (#563, D-37): built, installed and removed on its own.
-.PHONY: lyona-upgrade-all install-upgrade-all uninstall-upgrade-all check-lyona-upgrade-all
-lyona-upgrade-all: ${UPGRADE_ALL}
+# lyona-upgrade-all (#551, D-37; UPGRADE_ALL above). `lyona-upgrade-all` needs
+# its headers; `upgrade-all-if-headers`, in `all` and `all-root`, leaves it out
+# with a warning without them. Both build the objects in parallel.
+.PHONY: lyona-upgrade-all upgrade-all-if-headers check-lyona-upgrade-all
+upgrade_all_headers = printf '\#include <toml++/toml.hpp>\n\#include <CLI/CLI.hpp>\n' | \
+	${CXX} ${CPPFLAGS} ${UPGRADE_ALL_CXXFLAGS} -E -x c++ - >/dev/null 2>&1
+upgrade_all_jobs = jobs="${UPGRADE_ALL_JOBS}"; \
+	if [ -z "$$jobs" ]; then \
+		jobs=$$(nproc 2>/dev/null || echo 1); \
+		memory=$$(awk '/^MemAvailable:/ { print int($$2 / 716800) }' /proc/meminfo 2>/dev/null); \
+		[ "$${memory:-1}" -ge 1 ] 2>/dev/null || memory=1; \
+		[ "$$memory" -ge "$$jobs" ] || jobs=$$memory; \
+	fi
+upgrade_all_make = $(MAKE) --no-print-directory $(if $(findstring jobserver,${MAKEFLAGS}),,-j"$$jobs") ${UPGRADE_ALL}
 
-${UPGRADE_ALL}: ${UPGRADE_ALL_SRC} ${UPGRADE_ALL_HDR} config.mk Makefile
-	@printf '#include <toml++/toml.hpp>\n#include <CLI/CLI.hpp>\n' | \
-		${CXX} ${CPPFLAGS} ${UPGRADE_ALL_CXXFLAGS} -E -x c++ - >/dev/null 2>&1 || { \
+lyona-upgrade-all:
+	@${upgrade_all_headers} || { \
 		echo "lyona-upgrade-all needs the tomlplusplus and cli11 headers to build:" >&2; \
 		echo "  sudo pacman -S --needed tomlplusplus cli11" >&2; \
 		exit 1; \
 	}
+	@${upgrade_all_jobs}; ${upgrade_all_make}
+
+upgrade-all-if-headers:
+	@if [ "${WITH_UPGRADE_ALL}" = no ]; then \
+		:; \
+	elif ${upgrade_all_headers}; then \
+		${upgrade_all_jobs}; ${upgrade_all_make}; \
+	else \
+		echo "warning: lyona-upgrade-all is not built: it needs the tomlplusplus and cli11 headers" >&2; \
+		echo "warning: install them with: sudo pacman -S --needed tomlplusplus cli11" >&2; \
+	fi
+
+${UPGRADE_ALL_DIR}/%.o: lyona-upgrade-all/src/%.cpp ${UPGRADE_ALL_HDR} config.mk Makefile
 	@mkdir -p ${@D}
 	${CXX} ${CPPFLAGS} -DLYONA_UPGRADE_ALL_VERSION=\"${VERSION}\" \
-		${UPGRADE_ALL_CXXFLAGS} -o $@ ${UPGRADE_ALL_SRC} ${LDFLAGS}
+		${UPGRADE_ALL_CXXFLAGS} -c -o $@ $<
 
-install-upgrade-all:
-	@test -x ${UPGRADE_ALL} || { echo "lyona-upgrade-all is not built. Run make lyona-upgrade-all first." >&2; exit 1; }
-	@for input in ${UPGRADE_ALL_SRC} ${UPGRADE_ALL_HDR} config.mk Makefile; do \
-		test ! "$$input" -nt ${UPGRADE_ALL} || { echo "lyona-upgrade-all is stale. Run make lyona-upgrade-all first." >&2; exit 1; }; \
-	done
-	install -Dm755 ${UPGRADE_ALL} ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all
-	sed "s/VERSION/${VERSION}/g" ${UPGRADE_ALL_MAN} | \
-		install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1
+${UPGRADE_ALL}: ${UPGRADE_ALL_OBJ}
+	${CXX} ${UPGRADE_ALL_CXXFLAGS} -o $@ ${UPGRADE_ALL_OBJ} ${LDFLAGS}
 
-uninstall-upgrade-all:
-	rm -f ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1
-
-check-lyona-upgrade-all: ${UPGRADE_ALL}
+# `all` too: the packaging test runs install-system, which needs every program.
+# `all` builds the tool when it can; the recipe then requires it, after `all`,
+# so two builds of it never run at once under make -j.
+check-lyona-upgrade-all: all
+	@$(MAKE) --no-print-directory lyona-upgrade-all
 	@$(call run_managed_test,tests/test-lyona-upgrade-all.sh)
 	@$(call run_managed_test,tests/test-lyona-upgrade-all-toolchains.sh)
 	@$(call run_managed_test,tests/test-lyona-upgrade-all-editors.sh)
@@ -1176,9 +1222,9 @@ check-terminal-workspace:
 check-mybash-install:
 	tests/test-install-mybash.sh
 
-# Topgrade, built with cargo from a rustup toolchain (Sync Sprint 15 S15-06).
-check-topgrade-install:
-	tests/test-install-topgrade.sh
+# lyona-upgrade-all replaced Topgrade in the install (#569).
+check-upgrade-all-install:
+	tests/test-install-upgrade-all.sh
 
 check-install-yay:
 	tests/test-install-yay.sh
@@ -1684,7 +1730,10 @@ check-install-manifest: all
 			etc/lyona-release; \
 		for name in ${INSTALL_COMMAND_NAMES}; do \
 			printf 'usr/bin/%s\n' "$$name"; \
-		done; \
+		done | { \
+			if test -e ${UPGRADE_ALL}; then cat; else grep -vx 'usr/bin/lyona-upgrade-all'; fi; \
+		}; \
+		! test -e ${UPGRADE_ALL} || printf '%s\n' usr/share/man/man1/lyona-upgrade-all.1; \
 		for name in ${INSTALL_LIB_NAMES} ${INSTALL_SESSION_SCRIPT_NAMES} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD}; do \
 			printf 'usr/lib/lyona/%s\n' "$$name"; \
 		done; \
@@ -1727,7 +1776,8 @@ check-install-manifest: all
 	find "$$stage" \( -type f -o -type l \) -printf '%P\n' | sort > "$$actual"; \
 	cmp "$$expected" "$$actual"; \
 	for name in dwm ${THUMB} ${INSTALL_COMMAND_NAMES}; do \
-		test -x "$$stage/usr/bin/$$name"; \
+		test -x "$$stage/usr/bin/$$name" || \
+			{ test "$$name" = lyona-upgrade-all && ! test -e ${UPGRADE_ALL}; }; \
 	done; \
 	for name in $(notdir ${PRIVILEGED_HELPERS}); do \
 		test -x "$$stage/usr/libexec/lyona/$$name"; \
@@ -2061,7 +2111,7 @@ check:
 	$(MAKE) check-lyona-appimage
 	$(MAKE) check-terminal-workspace
 	$(MAKE) check-mybash-install
-	$(MAKE) check-topgrade-install
+	$(MAKE) check-upgrade-all-install
 	$(MAKE) check-install-yay
 	$(MAKE) check-lock
 	$(MAKE) check-session-guards
@@ -2117,7 +2167,7 @@ check:
 	check-cursor-reload check-xkbset check-picom check-picom-xvfb \
 	check-test-runner \
 	check-display-profile check-display-profiles check-display-setup check-simple-watch-orphans check-autorandr-picom-hook check-locker-recover check-blank-watch check-lid-display check-fingerprint-pam check-settings-fingerprint check-archiso check-rpi-image check-snapdragon check-arch-packages check-aur-policy check-no-aur check-arch-platform check-format check-install \
-	check-gearlever-install check-lyona-appimage check-terminal-workspace check-mybash-install check-topgrade-install check-install-yay check-install-manifest check-install-preservation check-legacy-shared-data check-live-backup-label check-lyona-version check-lyona-update check-lock \
+	check-gearlever-install check-lyona-appimage check-terminal-workspace check-mybash-install check-upgrade-all-install check-install-yay check-install-manifest check-install-preservation check-legacy-shared-data check-live-backup-label check-lyona-version check-lyona-update check-lock \
 	check-session-guards check-session-migration check-webapp-launch check-screenshot check-release-helper check-release-workflows check-ci-release-aarch64 check-changelog-record check-update-root-contract check-shell check-diagnostics check-status check-test-lib check-session-isolation check-shell-contracts check-gtk-theme check-app-palettes check-qt-palette-xvfb check-plymouth-theme check-grub-theme check-session-launch check-dwm-roundtrips check-system-health check-system-management check-settings \
 	check-quickshell-launcher check-quickshell-controls check-quickshell-audio check-quickshell-controlcenter check-quickshell-lifecycle check-quickshell-power check-quickshell-power-backend check-quickshell-power-model check-quickshell-session-actions check-quickshell-defaults-model check-quickshell-update-model check-quickshell-appearance-model check-quickshell-design-system check-quickshell-large-surfaces check-quickshell-large-surfaces-xvfb check-quickshell-panel-menus check-quickshell-overview check-quickshell-overview-xvfb check-overview-keyboard-xvfb check-panel-keyboard-xvfb check-launcher-hold-keys-xvfb check-dwm-activate-xvfb check-dwm-regrab-xvfb check-dwm-bar-docks-xvfb check-dwm-portrait-login-xvfb check-dwm-xwatch-xvfb check-overview-load-xvfb check-quickshell-theme-contrast check-quickshell-panel-settings check-quickshell-command-menu check-quickshell-notifications check-quickshell-tray check-quickshell-xdg check-quickshell-health-xvfb check-quickshell-settings-loading check-quickshell-settings-xvfb check-quickshell-settings-responsiveness-xvfb check-quickshell-update-progress-xvfb check-desktop-smoke-xvfb check-quickshell-system-management check-quickshell-system-management-xvfb check-quickshell-system-discovery-cycle check-quickshell-update-ui-xvfb check-quickshell-health-navigation-xvfb check-quickshell-information-ui-xvfb check-quickshell-network check-quickshell-connectivity check-quickshell-qml check-lightdm-config check-terminal check-xvfb-runtime install install-system install-user \
 	install-cursors install-grub-theme install-gtk-themes remove-legacy-shared-data stamp-system stamp-user native release release-check uninstall

@@ -281,17 +281,18 @@ The supported installation flow must:
    `*-mimeapps.list`, or a legacy `defaults.list`. It validates every handler
    before writing, publishes atomically, and never replaces a preference
    written while it runs.
-10. In the recommended and full profiles, unless `--skip-topgrade`, install
-    Topgrade (decision D-28) as the last step, after every privileged step and
-    with the `sudo` timestamp closed.
-    - **The source (#245):** the AUR's `topgrade-bin`, upstream's release
-      binary, from a PKGBUILD pinned to a reviewed commit whose every source
-      is checksummed (`docs/AUR-PACKAGES.md`). `makepkg` builds it as the
-      user; only the built package is installed, with `pacman -U`. No Rust
-      toolchain is installed for it.
-    - **On the live medium:** the package is built as the new user only after
-      the install's passwordless `sudo` rule is removed, and root installs it.
-    - **Failure:** a failed build is reported and does not stop the install.
+10. In every profile, build and install `lyona-upgrade-all` (section 5.12,
+    decision D-37, #569) with the rest of Lyona, in step 5's build. It
+    replaced Topgrade (D-28): nothing installs Topgrade or `topgrade-bin`
+    any more.
+    - **Its headers:** `tomlplusplus` and `cli11`, the `build-upgrade-all`
+      package group, are required packages. The install stops if the tool was
+      not built.
+    - **The old options:** `--skip-topgrade` and `DWM_INSTALL_TOPGRADE` are
+      accepted, and said to do nothing, until the next release.
+    - **An existing install:** a `topgrade-bin` Lyona installed earlier stays,
+      as the user's own package, and so does `~/.config/topgrade.toml`;
+      `lyona-upgrade-all`'s first run offers to import it.
 11. Set ownership to the invoking user for files in that user's home.
 12. Support repeated execution without destructive side effects.
 13. Print a summary, skipped optional features, and actionable next steps.
@@ -577,7 +578,7 @@ Runtime dependencies are classified as:
   notification tools, audio controls, screenshot tooling, Nerd/emoji fonts,
   Flatpak with its GTK portal, `lyona-appimage` with `fuse2` and
   `squashfs-tools` for AppImages (Gear Lever from a user-scoped Flathub remote
-  only with `--with-gearlever`), Topgrade from the AUR's pinned `topgrade-bin`, Firefox as the default
+  only with `--with-gearlever`), Firefox as the default
   browser, GNOME Keyring (`gnome-keyring`) for secret storage, the Thunar
   file manager that Super+E opens, NetworkManager, enabled only when no
   other network manager is in use (on Arch Linux ARM, it replaces the root
@@ -759,11 +760,11 @@ rules file; it only adds, after a backup, the rules for the shell's own windows
 listed in `scripts/window-rules-additions` that no rule of the user's names.
 `lyona-update-float` is not among them.
 
-Topgrade (decision D-28) is outside this contract (Sync Sprint 16 R16-52): a
-tool the user runs from a terminal, of their own accord, which updates whatever
-it finds in its own ways. Settings neither runs it nor counts what it would
-update, and the panel's indicator does not include it. `lyona-upgrade-all`
-(section 5.12), which will replace it, is outside this contract too.
+`lyona-upgrade-all` (section 5.12, decision D-37), which replaced Topgrade
+(D-28) in #569, is outside this contract, as Topgrade was (Sync Sprint 16
+R16-52): a tool the user runs from a terminal, of their own accord, which
+updates whatever it finds in each tool's own way. Settings neither runs it nor
+counts what it would update, and the panel's indicator does not include it.
 
 Advanced partitioning, unrestricted service control, firewall policy editing,
 and similarly high-risk administration remain delegated unless a later
@@ -906,13 +907,23 @@ and it has not been tested on real hardware — see `docs/RELEASING.md`.
 step per tool. It is Lyona's own program in C++20 (`lyona-upgrade-all/`),
 written under the clean-room rule in `CONTRIBUTING.md`: nobody reads
 Topgrade's source, and each step names the tool documentation it was written
-from. Until every step is written and checked (#569) it is built and
-installed only by its own targets (`make lyona-upgrade-all`,
-`make install-upgrade-all`, `make uninstall-upgrade-all`, under `PREFIX`); the
-default install, the manifest and the images leave it alone, and
-`topgrade-bin` stays. Its build headers (`tomlplusplus`, `cli11`, both
-header-only) are needed only to build it, so they are not in the `build`
-package group yet.
+from. Since #569 it replaces Topgrade in the install (section 3 step 10).
+
+- **Build and install:** `make` (`all`, and `all-root` for an update's root
+  helper) builds it, one object per source, with up to one compiler run per
+  CPU and per 700 MB of available memory (`UPGRADE_ALL_JOBS` sets the number;
+  under `make -j`, make's own count). `install-system` installs it in
+  `PREFIX/bin` with its man page; `uninstall` removes both. It is in
+  `INSTALL_COMMAND_NAMES`, so an update backs it up and a rollback restores it,
+  but not in `INSTALL_COMMANDS`, the scripts installed from source.
+- **Its headers:** `tomlplusplus` and `cli11` (header-only), the
+  `build-upgrade-all` package group, not `build`: an installed `lyona-update`
+  from before #569 requires `build` of the release it installs, and would
+  stop. Without them `all` and `all-root` build and install everything else,
+  and leave this tool out with a warning saying how to install them;
+  `lyona-update` warns too, and names them in its outcome. `make
+  lyona-upgrade-all` needs them. `WITH_UPGRADE_ALL=no` leaves it out without
+  a warning, for tests that build a release many times.
 
 - **Steps:** `lyona`, then `system`, then `[commands]`, by default;
   `misc.first` and `misc.last` move steps. A step whose tool is not installed
@@ -1120,8 +1131,8 @@ package group yet.
   - Others: ProtonPlus (`update all`, native or its Flatpak, only when
     `--help` lists it), `protonup` (`--yes` with `-y`), `jetpack global
     update`, rtcl's `rupdate`.
-- **`self_update`:** skipped until #569, since Lyona does not install
-  `lyona-upgrade-all` yet; after a Lyona update it is rebuilt by hand.
+- **`self_update`:** always skipped: `lyona-upgrade-all` is part of Lyona
+  (#569), so the `lyona` step's update builds and installs it.
 - **Configuration:** `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml`,
   after `upgrade-all.d/*.toml` and `[include]` paths, with Topgrade's table
   and key names; keys it does not read are ignored, and a wrong type or a
@@ -1180,8 +1191,11 @@ are therefore frozen: a release may add to them, never rename or drop them
 `config.h`, built as root), `dwm` (the one that does, built as `lyona-build`),
 `clean` and `install-system`. Variables, read with `make --eval`:
 `INSTALL_COMMAND_NAMES`, `THUMB`, `PRIVILEGED_HELPERS`, `CAPITAINE_DARK_THEME`,
-`CAPITAINE_LIGHT_THEME`, `POLKIT_ACTIONS` and `GTK_THEME_IDS` (the palettes of
-`config/themes.toml`, one GTK theme each). Only `dwm.c` includes `config.h`.
+`CAPITAINE_LIGHT_THEME`, `POLKIT_ACTIONS`, `GTK_THEME_IDS` (the palettes of
+`config/themes.toml`, one GTK theme each) and `RETIRED_COMMAND_NAMES` (the
+commands `install-system` removes, which the helper backs up when installed so
+a rollback restores them; it may be empty, #569). Only `dwm.c` includes
+`config.h`.
 The record's layout fields above are part of the same contract.
 `tests/test-update-root-contract.sh` runs the previous release's helper's reads
 against the current tree.
@@ -1327,10 +1341,10 @@ In a real or nested X11 session:
   it was, and an added one appears in the application launcher with its own
   name and icon and starts, without Gear Lever or a Flatpak runtime. With `--with-gearlever`, Gear Lever
   is in the launcher and opens a visible window in the supported X11 session.
-- Recommended and full installs, unless `--skip-topgrade`, have the
-  `topgrade-bin` package installed, `topgrade --version` runs, and no Rust
-  toolchain was installed for it. A failed Topgrade build leaves the rest of the
-  install complete.
+- Every install has `lyona-upgrade-all` and its man page, and
+  `lyona-upgrade-all --version` runs. Nothing installs `topgrade-bin`. An
+  update of an install without `tomlplusplus` and `cli11` completes, and says
+  how to install them.
 
 ### 9.4 Arch Image Validation
 

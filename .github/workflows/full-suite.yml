@@ -233,8 +233,8 @@ jobs:
       - name: Install clang and build dependencies
         run: |
           source scripts/dwm-packages.sh
-          mapfile -t packages < <(dwm_packages arch build | awk 'NF' | sort -u)
+          mapfile -t packages < <({ dwm_packages arch build; dwm_packages arch build-upgrade-all; } | awk 'NF' | sort -u)
           pacman -S --noconfirm --needed clang "${packages[@]}"
 
       - name: Build with clang
-        run: make clean all CC=clang
+        run: make clean all CC=clang CXX=clang++

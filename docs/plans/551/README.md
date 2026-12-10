@@ -62,6 +62,16 @@ or remove it under the same `PREFIX`, for testers who choose to. The switch
 moves it into `INSTALL_COMMANDS` and the default `install`, `uninstall` and
 install-manifest rules, and drops the separate targets.
 
+**At the switch (#569):** it went into `INSTALL_COMMAND_NAMES` rather than
+`INSTALL_COMMANDS`, which lists the scripts installed from source and is
+read that way by other tools. That is also the name an update's root helper
+backs up. `all` and `all-root` build it as one object per source, in
+parallel: as one compiler call it took about 50 s. Its headers became their
+own package group, `build-upgrade-all`, not `build`: an installed
+`lyona-update` from before the switch requires `build` of the release it
+installs, so an update would have stopped. Without them the build leaves
+only this tool out, with a warning (decided 2026-12-09).
+
 - **Libraries:** `tomlplusplus` (MIT) and `cli11` (BSD-3-Clause), both from
   Arch's `extra`. Both are header-only, so the installed program depends on
   neither. Check that both are in Arch Linux ARM; if one is not, vendor that
@@ -191,6 +201,12 @@ existing `scripts/run-tests` limits.
 
 **Rejected:** an opt-in install flag before every step is done; replacing
 `topgrade-bin` as soon as the core ships.
+
+**Gate revised (2026-12-09, decided with the maintainer):** the switch (#569)
+lands after the x86_64 checks. The aarch64 checks in step 3 moved to after it,
+before the release: they need the Pi 4 and the GB10, and are done with the
+Lyona-ARM sync. `docs/plans/551/coverage.md` records both, and #569 stays open
+until they pass.
 
 ### 9. Name: `lyona-upgrade-all`
 

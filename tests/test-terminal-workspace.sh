@@ -50,5 +50,7 @@ if grep -nE 'herdr\.dev|install-herdr"?$|scripts/install-herdr' "$repo/install.s
 	printf 'Herdr is still installed from somewhere.\n' >&2
 	exit 1
 fi
+# An update removes the install-herdr an earlier release installed.
+grep -Eq '^RETIRED_COMMAND_NAMES = .*\binstall-herdr\b' "$repo/Makefile"
 
 printf 'terminal workspace tests: PASS\n'

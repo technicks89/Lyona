@@ -23,8 +23,9 @@
 #   --targets "A B"
 #              with --each, run just these targets instead of the whole check
 #              recipe (to rerun what failed)
-#   --clang    also build dwm with clang, like the workflow's second job: in a
-#              fresh container that has only the `build` packages and clang
+#   --clang    also build with clang, like the workflow's second job: in a
+#              fresh container that has only the `build` and
+#              `build-upgrade-all` packages and clang
 #              (cached as its own small image), so a build dependency missing
 #              from the `build` profile fails here as it does in CI
 #   --clang-only
@@ -159,7 +160,10 @@ image=lyona-ci:$(printf '%s\n' "${packages[@]}" ${base_key[@]+"${base_key[@]}"} 
 # The workflow's clang job installs the build profile and clang in a clean
 # container, and nothing more. Keep the profiles separate for Docker layer
 # caching, then retain the complete list for the image tag and status output.
-mapfile -t clang_build_packages < <(dwm_packages arch build | awk 'NF' | sort -u)
+mapfile -t clang_build_packages < <({
+	dwm_packages arch build
+	dwm_packages arch build-upgrade-all
+} | awk 'NF' | sort -u)
 clang_tool_packages=(clang)
 mapfile -t clang_packages < <({
 	printf '%s\n' "${clang_build_packages[@]}"
@@ -486,7 +490,7 @@ else
 fi
 
 # The workflow's second job: the build profile and clang in a clean container,
-# as root, `make clean all CC=clang`. A build dependency missing from the
+# as root, `make clean all CC=clang CXX=clang++`. A build dependency missing from the
 # profile fails here, which a container that already has every package would hide.
 if ((clang)); then
 	printf '==> clang build (a clean container: the build packages and clang)\n'
@@ -499,7 +503,7 @@ if ((clang)); then
 		tar -C "$repo" --ignore-failed-read --null -T "$filelist" -cf - 2>"$logdir/tar-clang.err" |
 			docker exec -i "$clang_name" tar --no-same-owner -xf - -C "$workspace"
 		warn_tar_errors "$logdir/tar-clang.err"
-		docker exec -w "$workspace" "$clang_name" make clean all CC=clang || status=1
+		docker exec -w "$workspace" "$clang_name" make clean all CC=clang CXX=clang++ || status=1
 	else
 		status=1
 	fi

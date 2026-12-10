@@ -189,7 +189,7 @@ jobs:
           set -euo pipefail
           # shellcheck source=scripts/dwm-packages.sh
           . scripts/dwm-packages.sh
-          mapfile -t build < <(dwm_packages arch build)
+          mapfile -t build < <(dwm_packages arch build; dwm_packages arch build-upgrade-all)
           # Synced and upgraded with git above: one sync per job (Sync Sprint
           # 16 R16-39).
           # jq: lyona-release reads the signed digests from the bundle.

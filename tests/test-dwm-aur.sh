@@ -74,7 +74,7 @@ export STUB_LOG=$work/log PATH="$work/bin:$PATH"
 aur() { bash "$helper" "$@"; }
 
 # ── the pin table ─────────────────────────────────────────────────────────
-[[ $(aur bases | paste -sd ' ') == 'yay-bin topgrade-bin nvidia-580xx-utils nvidia-470xx-utils' ]] ||
+[[ $(aur bases | paste -sd ' ') == 'yay-bin nvidia-580xx-utils nvidia-470xx-utils' ]] ||
 	fail "the pinned bases: $(aur bases | paste -sd ' ')"
 [[ $(aur pin yay-bin) == 13e0a4754d106a9252b7479bf1b370fbe454fc48 ]] || fail 'yay-bin pin'
 if aur pin something-else 2>/dev/null; then fail 'an unpinned base got a commit'; fi
@@ -142,11 +142,11 @@ fi
 
 # ── build-pinned ──────────────────────────────────────────────────────────
 mkdir -p "$work/pinned"
-out=$(aur build-pinned topgrade-bin "$work/pinned") || fail 'build-pinned failed'
+out=$(aur build-pinned yay-bin "$work/pinned") || fail 'build-pinned failed'
 [[ $out == "$work/pinned/demo-1.0-1-x86_64.pkg.tar.zst" ]] || fail "build-pinned printed: $out"
 [[ $(find "$work/pinned" -mindepth 1 | wc -l) == 1 ]] || fail "build-pinned left more than its package: $(ls -A "$work/pinned")"
 mkdir -p "$work/failed"
-if STUB_BUILD=fail aur build-pinned topgrade-bin "$work/failed" 2>/dev/null; then fail 'a failed build-pinned succeeded'; fi
+if STUB_BUILD=fail aur build-pinned yay-bin "$work/failed" 2>/dev/null; then fail 'a failed build-pinned succeeded'; fi
 [[ -z $(ls -A "$work/failed") ]] || fail "a failed build-pinned left: $(ls -A "$work/failed")"
 
 # ── yay-bin is built through it, by the one script that installs yay ─────

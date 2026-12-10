@@ -21,8 +21,9 @@ At the end it prints a summary, and it exits non-zero when a step failed.
 Its flag and configuration names are Topgrade's, so a Topgrade
 configuration can be imported as it is.
 .B lyona-upgrade-all
-is a separate program written for Lyona, not a copy of Topgrade.
-Steps not written yet are listed by
+is a separate program written for Lyona, not a copy of Topgrade, and
+replaces it: Lyona installs it, and no longer installs Topgrade.
+The steps it leaves out are listed by
 .BR \-\-list-steps .
 .SH STEPS
 .TP
@@ -279,12 +280,11 @@ runs in an interactive
 .BR $SHELL .
 .TP
 .B self_update
-Always skipped. Lyona does not install
+Always skipped:
 .B lyona-upgrade-all
-yet, so after a Lyona update, rebuild and reinstall it with
-.B make lyona-upgrade-all
-and
-.BR "sudo make install-upgrade-all" .
+is part of Lyona, so the
+.B lyona
+step's update builds and installs it.
 .SH OPTIONS
 .TP
 .BI \-\-only " STEP" ...
@@ -364,6 +364,9 @@ also prints the commands that only read.
 .TP
 .B \-\-edit-config
 Open the configuration file in $VISUAL or $EDITOR, creating it first if it does not exist.
+In a terminal, the Topgrade import question (see
+.BR CONFIGURATION )
+comes first.
 .TP
 .B \-\-config-reference
 Print every configuration key this version reads.
@@ -380,7 +383,9 @@ beside it are read first, in name order; then the
 paths; then the file itself. A later value wins, and tables are merged.
 Keys this version does not read are ignored.
 .PP
-On the first run in a terminal, when the file does not exist but Topgrade's
+On the first run in a terminal, or
+.BR \-\-edit-config ,
+when the file does not exist but Topgrade's
 .I ${XDG_CONFIG_HOME:-~/.config}/topgrade.toml
 does, it asks once whether to import Topgrade's settings. Topgrade's file is
 never changed. Either answer writes the file, readable only by you, so the

@@ -713,6 +713,17 @@ config_h_from_answers() {
 # since the install profile is not recorded and a user may have left some out.
 # pacman -T resolves provides the way an install would.
 # Arguments: STAGING_DIR.
+# make for the staging build, which the installed files are compared with after
+# the root helper's own build (verify_install). That build runs with a cleared
+# environment, so this one leaves out the compilers and flags this shell may
+# export (CC, CFLAGS, CXX, CXXFLAGS, ...): the Makefile's own apply to both, and
+# a CFLAGS from .bashrc no longer fails the check after the install.
+staging_make() {
+	env -u CC -u CXX -u CPP -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u LDLIBS \
+		-u OPTIMISATIONS -u NATIVE_OPTIMISATIONS -u UPGRADE_ALL_CXXFLAGS \
+		-u MAKEFLAGS -u MFLAGS make "$@"
+}
+
 check_release_packages() {
 	local map=$1/scripts/dwm-packages.sh missing
 	if [[ ! -f $map ]]; then
@@ -735,6 +746,16 @@ check_release_packages() {
 		desktop_packages_note="Some desktop packages are not installed, so the features that use them stay unavailable: $missing. Install them with: sudo pacman -S --needed $missing"
 		warn "desktop packages not installed (features that use them stay unavailable): $missing"
 		warn "install them with: sudo pacman -S --needed $missing"
+	fi
+	# lyona-upgrade-all's headers (#569): without them the release builds and
+	# installs everything else, and leaves lyona-upgrade-all out. Not required:
+	# an install from before #569 has not got them.
+	missing=$(missing_packages "$map" build-upgrade-all) ||
+		die "could not check which packages are installed (pacman -T failed)"
+	if [[ -n $missing ]]; then
+		desktop_packages_note+="${desktop_packages_note:+ }lyona-upgrade-all is not built without its headers: $missing. Install them with: sudo pacman -S --needed $missing; the next update builds it."
+		warn "build packages not installed (lyona-upgrade-all is left out): $missing"
+		warn "install them with: sudo pacman -S --needed $missing (the next update builds it)"
 	fi
 	# The terminals dwm-terminal chooses between (#552): Super+X opens
 	# dwm-terminal, which falls back to another installed terminal without them.
@@ -1044,10 +1065,10 @@ cmd_apply() {
 	status_phase=building status_detail="Building $requested_version"
 	write_status "$status_phase" "$status_detail" "$status_target" pending ''
 	warn "building $requested_version"
-	if ! make -C "$staging_dir" clean >/dev/null; then
+	if ! staging_make -C "$staging_dir" clean >/dev/null; then
 		die "failed to clean the staging tree"
 	fi
-	if ! make -C "$staging_dir" all; then
+	if ! staging_make -C "$staging_dir" all; then
 		[[ -z $live_config_h ]] ||
 			warn "this build used $live_config_h; if $requested_version added compile-time options, merge them in from its config.def.h"
 		die "build failed for $requested_version; the live install is untouched"
@@ -1065,7 +1086,7 @@ cmd_apply() {
 		printf '  %s/libexec/lyona (privileged helpers)\n' "$PREFIX"
 		printf '  %s/lib/lyona and %s/share/lyona (shared code and defaults)\n' "$PREFIX" "$PREFIX"
 		printf '  %s (cursor and GTK themes)\n' "$DATADIR"
-		printf '  %s/man1/dwm.1\n' "$MANPREFIX"
+		printf '  %s/man1/dwm.1 and lyona-upgrade-all.1\n' "$MANPREFIX"
 		printf '  %s/dwm.desktop\n' "$XSESSIONSDIR"
 		printf '  /etc/lyona-release\n'
 		printf '  %s\n' "$state_home/lyona/install.state"

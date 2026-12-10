@@ -322,7 +322,7 @@ fi
 # choice and tmux (#552); Ghostty is not packaged for Arch Linux ARM.
 [[ $(ARCH=x86_64 dwm_packages arch terminal-primary | tr '\n' ' ') == 'ghostty kitty xfce4-terminal mesa-utils tmux ' ]]
 [[ $(ARCH=aarch64 dwm_packages arch terminal-primary | tr '\n' ' ') == 'kitty xfce4-terminal mesa-utils tmux ' ]]
-# No Rust program in any profile (#552), apart from topgrade-bin until #551.
+# No Rust program in any profile (#552); Topgrade went with #569.
 rust_packages=$(for profile in full iso terminal terminal-primary shell mybash-bootstrap system-management-optional; do
 	ARCH=x86_64 dwm_packages arch "$profile"
 done | grep -Fx -e alacritty -e bat -e starship -e zoxide -e arch-audit -e herdr || :)

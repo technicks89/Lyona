@@ -25,10 +25,9 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   display turned off by hand stays off. On by default: turn it off with the
   new **Laptop lid** switch in Settings > Displays, or `follow_lid=false` in
   `~/.config/lyona/display.conf` (#549).
-- `lyona-upgrade-all`, the beginning of Lyona's own replacement for Topgrade
-  (#551, #563). It is not installed yet: build it with
-  `make lyona-upgrade-all` (which needs `sudo pacman -S tomlplusplus cli11`),
-  then install it with `sudo make install-upgrade-all`. It takes Topgrade's
+- `lyona-upgrade-all`, Lyona's own replacement for Topgrade, which every
+  install now has (#551, #563, #569): run it in a terminal to update
+  everything installed in one go (`man lyona-upgrade-all`). It takes Topgrade's
   flags and configuration keys, and on the first run in a terminal it offers
   once to import `~/.config/topgrade.toml`, which it never changes. It
   updates Lyona first (`lyona-update`, only when a newer release is out),
@@ -68,8 +67,7 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   by Topgrade on Linux) and `sera` (not identified) are left out.
   The Kakoune step now waits for every plug.kak result and fails on a
   failed pull or post-update hook, which it missed before (#573).
-  `lyona-upgrade-all --list-steps` shows which of Topgrade's steps are
-  written yet. Topgrade stays installed until every step is done (#569).
+  `lyona-upgrade-all --list-steps` lists every step, and the ones left out.
 
 ### Changed
 
@@ -108,6 +106,11 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 - Alacritty, Starship, zoxide, bat and arch-audit are no longer installed, and
   the installer no longer downloads Herdr (#552). arch-audit was installed
   and never used.
+- Topgrade is no longer installed: `lyona-upgrade-all` replaced it (#569).
+  The installer, the install image and the Raspberry Pi image no longer build
+  `topgrade-bin`, and `install-topgrade` is gone. `--skip-topgrade` and
+  `DWM_INSTALL_TOPGRADE` are accepted, and do nothing, until the next
+  release.
 
 ### Upgrading to 2026.12
 
@@ -140,9 +143,36 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   says so. Replace `DWM_HERDR=1` with `DWM_TMUX=1` where you set it.
 - A terminal that does not start, or draws badly, after the update: see
   Troubleshooting, "Terminal Won't Open".
+- `lyona-upgrade-all` is built from source with the rest of Lyona, and needs
+  two header packages: `sudo pacman -S --needed tomlplusplus cli11`. An update
+  without them still installs everything else, says they are missing, and
+  leaves `lyona-upgrade-all` out; the next update after you install them
+  builds it. It adds about 30 seconds to an update on a 12-core machine,
+  more on a slower one: an update builds a release twice, once to check it and
+  once as root to install it (#569).
+- A `topgrade-bin` an earlier install put on the system stays, as your own
+  package, and `yay` keeps updating it; remove it with
+  `sudo pacman -Rns topgrade-bin` if you no longer want it. `install-topgrade`
+  is removed; rolling back to an earlier 2026.11 release does not put it back,
+  because that update's backup is taken by the earlier release's helper.
+  `~/.config/topgrade.toml` is never changed: the first
+  `lyona-upgrade-all` run in a terminal offers to import it. If it has a
+  `[commands]` entry that runs `lyona-update`, delete it from
+  `~/.config/lyona/upgrade-all.toml` after the import: the `lyona` step does
+  the same.
 
 ### Fixed
 
+- `lyona-update rollback` puts back a command the rolled-back update removed
+  because its release retired it (such as `install-topgrade`). The backup
+  before an update held only the commands the new release installs. This
+  applies to updates from this release on (#569).
+- `lyona-update` no longer fails its check after installing when the shell
+  exports compiler settings (`CFLAGS`, `CXXFLAGS`, `CC`, `CXX`, ...). Its own
+  build used them and the privileged build did not, so the two builds of dwm
+  and the other programs differed; both now use the Makefile's own (#569).
+- An update removes the `install-herdr` command an earlier release installed;
+  it stayed behind after Herdr was dropped (#552).
 - Settings > System: **Install updates** works with the CachyOS repositories.
   PackageKit read `Architecture = auto` as `x86_64` alone, so it refused every
   package from a CachyOS `-v3`/`-v4` repository and Settings said "package

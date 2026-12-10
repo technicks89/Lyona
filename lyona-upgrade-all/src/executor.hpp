@@ -57,8 +57,9 @@ public:
 	// Runs COMMAND with the terminal as its own, and waits.
 	Exit run(const Command &command) const;
 	// Runs COMMAND and returns its standard output (always runs: read-only).
-	// WITH_STDERR: its error output too, in the same string. ENV: set in its
-	// environment only.
+	// WITH_STDERR: its error output too, in the same string; otherwise its
+	// error output is discarded (shown with -vv). ENV: set in its environment
+	// only.
 	Captured capture(const std::vector<std::string> &argv, bool with_stderr = false,
 		const std::vector<std::pair<std::string, std::string>> &env = {}) const;
 	// The same, with standard error read apart into Captured::error, so what

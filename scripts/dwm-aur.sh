@@ -29,7 +29,6 @@ set -euo pipefail
 # reviewing the PKGBUILD's diff since the last pin, and update
 # docs/AUR-PACKAGES.md; make check-aur-policy reads this table.
 readonly aur_pins='yay-bin	13e0a4754d106a9252b7479bf1b370fbe454fc48	yay 13.0.1, the user'"'"'s AUR helper
-topgrade-bin	478487d31444ccbad24ab5d390d41466201b9dbc	Topgrade 17.12.3-1 (#245)
 nvidia-580xx-utils	3d31a20c08a1e6c11c1abe953954f44158c9a592	legacy NVIDIA 580xx 580.178.04-2
 nvidia-470xx-utils	af0b7617132e32dd39174779aa8ced2a726afc51	legacy NVIDIA 470xx 470.256.02-8.03'
 
@@ -51,7 +50,7 @@ pin_of() {
 }
 
 # The base builds for this architecture: its arch=() names it, or any. On
-# aarch64 (ARM1-03) yay-bin and topgrade-bin do; the legacy NVIDIA bases, which
+# aarch64 (ARM1-03) yay-bin does; the legacy NVIDIA bases, which
 # are x86_64 only, do not, and are refused here rather than by makepkg.
 builds_here() {
 	awk -v arch="$aur_arch" '

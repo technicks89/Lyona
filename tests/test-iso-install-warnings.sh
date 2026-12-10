@@ -4,7 +4,7 @@ set -euo pipefail
 # The image install's closing screen says what did not go as chosen.
 # - Sync Sprint 16 R16-22:
 #   - every fallback the postinstall takes is recorded: CachyOS, the kernels,
-#     an NVIDIA driver chosen but not installed, Topgrade;
+#     an NVIDIA driver chosen but not installed;
 #   - install.sh's own [WARN] lines are recorded, taken only from what it adds
 #     to the log;
 #   - with anything recorded, the closing screen waits for Enter rather than
@@ -32,7 +32,7 @@ out=$(note_warning 'The CachyOS kernels could not be installed.')
 # Each fallback is recorded, not only printed.
 for message in 'CachyOS repository setup failed' 'The CachyOS kernel could not be installed' \
 	'No packaged NVIDIA driver supports GPU' 'could not be built; the open-source nouveau driver' \
-	'No pinned AUR source for the NVIDIA' 'Topgrade was not installed'; do
+	'No pinned AUR source for the NVIDIA'; do
 	grep -F "$message" "$postinstall" | grep 'note_warning' >/dev/null || fail "not recorded for the closing screen: $message"
 done
 # Steps run in fresh shells: note_warning must reach them.

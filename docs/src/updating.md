@@ -102,89 +102,74 @@ lyona-cachyos sync-packagekit` (see "CachyOS repositories and kernel" in
   Ghostty, kitty, xfce4-terminal, st and xterm cannot be given the class, and
   always tile.
 
-## Topgrade
+## Updating everything: lyona-upgrade-all
 
-A `recommended` or `full` install also has [Topgrade](https://github.com/topgrade-rs/topgrade).
-Run `topgrade` in a terminal to update everything it finds in one go:
-- system packages, through `yay` or `pacman`;
-- Flatpak apps;
-- cargo and rustup, when you have installed them;
-- firmware;
-- and more.
+Every install has `lyona-upgrade-all`, which replaced Topgrade in this
+release. Run it in a terminal to update everything it finds, in one go.
+
+**Updated from an earlier release and the command is missing?** It is built
+from source and needs two header packages. Without them the update installs
+everything else and says so. Install them, and the next update builds it:
+
+```sh
+sudo pacman -S --needed tomlplusplus cli11
+```
+
+What it runs, in order:
+
+1. **lyona itself:** `lyona-update check`, then `lyona-update apply` only when
+   your install is `behind` (see [Checking for updates](#checking-for-updates)).
+   Nothing older is ever installed from here.
+2. **Arch packages:** with the first AUR helper it finds (paru, yay and
+   others), or else `sudo pacman -Syu`.
+3. **Everything else installed:** Flatpak apps, language toolchains, editors
+   and their plugins, containers, shell plugin managers, firmware and many
+   more, one step each. A step whose tool is not installed is skipped.
+4. **Your own commands,** from the `[commands]` section of its configuration.
+
+At the end it prints a summary, with a line per step.
+
+```sh
+lyona-upgrade-all                  # update everything
+lyona-upgrade-all -n               # only print what it would run
+lyona-upgrade-all -y               # answer the tools' own questions with yes
+lyona-upgrade-all --only flatpak   # run only some steps
+lyona-upgrade-all --disable lyona  # skip some steps
+lyona-upgrade-all --list-steps     # every step, and the ones left out
+```
+
+`man lyona-upgrade-all` describes every step and option.
 
 It is a separate path from Settings -> System:
 - **Settings** previews package updates through PackageKit, or runs them in a
   terminal, and keeps the panel's update count current.
-- **Topgrade** goes further than packages, with its own prompts. It does not
-  update lyona itself out of the box; use `lyona-update` or Settings for that,
-  or add it to Topgrade yourself (below).
+- **lyona-upgrade-all** goes further than packages, with each tool's own
+  prompts. Settings does not run it, and the panel's count does not include
+  what it would update.
 
-The installed Topgrade is the AUR's `topgrade-bin` package, so `pacman -Syu`
-does not upgrade it. Topgrade updates it itself, through `yay`, each time it
-runs, as it does every other AUR package. To reinstall it, run
-`install-topgrade --force`.
+**Its configuration** is `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml` (`lyona-upgrade-all
+--edit-config` opens it; `--config-reference` lists every key). It uses
+Topgrade's table and key names.
 
-### Adding lyona to Topgrade
+### Coming from Topgrade
 
-Topgrade runs your own commands as steps of its run, from the `[commands]`
-section of its configuration file. lyona doesn't add one for you, because the
-file is yours. To have `topgrade` update lyona too:
+- **Your Topgrade settings:** on its first run in a terminal, when you have a
+  `${XDG_CONFIG_HOME:-~/.config}/topgrade.toml`, `lyona-upgrade-all` asks once whether to import
+  it. Topgrade's file is never changed or removed.
+- **A "lyona" command:** if your Topgrade configuration had a `[commands]`
+  entry that runs `lyona-update`, as this guide used to suggest, delete it from
+  `${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml` after the import. The `lyona` step does
+  the same, so lyona would be checked twice.
+- **Topgrade itself:** an earlier lyona installed the AUR's `topgrade-bin`.
+  It stays installed, as your own package, and `yay` keeps it up to date. If
+  you no longer want it:
 
-1. Open Topgrade's configuration. This creates it, at
-   `~/.config/topgrade.toml`, the first time:
+  ```sh
+  sudo pacman -Rns topgrade-bin
+  ```
 
-   ```sh
-   topgrade --edit-config
-   ```
-
-2. Find the `[commands]` section (it is there, commented out), and add a line
-   under it:
-
-   ```toml
-   [commands]
-   "lyona" = 'if [ "$(lyona-update check --json | jq -r .state)" = behind ]; then lyona-update apply; fi'
-   ```
-
-   Use single quotes around the command, as above: it holds double quotes of
-   its own.
-
-3. Run `topgrade`. Its summary at the end lists **lyona** as a step of its
-   own.
-
-**What the command does.** `lyona-update apply` installs the newest release
-every time it runs, even one you already have. So the command first asks
-`lyona-update check` (see [Checking for updates](#checking-for-updates)) and
-applies only when your install is `behind`:
-
-| `check` says | The step |
-| --- | --- |
-| `behind` | runs `lyona-update apply`: the same update as in a terminal, with its backup and checks |
-| `current` | does nothing |
-| `offline` | does nothing; the next run tries again |
-| `ahead`, `downgrade-offered` or `unknown` | does nothing; nothing older is ever installed from Topgrade |
-
-**What to expect while it runs:**
-- **Confirmation:** `apply` asks before it installs, in Topgrade's terminal.
-  To skip that question, change `lyona-update apply` to
-  `lyona-update apply --yes`.
-- **Authorization:** installing the system files needs root. In a desktop
-  session that is a polkit prompt; otherwise `sudo` asks for your password.
-- **Your channel:** it follows the channel you chose (see [Channels](#channels)).
-  On `preview`, Topgrade installs pre-releases too.
-- **A failed update** shows as a failed step in Topgrade's summary, and leaves
-  your install as it was, as described in
-  [Applying an update](#applying-an-update).
-
-**Your shell:** Topgrade runs the command with your login shell. The line
-above works in bash and zsh. With fish, use this instead:
-
-```toml
-"lyona" = 'if test (lyona-update check --json | jq -r .state) = behind; lyona-update apply; end'
-```
-
-**To run only this step,** use `topgrade --only custom_commands`. This runs
-every command in your `[commands]` section. **To stop** Topgrade updating
-lyona, delete the line.
+- **Flags you know:** `-y`, `-n`, `--only`, `--disable`, `-c`, `--show-skipped`
+  and the others keep Topgrade's names.
 
 ## Applying an update
 

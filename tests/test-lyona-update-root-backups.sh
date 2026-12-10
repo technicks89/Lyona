@@ -513,6 +513,14 @@ install -D -m 0644 /dev/null "$prefix/share/licenses/lyona/capitaine-cursors/COP
 # such, and gone again after the rollback.
 added_by_release=$prefix/bin/install-yay
 rm -f "$added_by_release"
+# A command the release retires, which its install-system removes: backed up
+# when installed, so the rollback puts it back; one not installed is neither
+# backed up nor counted as added.
+retired_cmd=$prefix/bin/install-topgrade
+install -D -o root -g root -m 0755 /dev/null "$retired_cmd"
+printf '# retired-before-update\n' >"$retired_cmd"
+retired_absent=$prefix/bin/power-management.sh
+rm -f "$retired_absent"
 
 run_helper install-unverified release "$tarball" "$sha" "$version" "$config_h" "$new_id" >"$work/install.out" 2>&1 || {
 	tail -40 "$work/install.out" >&2
@@ -541,6 +549,14 @@ grep -Fxq "${helper#/}" "$work/backup-list" ||
 grep -Fxq "${added_by_release#/}" "$store/$new_id/added" ||
 	fail "the backup did not record the command the release adds: $(cat "$store/$new_id/added")"
 ! grep -Fxq "${live#/}" "$store/$new_id/added" || fail 'the backup recorded a live command as added'
+[[ ! -e $retired_cmd ]] || fail 'the update did not remove the command the release retires'
+grep -Fxq "${retired_cmd#/}" "$work/backup-list" ||
+	fail 'the backup does not hold the installed command the release retires'
+! grep -Fxq "${retired_cmd#/}" "$store/$new_id/added" || fail 'the backup recorded a retired command as added'
+! grep -Fxq "${retired_absent#/}" "$store/$new_id/added" ||
+	fail 'the backup recorded a retired command that was not installed as added'
+! grep -Fxq "${retired_absent#/}" "$store/$new_id/manifest" ||
+	fail 'the backup lists a retired command that was not installed'
 # #541: the live install has PackageKit's drop-in, so the backup holds it.
 grep -Fxq etc/systemd/system/packagekit.service.d/lyona-architectures.conf "$store/$new_id/manifest" ||
 	fail 'the backup did not record the PackageKit drop-in'
@@ -591,6 +607,9 @@ grep -Fxq '# default-before-update' "$live_default" || fail 'the rollback did no
 [[ ! -e $prefix/lib/lyona/added-by-the-update.sh ]] ||
 	fail 'a file the update added to PREFIX/lib/lyona stayed after the rollback'
 [[ ! -e $added_by_release ]] || fail 'the command the release added stayed after the rollback (#456)'
+grep -Fxq '# retired-before-update' "$retired_cmd" 2>/dev/null ||
+	fail 'the rollback did not bring back the command the release retired'
+[[ ! -e $retired_absent ]] || fail 'the rollback created a retired command that was not installed'
 [[ ! -e $prefix/lib/lyona.lyona-restore-old && ! -e $prefix/share/lyona.lyona-restore-old ]] ||
 	fail 'the rollback left a set-aside copy behind'
 printf 'install-system signature refusals, install-unverified inputs and backups: PASS\n'
