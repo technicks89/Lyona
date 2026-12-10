@@ -8,6 +8,21 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+## [2026.12.0-beta.1] - 2026-12-09
+
+Twelfth beta of the Arch Linux line, and the fourth for aarch64. It also carries
+2026.11.0-beta.3, which was prepared but never published. New since
+2026.11.0-beta.2: `lyona-upgrade-all` replaces Topgrade (#551, #569); the
+terminal is chosen for the GPU from Ghostty, kitty and xfce4-terminal, and the
+Rust tools are gone (#552); the nine workspaces are shared fairly between
+monitors (#550); closing a laptop lid hands its windows to the monitor (#549);
+a host name card in Settings > System (#544); and the documentation site is
+rebuilt on Astro (#558). From beta.3: the panel from the keyboard with
+Ctrl+Alt+Tab (#534), a title bars switch in Settings > Appearance > Layout
+(#530), Skip xclip in clipboard history and an administrator prompt to enroll a
+finger (#535), and fullscreen fixes in dwm (#533). See
+`docs/RELEASE-NOTES-2026.12.0-beta.1.md`.
+
 ### Added
 
 - Settings > System shows the computer's host name, in the information
@@ -69,6 +84,43 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   failed pull or post-update hook, which it missed before (#573).
   `lyona-upgrade-all --list-steps` lists every step, and the ones left out.
 
+- Clipboard history: **Skip xclip**, off by default, refuses copies owned by
+  `xclip` or `xsel`, also when forked by another program, so passwords copied
+  by `pass -c` or `gopass` are not kept (#535). `dwm-clipboard-history set
+  skip-xclip on|off`, and `dwm-clipboard-observer --skip-xclip`.
+- Fingerprint (#535):
+  - While any use is on, enrolling a finger asks for the administrator
+    password: `lyona-fingerprint-pam` keeps a polkit rule raising fprintd's
+    enroll action to `auth_admin`, removes it when no use is on, and the
+    install brings it in line with the uses already set
+    (`lyona-fingerprint-pam sync-enroll-rule`).
+  - A finger enrolled outside Settings is shown in Settings > Fingerprint until
+    acknowledged (**I Added It**) or deleted (`dwm-settings-fingerprint
+    acknowledge`, and `finger-added` status lines).
+- Settings > Appearance > Layout (#530, #534):
+  - A **Title bars on floating windows** switch and the tags they show on,
+    written to `themes.toml`'s `[appearance]` by the new
+    `dwm-settings-theme titlebars` (and read by `titlebars-status`). Only
+    those two keys change; it is refused during a theme or toolkit preview.
+  - **Reset to Default** for the tag shown, and the monitor named by its
+    output (`DP-1, tag 1`) instead of "Monitor 0".
+- The hidden Wi-Fi prompt chooses the adapter when there are several,
+  defaulting to the connected one (#534).
+- Every panel pill has an accessible role and name, the clickable ones can be
+  pressed by a screen reader, and the keyboard layout pill has a tooltip
+  naming the layout a click switches to (#534).
+- The panel from the keyboard (#534): `Ctrl+Alt+Tab` (`lyona-shell panel
+  keyboard`) moves the keyboard onto the focused monitor's panel. `Tab`, the
+  arrow keys and `Home` move between the logo, tags, clock, running apps, tray
+  icons and pills, shown by a focus ring and their tooltip; `Enter` or `Space`
+  does what a click does; `Escape` gives the keyboard back to the window. A
+  popup opened from there gives the keyboard back to the panel when it closes.
+  A tray icon's menu is driven by the arrow keys, `Enter` and `Escape`. dwm
+  gives a bar the keyboard when it asks while it says it takes input and no
+  fullscreen window covers its monitor. An
+  existing `hotkeys.toml` gets the key on the next update when `Ctrl+Alt+Tab`
+  is free.
+
 ### Changed
 
 - The documentation site is built with Astro instead of mdBook, as the
@@ -115,6 +167,50 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   The prompt shows the folder, the git branch and its state, and the last
   command's status when it failed.
 
+- dwm keeps a client's fullscreen mode as one value with one table of moves
+  (`fullscreen.h`, checked pair by pair by `make check-fullscreen-state`)
+  instead of three flags, and what belongs to a window (its class, instance,
+  rule state, fullscreen mode, icon) in one value that swallowing swaps as a
+  whole (#533).
+- Per-event costs (#532):
+  - Saving clipboard history sizes each entry once and stringifies the
+    history once, instead of again for every entry dropped, and waits a second
+    after the last change, so a burst of copies is one write.
+  - The panel's window title scrolls once for a new window, and at most every
+    30 seconds for a title that keeps changing in the same one.
+  - Opening Settings reads only the fingerprint PAM state once a reader has
+    been found (`dwm-settings-fingerprint status --uses`), instead of starting
+    fprintd and probing the reader every time.
+- Shared code (#531):
+  - `dwm-layout-settings`, `dwm-clipboard-history`, `dwm-panel-settings`,
+    `dwm-accessibility-settings` and `dwm-blank-watch` take the shared
+    `preview_lock` (owner and hard-link checks, a time limit) instead of a
+    `flock` of their own, and `dwm-accessibility-settings` the shared atomic
+    exchange probe, which now also checks that the two files really swapped;
+    `make check-shell-contracts` holds every helper marked
+    `# lyona-settings-writer:` to the shared primitives.
+  - The clipboard source runs through `WatchedProcess` (raw chunks, never
+    restarted), as the other resident watchers do.
+  - The xvfb tests that run the shell with a stub helper share one fixture,
+    `tests/fixtures/shell-stub.py`, in place of seven copies.
+- A rollback says which fingerprint uses are still on, before it asks and in
+  the Settings note: a release before 2026.11.0-beta.2 has no Settings >
+  Fingerprint to turn them off (#523). `docs/FINGERPRINT.md` has an "After a
+  rollback" section with the manual steps.
+- With the polkit fingerprint use on, its detail says when
+  `/etc/pam.d/polkit-1`, which shadows polkit's own `/usr/lib/pam.d/polkit-1`,
+  differs from it apart from Lyona's lines (#524).
+- The `sudo` fingerprint switch says that any program can ask sudo for a
+  finger (#525).
+
+- The Layout section's processes moved into `LayoutSettingsModel.qml`, owned
+  by `SettingsModel`, as the models-only rule asks; the pane only binds
+  (#530). It says "Reading the layout settings..." until dwm's first line,
+  instead of briefly saying dwm had published nothing.
+- The layout limits (master size 5-95, count 0-20, gap 0-64) are checked by
+  `make check-layout-settings` to agree across `config.c`,
+  `dwm-layout-settings` and the Settings sliders (#530).
+
 ### Removed
 
 - Alacritty, Starship, zoxide, bat and arch-audit are no longer installed, and
@@ -125,55 +221,6 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   `topgrade-bin`, and `install-topgrade` is gone. `--skip-topgrade` and
   `DWM_INSTALL_TOPGRADE` are accepted, and do nothing, until the next
   release.
-
-### Upgrading to 2026.12
-
-- `lyona-update` (and `install.sh`) moves `terminal = "alacritty"` in
-  `~/.config/lyona/hotkeys.toml` to `terminal = "dwm-terminal"`, and Thunar's
-  **Open Terminal Here** from Alacritty to `dwm-terminal`, each only while it
-  is still the shipped default, keeping the previous file as `.bak.DATE`. A
-  terminal you chose yourself stays: to keep Alacritty, set
-  `terminal = "alacritty"` again after the update (Settings > Defaults no
-  longer lists it). The update also adds the swallowing rules for Ghostty and
-  xfce4-terminal to `~/.config/lyona/window-rules.toml`, unless it has a rule
-  for their class already.
-- `lyona-update` installs no packages: it says which of the new terminals
-  (`ghostty kitty xfce4-terminal mesa-utils tmux`) are missing, with the
-  `sudo pacman -S --needed` line. Until they are installed, `Super`+`X` opens
-  another terminal that is, Alacritty included.
-- Packages are never removed for you. Alacritty, Starship, zoxide, bat and
-  arch-audit stay installed until you remove them; if nothing else of yours
-  uses them: `sudo pacman -Rns alacritty starship zoxide bat arch-audit`.
-  `~/.config/alacritty` is left as it was.
-- The new prompt comes with the new mybash, which `lyona-update` does not
-  install: run `install-mybash` (or `install.sh`), then open a new shell. It
-  installs `z` and `highlight`, and removes the `~/.config/starship.toml` and
-  `~/.local/bin/starship-theme` links, only when they point into the mybash
-  checkout and their files are gone (a checkout it leaves as it is, because
-  you edited it, keeps them). Remove Starship, zoxide and bat after that, not
-  before: the old `.bashrc` uses them. A `.bashrc` of your own that runs
-  `starship init` or `zoxide init` needs those lines removed too.
-- Herdr, if you installed it, is left in `~/.local/bin/herdr`; the installer
-  says so. Replace `DWM_HERDR=1` with `DWM_TMUX=1` where you set it.
-- A terminal that does not start, or draws badly, after the update: see
-  Troubleshooting, "Terminal Won't Open".
-- `lyona-upgrade-all` is built from source with the rest of Lyona, and needs
-  two header packages: `sudo pacman -S --needed tomlplusplus cli11`. An update
-  without them still installs everything else, says they are missing, and
-  leaves `lyona-upgrade-all` out; the next update after you install them
-  builds it. It adds about 30 seconds to an update on a 12-core machine,
-  more on a slower one: an update builds a release twice, once to check it and
-  once as root to install it (#569).
-- A `topgrade-bin` an earlier install put on the system stays, as your own
-  package, and `yay` keeps updating it; remove it with
-  `sudo pacman -Rns topgrade-bin` if you no longer want it. `install-topgrade`
-  is removed; rolling back to an earlier 2026.11 release does not put it back,
-  because that update's backup is taken by the earlier release's helper.
-  `~/.config/topgrade.toml` is never changed: the first
-  `lyona-upgrade-all` run in a terminal offers to import it. If it has a
-  `[commands]` entry that runs `lyona-update`, delete it from
-  `~/.config/lyona/upgrade-all.toml` after the import: the `lyona` step does
-  the same.
 
 ### Fixed
 
@@ -214,59 +261,6 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   `pipefail`; that race was real in the root helpers' trust checks and the
   NVIDIA suspend check, not only in tests. The clipboard observer launch is
   restructured so its "not installed" error is reachable (#554).
-
-## [2026.11.0-beta.3] - 2026-11-16
-
-Eleventh beta of the Arch Linux line, and the third for aarch64. It works
-through the beta.2 review (#515-#535): the panel from the keyboard with
-Ctrl+Alt+Tab and accessible names for its items (#534), a title bars switch
-and Reset to Default in Settings > Appearance > Layout (#530), Skip xclip in
-clipboard history and an administrator prompt to enroll a finger (#535), and
-fullscreen fixes in dwm (#533). A rollback now keeps the panel's widget
-choices (#520), and saving a layout value no longer resets unsaved Super+H/L
-changes (#515). Updates on aarch64 were validated (#490). See
-`docs/RELEASE-NOTES-2026.11.0-beta.3.md`.
-
-### Added
-
-- Clipboard history: **Skip xclip**, off by default, refuses copies owned by
-  `xclip` or `xsel`, also when forked by another program, so passwords copied
-  by `pass -c` or `gopass` are not kept (#535). `dwm-clipboard-history set
-  skip-xclip on|off`, and `dwm-clipboard-observer --skip-xclip`.
-- Fingerprint (#535):
-  - While any use is on, enrolling a finger asks for the administrator
-    password: `lyona-fingerprint-pam` keeps a polkit rule raising fprintd's
-    enroll action to `auth_admin`, removes it when no use is on, and the
-    install brings it in line with the uses already set
-    (`lyona-fingerprint-pam sync-enroll-rule`).
-  - A finger enrolled outside Settings is shown in Settings > Fingerprint until
-    acknowledged (**I Added It**) or deleted (`dwm-settings-fingerprint
-    acknowledge`, and `finger-added` status lines).
-- Settings > Appearance > Layout (#530, #534):
-  - A **Title bars on floating windows** switch and the tags they show on,
-    written to `themes.toml`'s `[appearance]` by the new
-    `dwm-settings-theme titlebars` (and read by `titlebars-status`). Only
-    those two keys change; it is refused during a theme or toolkit preview.
-  - **Reset to Default** for the tag shown, and the monitor named by its
-    output (`DP-1, tag 1`) instead of "Monitor 0".
-- The hidden Wi-Fi prompt chooses the adapter when there are several,
-  defaulting to the connected one (#534).
-- Every panel pill has an accessible role and name, the clickable ones can be
-  pressed by a screen reader, and the keyboard layout pill has a tooltip
-  naming the layout a click switches to (#534).
-- The panel from the keyboard (#534): `Ctrl+Alt+Tab` (`lyona-shell panel
-  keyboard`) moves the keyboard onto the focused monitor's panel. `Tab`, the
-  arrow keys and `Home` move between the logo, tags, clock, running apps, tray
-  icons and pills, shown by a focus ring and their tooltip; `Enter` or `Space`
-  does what a click does; `Escape` gives the keyboard back to the window. A
-  popup opened from there gives the keyboard back to the panel when it closes.
-  A tray icon's menu is driven by the arrow keys, `Enter` and `Escape`. dwm
-  gives a bar the keyboard when it asks while it says it takes input and no
-  fullscreen window covers its monitor. An
-  existing `hotkeys.toml` gets the key on the next update when `Ctrl+Alt+Tab`
-  is free.
-
-### Fixed
 
 - Fullscreen in dwm (#533):
   - A window made really fullscreen by a rule while in fake fullscreen
@@ -346,52 +340,6 @@ changes (#515). Updates on aarch64 were validated (#490). See
   missing one fails the check. `CONTRIBUTING.md`, the repository map and a
   SPEC link point to the new place.
 
-### Changed
-
-- dwm keeps a client's fullscreen mode as one value with one table of moves
-  (`fullscreen.h`, checked pair by pair by `make check-fullscreen-state`)
-  instead of three flags, and what belongs to a window (its class, instance,
-  rule state, fullscreen mode, icon) in one value that swallowing swaps as a
-  whole (#533).
-- Per-event costs (#532):
-  - Saving clipboard history sizes each entry once and stringifies the
-    history once, instead of again for every entry dropped, and waits a second
-    after the last change, so a burst of copies is one write.
-  - The panel's window title scrolls once for a new window, and at most every
-    30 seconds for a title that keeps changing in the same one.
-  - Opening Settings reads only the fingerprint PAM state once a reader has
-    been found (`dwm-settings-fingerprint status --uses`), instead of starting
-    fprintd and probing the reader every time.
-- Shared code (#531):
-  - `dwm-layout-settings`, `dwm-clipboard-history`, `dwm-panel-settings`,
-    `dwm-accessibility-settings` and `dwm-blank-watch` take the shared
-    `preview_lock` (owner and hard-link checks, a time limit) instead of a
-    `flock` of their own, and `dwm-accessibility-settings` the shared atomic
-    exchange probe, which now also checks that the two files really swapped;
-    `make check-shell-contracts` holds every helper marked
-    `# lyona-settings-writer:` to the shared primitives.
-  - The clipboard source runs through `WatchedProcess` (raw chunks, never
-    restarted), as the other resident watchers do.
-  - The xvfb tests that run the shell with a stub helper share one fixture,
-    `tests/fixtures/shell-stub.py`, in place of seven copies.
-- A rollback says which fingerprint uses are still on, before it asks and in
-  the Settings note: a release before 2026.11.0-beta.2 has no Settings >
-  Fingerprint to turn them off (#523). `docs/FINGERPRINT.md` has an "After a
-  rollback" section with the manual steps.
-- With the polkit fingerprint use on, its detail says when
-  `/etc/pam.d/polkit-1`, which shadows polkit's own `/usr/lib/pam.d/polkit-1`,
-  differs from it apart from Lyona's lines (#524).
-- The `sudo` fingerprint switch says that any program can ask sudo for a
-  finger (#525).
-
-- The Layout section's processes moved into `LayoutSettingsModel.qml`, owned
-  by `SettingsModel`, as the models-only rule asks; the pane only binds
-  (#530). It says "Reading the layout settings..." until dwm's first line,
-  instead of briefly saying dwm had published nothing.
-- The layout limits (master size 5-95, count 0-20, gap 0-64) are checked by
-  `make check-layout-settings` to agree across `config.c`,
-  `dwm-layout-settings` and the Settings sliders (#530).
-
 ### Documentation
 
 - Updates on aarch64 (ARM5-02, #490,
@@ -424,6 +372,55 @@ changes (#515). Updates on aarch64 were validated (#490). See
   `docs/SETTINGS-CAPABILITIES.md`; troubleshooting for a black screen after an
   idle blank, features missing until a logout, and no panel after logging in
   during an upgrade.
+
+### Upgrading to 2026.12
+
+- `lyona-update` (and `install.sh`) moves `terminal = "alacritty"` in
+  `~/.config/lyona/hotkeys.toml` to `terminal = "dwm-terminal"`, and Thunar's
+  **Open Terminal Here** from Alacritty to `dwm-terminal`, each only while it
+  is still the shipped default, keeping the previous file as `.bak.DATE`. A
+  terminal you chose yourself stays: to keep Alacritty, set
+  `terminal = "alacritty"` again after the update (Settings > Defaults no
+  longer lists it). The update also adds the swallowing rules for Ghostty and
+  xfce4-terminal to `~/.config/lyona/window-rules.toml`, unless it has a rule
+  for their class already.
+- `lyona-update` installs no packages: it says which of the new terminals
+  (`ghostty kitty xfce4-terminal mesa-utils tmux`) are missing, with the
+  `sudo pacman -S --needed` line. Until they are installed, `Super`+`X` opens
+  another terminal that is, Alacritty included.
+- Packages are never removed for you. Alacritty, Starship, zoxide, bat and
+  arch-audit stay installed until you remove them; if nothing else of yours
+  uses them: `sudo pacman -Rns alacritty starship zoxide bat arch-audit`.
+  `~/.config/alacritty` is left as it was.
+- The new prompt comes with the new mybash, which `lyona-update` does not
+  install: run `install-mybash` (or `install.sh`), then open a new shell. It
+  installs `z` and `highlight`, and removes the `~/.config/starship.toml` and
+  `~/.local/bin/starship-theme` links, only when they point into the mybash
+  checkout and their files are gone (a checkout it leaves as it is, because
+  you edited it, keeps them). Remove Starship, zoxide and bat after that, not
+  before: the old `.bashrc` uses them. A `.bashrc` of your own that runs
+  `starship init` or `zoxide init` needs those lines removed too.
+- Herdr, if you installed it, is left in `~/.local/bin/herdr`; the installer
+  says so. Replace `DWM_HERDR=1` with `DWM_TMUX=1` where you set it.
+- A terminal that does not start, or draws badly, after the update: see
+  Troubleshooting, "Terminal Won't Open".
+- `lyona-upgrade-all` is built from source with the rest of Lyona, and needs
+  two header packages: `sudo pacman -S --needed tomlplusplus cli11`. An update
+  without them still installs everything else, says they are missing, and
+  leaves `lyona-upgrade-all` out; the next update after you install them
+  builds it. It adds about 30 seconds to an update on a 12-core machine,
+  more on a slower one: an update builds a release twice, once to check it and
+  once as root to install it (#569).
+- A `topgrade-bin` an earlier install put on the system stays, as your own
+  package, and `yay` keeps updating it; remove it with
+  `sudo pacman -Rns topgrade-bin` if you no longer want it. `install-topgrade`
+  is removed; rolling back to an earlier 2026.11 release does not put it back,
+  because that update's backup is taken by the earlier release's helper.
+  `~/.config/topgrade.toml` is never changed: the first
+  `lyona-upgrade-all` run in a terminal offers to import it. If it has a
+  `[commands]` entry that runs `lyona-update`, delete it from
+  `~/.config/lyona/upgrade-all.toml` after the import: the `lyona` step does
+  the same.
 
 ## [2026.11.0-beta.2] - 2026-11-15
 
@@ -4816,8 +4813,8 @@ status.
 
 - Prefer an installed ChatGPT desktop application for Super+A and hide its duplicate ChatGPT web entry from the managed application launcher, while retaining the web app as the fallback when no native desktop entry exists.
 
-[Unreleased]: https://github.com/technicks89/Lyona/compare/v2026.11.0-beta.3...HEAD
-[2026.11.0-beta.3]: https://github.com/technicks89/Lyona/compare/v2026.11.0-beta.2...v2026.11.0-beta.3
+[Unreleased]: https://github.com/technicks89/Lyona/compare/v2026.12.0-beta.1...HEAD
+[2026.12.0-beta.1]: https://github.com/technicks89/Lyona/compare/v2026.11.0-beta.2...v2026.12.0-beta.1
 [2026.11.0-beta.2]: https://github.com/technicks89/Lyona/compare/v2026.11.0-beta.1...v2026.11.0-beta.2
 [2026.11.0-beta.1]: https://github.com/technicks89/Lyona/compare/v2026.10.0-beta.7...v2026.11.0-beta.1
 [2026.10.0-beta.7]: https://github.com/technicks89/Lyona/compare/v2026.10.0-beta.6...v2026.10.0-beta.7

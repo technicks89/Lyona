@@ -1,4 +1,4 @@
-VERSION = 2026.11.0-beta.3
+VERSION = 2026.12.0-beta.1
 
 PREFIX ?= /usr/local
 MANPREFIX ?= ${PREFIX}/share/man
