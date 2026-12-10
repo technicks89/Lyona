@@ -187,7 +187,7 @@ fi
 # actually exists where OverviewModel.qml expects it, with the signature that
 # call site actually uses (grown a fallbackScreenCount 4th argument, matching
 # windowsByTag()'s own).
-grep -Fq 'function groupByTag(windows, monitorWorkspaceRows, workspaceNames, fallbackScreenCount)' "$state/DwmStateWindows.js"
+grep -Fq 'function groupByTag(windows, monitorWorkspaceRows, workspaceNames, fallbackScreenCount, monitorTagMasks)' "$state/DwmStateWindows.js"
 
 # Keyboard navigation (Sync Sprint 8 S8-01, docs/sprints/completed/SYNC-SPRINT-8-OVERVIEW-INTERACTION.md):
 # the exact Keys.onPressed shape LauncherWindow.qml already has (arrows,
