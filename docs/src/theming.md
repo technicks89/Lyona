@@ -1,3 +1,10 @@
+---
+title: "Theming"
+description: "Change lyona's colours, borders, wallpaper, fonts, boot menu and compositor, from themes.toml or the Control Center."
+navLabel: "Theming"
+eyebrow: "Personalization"
+---
+
 # Theming
 
 Themes are defined in `~/.config/lyona/themes.toml`. Change the active theme and **save**
@@ -88,6 +95,13 @@ Each `[theme.name]` section sets colors for all components:
 Quickshell derives its opaque surfaces, text, borders, accent, success,
 warning, and danger colors from the active theme's existing dwm and terminal
 color keys.
+
+The terminal keys colour all three terminals `dwm-terminal` chooses between:
+Ghostty (`~/.config/ghostty/active-theme.ghostty`), kitty
+(`~/.config/kitty/active-theme.conf`) and xfce4-terminal (its xfconf
+settings). Open kitty and xfce4-terminal windows change at once; Ghostty takes
+the new colours in a new window, or in an open one after
+<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>,</kbd>.
 
 ---
 

@@ -1,3 +1,10 @@
+---
+title: "Troubleshooting"
+description: "Fix common problems: login, the panel, terminals, themes, keys, monitors, NVIDIA, suspend, the compositor and updates."
+navLabel: "Troubleshooting"
+eyebrow: "Get unstuck"
+---
+
 # Troubleshooting
 
 Run the dependency checker first — it covers most common issues:

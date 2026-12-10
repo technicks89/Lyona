@@ -1,0 +1,13 @@
+---
+// Every page, in order, to print.
+import DocsLayout from "../layouts/DocsLayout.astro";
+import { markdownPages as pages } from "../lib/pages";
+import { pageHtml } from "../lib/html";
+
+const bodies = await Promise.all(pages.map(pageHtml));
+---
+
+<DocsLayout title="Every page" eyebrow="To print">
+  <p class="print-note">Every page of the lyona documentation, in order. Print it from your browser.</p>
+  {pages.map((page, i) => <section class="print-page" id={page.slug} set:html={bodies[i]} />)}
+</DocsLayout>

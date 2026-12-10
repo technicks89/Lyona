@@ -1,3 +1,10 @@
+---
+title: "Configuration"
+description: "The files in ~/.config/lyona: live-reloading hotkeys, window rules, layouts, autostart, display profiles and the terminal."
+navLabel: "Configuration"
+eyebrow: "Make it yours"
+---
+
 # Configuration
 
 lyona keeps user configuration under

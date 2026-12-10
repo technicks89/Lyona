@@ -1,0 +1,13 @@
+---
+// The first page in SUMMARY.md, at the site's address, as dwm-titus does.
+import DocsLayout from "../layouts/DocsLayout.astro";
+import { pages } from "../lib/pages";
+import { pageHtml } from "../lib/html";
+
+const page = pages[0];
+const html = await pageHtml(page);
+---
+
+<DocsLayout page={page}>
+  <Fragment set:html={html} />
+</DocsLayout>

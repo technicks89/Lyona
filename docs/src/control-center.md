@@ -1,3 +1,10 @@
+---
+title: "Control Center"
+description: "System Health, quick actions, appearance, power settings, defaults, startup apps and panel widgets in the Control Center."
+navLabel: "Control Center"
+eyebrow: "Everyday controls"
+---
+
 # Control Center
 
 The Control Center is a single-card anchored Quickshell menu for launching

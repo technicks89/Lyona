@@ -1288,6 +1288,14 @@ check-session-launch:
 check-gtk-theme: ${TOML_TOOL}
 	tests/test-lyona-gtk-theme.sh
 
+# The documentation site (#558): palette.css is written from themes.toml.
+.PHONY: docs-palette check-docs
+docs-palette:
+	scripts/docs-palette
+
+check-docs:
+	/usr/bin/python3 tests/test-docs-site.py
+
 check-app-palettes: ${TOML_TOOL}
 	/usr/bin/python3 tests/test-app-palettes.py
 
@@ -1987,6 +1995,7 @@ check:
 	$(MAKE) check-shell-contracts
 	$(MAKE) check-gtk-theme
 	$(MAKE) check-app-palettes
+	$(MAKE) check-docs
 	$(MAKE) check-qt-palette-xvfb
 	$(MAKE) check-window-thumb-xvfb
 	$(MAKE) check-overview-thumbnails-xvfb

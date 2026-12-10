@@ -12,8 +12,8 @@ use `make native` for published binaries.
 5. Run `scripts/run-tests make check-arch-packages` on Arch Linux.
 6. Run `scripts/run-tests make check-quickshell-qml check-quickshell-health-xvfb
    check-quickshell-settings-xvfb` when QML changed.
-7. Run `scripts/run-tests mdbook build docs` when published documentation
-   changed.
+7. Run `scripts/run-tests make check-docs`, then `npm --prefix docs ci` and
+   `npm --prefix docs run build`, when published documentation changed.
 8. Run `scripts/run-tests make release-check` and confirm the artifact is named
    `release/lyona-VERSION.tar.gz`. When the release ships an installer
    image, build it per "Arch installer ISO" below and confirm it is named

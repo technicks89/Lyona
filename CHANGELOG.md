@@ -71,6 +71,20 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Changed
 
+- The documentation site is built with Astro instead of mdBook, as the
+  dwm-titus site is, and takes that site's layout and stylesheet (MIT, credited
+  in the files) in lyona's own words and colours (#558): a near-black page in
+  dark mode, serif headings, a numbered page list with search, a "Start here"
+  line above each page, previous and next links, and a page with every page, to
+  print. The pages are in that site's order too (Updates before Settings),
+  with its short sidebar labels and a description and label at the top of each
+  page, and a Development Progress page tells how lyona got here, laid out like
+  that site's. The colours come from the Tokyo Night and Tokyo Night Day palettes in
+  `themes.toml` (`make docs-palette` writes them; `make check-docs` fails when
+  they are out of date or below WCAG AA contrast). Page addresses
+  (`install.html`) are unchanged. Building the site needs Node.js:
+  `npm --prefix docs ci && npm --prefix docs run build`. The pages now also cover
+  how the nine tags are shared between monitors and the laptop lid behaviour.
 - Multi-monitor: when the 9 workspaces don't split evenly, the leftover ones
   now go to the main monitor first, so it never has fewer than another
   monitor. 2 monitors are now 1-5 / 6-9 (was 1-4 / 5-9), and 4 monitors

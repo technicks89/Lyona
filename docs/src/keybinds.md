@@ -1,3 +1,10 @@
+---
+title: "Keybindings"
+description: "Every default key: launchers, windows, layouts, tags, monitors, screenshots, media and the session, and how to change them."
+navLabel: "Keybindings"
+eyebrow: "Reference"
+---
+
 # Keybindings
 
 > Press <kbd>Super</kbd> + <kbd>/</kbd> inside dwm to open a live Quickshell

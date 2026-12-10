@@ -1,3 +1,10 @@
+---
+title: "How lyona Works"
+description: "A plain guide to the window manager, the Quickshell panel, live configuration, the helper commands and multi-monitor behaviour."
+navLabel: "How It Works"
+eyebrow: "Under the hood"
+---
+
 # How lyona Works
 
 lyona uses a maintained fork of

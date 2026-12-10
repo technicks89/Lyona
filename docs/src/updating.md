@@ -1,3 +1,10 @@
+---
+title: "Updating and Rollback"
+description: "Keep lyona and everything installed current with lyona-update and lyona-upgrade-all, and roll an update back."
+navLabel: "Updates"
+eyebrow: "Stay current"
+---
+
 # Updating and Rollback
 
 lyona updates itself in place from release tarballs, either through
