@@ -1345,6 +1345,7 @@ priv_log=$work/priv.log
 	printf "trusted_root_helper() { printf '%%s\\n' /bin/true; }\n"
 	printf "write_status_file() { printf 'status %%s %%s\\n' \"\$4\" \"\$5\" >>\"\$DWM_TEST_PRIV_LOG\"; }\n"
 	extract_function run_privileged
+	extract_function optional_privileged_unavailable
 	extract_function cancel_privileged
 } >"$priv_probe"
 for tool in pkexec sudo; do
@@ -1420,6 +1421,17 @@ run_optional_priv 0 ''
 assert_equals "$(printf 'sudo -n\nreturned 4')" "$(cat "$priv_log")" "an optional step with no agent and no terminal"
 run_optional_priv 0 ':0'
 assert_equals "$(printf 'pkexec\nreturned 0')" "$(cat "$priv_log")" "an optional step authorized"
+# #569: the headers installed, a cancelled install says so instead of nothing
+# was changed.
+: >"$priv_log"
+status=0
+# shellcheck disable=SC2016 # expanded by the inner bash
+PATH="$bin_dir:$PATH" DWM_TEST_PRIV_LOG="$priv_log" DWM_TEST_PKEXEC_STATUS=126 DISPLAY=:0 \
+	bash -c '. "$1"; upgrade_all_installed="tomlplusplus cli11"; run_privileged install-system release' \
+	bash "$priv_probe" </dev/null >/dev/null 2>&1 || status=$?
+assert_equals 4 "$status" "the exit status of a cancel after the headers were installed"
+assert_equals "$(printf "pkexec\nstatus cancelled Update cancelled: authorization was not given. Only lyona-upgrade-all's build packages were installed (tomlplusplus cli11); nothing else was changed.")" \
+	"$(cat "$priv_log")" "a cancel after the headers were installed"
 
 # #569: install_upgrade_all_packages, run once the update is confirmed: through
 # the root helper, then the staged tree built again so it has
@@ -1439,21 +1451,21 @@ run_pkg() { # MISSING PRIV_STATUS STILL_MISSING
 	: >"$pkg_log"
 	# shellcheck disable=SC2016 # expanded by the inner bash
 	DWM_TEST_PKG_LOG="$pkg_log" DWM_TEST_PRIV_STATUS="$2" DWM_TEST_STILL_MISSING="$3" \
-		bash -c '. "$1"; upgrade_all_missing=$2 upgrade_all_note=note privileged_optional=false status_target=v
+		bash -c '. "$1"; upgrade_all_missing=$2 upgrade_all_note=note upgrade_all_installed= privileged_optional=false status_target=v
 			install_upgrade_all_packages /staging
-			printf "after optional=%s missing=%s note=%s\n" "$privileged_optional" "$upgrade_all_missing" "$upgrade_all_note" >>"$DWM_TEST_PKG_LOG"' \
+			printf "after optional=%s missing=%s note=%s installed=%s\n" "$privileged_optional" "$upgrade_all_missing" "$upgrade_all_note" "$upgrade_all_installed" >>"$DWM_TEST_PKG_LOG"' \
 		bash "$pkg_probe" "$1" 2>/dev/null
 }
 run_pkg '' 0 '' || fail 'install_upgrade_all_packages failed with nothing to install'
-assert_equals 'after optional=false missing= note=note' "$(cat "$pkg_log")" 'nothing missing: nothing installed or built'
+assert_equals 'after optional=false missing= note=note installed=' "$(cat "$pkg_log")" 'nothing missing: nothing installed or built'
 run_pkg 'tomlplusplus cli11' 0 '' || fail 'install_upgrade_all_packages failed'
-assert_equals "$(printf 'priv install-build-packages tomlplusplus cli11 optional=true\nmake -C /staging all\nafter optional=false missing= note=')" \
+assert_equals "$(printf 'priv install-build-packages tomlplusplus cli11 optional=true\nmake -C /staging all\nafter optional=false missing= note= installed=tomlplusplus cli11')" \
 	"$(cat "$pkg_log")" 'installed: the staged tree is built again and the note dropped'
 run_pkg 'cli11' 4 '' || fail 'a refused package install ended the update'
-assert_equals "$(printf 'priv install-build-packages cli11 optional=true\nafter optional=false missing=cli11 note=note')" \
+assert_equals "$(printf 'priv install-build-packages cli11 optional=true\nafter optional=false missing=cli11 note=note installed=')" \
 	"$(cat "$pkg_log")" 'refused: nothing built, the note kept'
 run_pkg 'cli11' 0 'cli11' || fail 'packages still missing ended the update'
-assert_equals "$(printf 'priv install-build-packages cli11 optional=true\nafter optional=false missing=cli11 note=note')" \
+assert_equals "$(printf 'priv install-build-packages cli11 optional=true\nafter optional=false missing=cli11 note=note installed=')" \
 	"$(cat "$pkg_log")" 'still missing: nothing built, the note kept'
 # Installed after the confirmation, before anything is backed up or installed.
 confirmed_at=$(body_of cmd_apply | grep -n 'Install %s over the running system' | head -n1 | cut -d: -f1)

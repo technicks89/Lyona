@@ -102,6 +102,9 @@ desktop_packages_note=
 # update is confirmed, and the note the outcome carries if they still are not.
 upgrade_all_missing=
 upgrade_all_note=
+# The packages install_upgrade_all_packages had pacman install, so a later
+# cancel does not say nothing was changed.
+upgrade_all_installed=
 log_file=$state_home/lyona/update.log
 
 # An apply restarts Quickshell (and rollback now does too, see cmd_rollback),
@@ -684,7 +687,8 @@ optional_privileged_unavailable() {
 	return 1
 }
 
-# The privileged step was not authorized: nothing was changed. Recorded as
+# The privileged step was not authorized: nothing was changed, but for the
+# headers install_upgrade_all_packages installed, if it did. Recorded as
 # cancelled, not failed, and exits 4, which the shell shows as a cancel. An
 # optional step only says so, and the update goes on.
 cancel_privileged() {
@@ -692,12 +696,15 @@ cancel_privileged() {
 		warn "authorization was not given for this step; the update goes on without it"
 		return 0
 	fi
-	local what=Update
+	local what=Update changed='Nothing was changed.'
 	[[ ${status_operation:-apply} != rollback ]] || what=Rollback
+	# The headers are installed before the install's own prompt (#569).
+	[[ -z ${upgrade_all_installed:-} ]] ||
+		changed="Only lyona-upgrade-all's build packages were installed ($upgrade_all_installed); nothing else was changed."
 	status_written=true
 	write_status_file "${status_phase:-idle}" "${status_detail:-}" "${status_target:-}" cancelled \
-		"$what cancelled: authorization was not given. Nothing was changed."
-	warn "$what cancelled: authorization was not given. Nothing was changed."
+		"$what cancelled: authorization was not given. $changed"
+	warn "$what cancelled: authorization was not given. $changed"
 	exit 4
 }
 
@@ -812,7 +819,7 @@ check_release_packages() {
 # without lyona-upgrade-all, as before.
 # Arguments: STAGING_DIR.
 install_upgrade_all_packages() {
-	local staging=$1 status=0 missing
+	local staging=$1 status=0 missing package
 	local -a packages=()
 	[[ -n $upgrade_all_missing ]] || return 0
 	read -ra packages <<<"$upgrade_all_missing"
@@ -828,6 +835,11 @@ install_upgrade_all_packages() {
 		return 0
 	fi
 	missing=$(missing_packages "$staging/scripts/dwm-packages.sh" build-upgrade-all) || missing=$upgrade_all_missing
+	# What pacman did install: those no longer missing.
+	for package in "${packages[@]}"; do
+		[[ " $missing " == *" $package "* ]] ||
+			upgrade_all_installed+="${upgrade_all_installed:+ }$package"
+	done
 	if [[ -n $missing ]]; then
 		warn "still not installed: $missing; this update leaves lyona-upgrade-all out"
 		upgrade_all_missing=$missing
