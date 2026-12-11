@@ -781,6 +781,12 @@ profile is not recorded. Item 4 matches the file name part: releases list assets
 their build path, so `$2 == want` would have broken them. Evidence:
 `docs/evidence/s12-11-install-update.md`.
 
+**Exception (2026-12-10, decided with the maintainer):** an update installs
+`lyona-upgrade-all`'s two headers, `tomlplusplus` and `cli11`, when they are
+missing, through `lyona-update-root install-build-packages`, which installs only
+those, on their own polkit prompt (D-37's amendment, #569). Every other missing
+package is still refused or warned about as above.
+
 1. **Partial upgrade.** `install.sh:418` runs `sudo pacman -Sy` after enabling
    multilib, and later installs with `pacman -S --needed`
    (`scripts/dwm-utils.sh:26-28`). Arch does not support `-Sy` without `-u`.

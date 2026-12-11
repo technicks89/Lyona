@@ -639,9 +639,10 @@ missing_terminals=$(bash -c '. "$1" && dwm_packages arch terminal-primary' bash 
 	grep -Fx -e ghostty -e tmux | paste -sd ' ' -)
 assert_contains "$work/err" "terminal packages not installed (Super+X opens another terminal): $missing_terminals"
 assert_contains "$work/err" "install them with: sudo pacman -S --needed $missing_terminals"
-# #569: lyona-upgrade-all's headers only warn too (an install from before it
-# has not got them, and its own lyona-update does not ask for them). The one
-# build here that includes lyona-upgrade-all: the release builds it.
+# #569: lyona-upgrade-all's headers never block the update (an install from
+# before it has not got them): once the update is confirmed, it installs them
+# itself (install_upgrade_all_packages, below), which a dry run only names. The
+# one build here that includes lyona-upgrade-all: the release builds it.
 printf 'cli11\n' >"$work/pacman-missing"
 # Compilers exported in the caller's shell stay out of the staging build, which
 # is compared with the root helper's, built with the Makefile's own: with these
@@ -651,8 +652,8 @@ status=$(CC=false CXX=false CFLAGS=-DLYONA_NOT_THIS WITH_UPGRADE_ALL=auto apply_
 	fail 'missing lyona-upgrade-all headers blocked the update'
 }
 assert_string_contains "$status" "$(printf 'complete\tapply-dry-run')"
-assert_contains "$work/err" 'build packages not installed (lyona-upgrade-all is left out): cli11'
-assert_contains "$work/err" 'install them with: sudo pacman -S --needed cli11 (the next update builds it)'
+assert_contains "$work/err" 'build packages not installed: cli11; once you confirm, the update installs them (authentication required) and builds lyona-upgrade-all'
+assert_string_contains "$status" "dry run: would install lyona-upgrade-all's build packages (cli11) and build it"
 [ -x "$state_home/lyona/updates/$source_version/lyona-upgrade-all/build/lyona-upgrade-all" ] ||
 	fail 'the staged release did not build lyona-upgrade-all'
 : >"$work/pacman-missing"
@@ -1130,20 +1131,38 @@ grep -B3 'verify_release_signature "$verified_tarball" "$verified_bundle"' "$roo
 	fail 'install-system does not verify the signature on root'"'"'s own copy'
 # One polkit action per subcommand, none for the bare helper path.
 policy=$repo/config/polkit/com.lyona.update.policy
-assert_equals 4 "$(grep -c '<action id=' "$policy")" "update polkit actions"
-assert_equals 4 "$(grep -c 'policykit.exec.argv1' "$policy")" "update polkit actions tied to a subcommand"
+assert_equals 5 "$(grep -c '<action id=' "$policy")" "update polkit actions"
+assert_equals 5 "$(grep -c 'policykit.exec.argv1' "$policy")" "update polkit actions tied to a subcommand"
 # #334: the downgrade prompt refers to what the user saw, not to a terminal
 # warning they did not.
 grep -Fq "the update's progress names both versions" "$policy" ||
 	fail 'the downgrade action does not say where both versions were named'
 assert_not_contains "$policy" 'lyona-update named both'
-for sub in install-system restore-system install-unverified install-downgrade; do
+for sub in install-system restore-system install-unverified install-downgrade install-build-packages; do
 	grep -Fq "exec.argv1\">$sub</annotate>" "$policy" || fail "no polkit action for $sub"
 done
 grep -A2 'com.lyona.update.unverified' "$policy" | grep -q 'NOT verified' ||
 	fail 'the unverified action does not say so'
 grep -A2 'com.lyona.update.downgrade' "$policy" | grep -q 'OLDER' ||
 	fail 'the downgrade action does not say so (#327)'
+# #569: install-build-packages installs only lyona-upgrade-all's headers, the
+# release's build-upgrade-all group, from a list of its own, with no database
+# refresh (a partial upgrade) and through a pacman it checks.
+# shellcheck disable=SC2016 # expanded by the child bash
+upgrade_all_group=$(bash -c '. "$1" && dwm_packages arch build-upgrade-all' bash "$repo/scripts/dwm-packages.sh" | paste -sd ' ' -)
+grep -Fxq "readonly -a upgrade_all_build_packages=($upgrade_all_group)" "$root_helper" ||
+	fail "the root helper's package list is not the build-upgrade-all group ($upgrade_all_group)"
+# shellcheck disable=SC2016 # the literal text of the helper
+grep -Fq '"$pacman_path" -S --needed --noconfirm -- "$@"' "$root_helper" ||
+	fail 'install-build-packages does not install with pacman -S --needed'
+if grep -Eq 'pacman_path"? -S[a-z]*y' "$root_helper"; then
+	fail 'install-build-packages refreshes the package databases (a partial upgrade)'
+fi
+# shellcheck disable=SC2016 # the literal text of the helper
+grep -Fq 'trusted_file "$pacman_path"' "$root_helper" || fail 'the root helper does not check pacman'
+grep -Fxq 'readonly pacman_path=/usr/bin/pacman' "$root_helper" || fail 'the root helper takes pacman from PATH'
+grep -A2 'com.lyona.update.packages' "$policy" | grep -q 'tomlplusplus and cli11' ||
+	fail 'the packages action does not name the packages'
 # #280 VM: the privileged helpers carry no install path but @PREFIX@. The update
 # check of a release before 2026.10.0-beta.6 fills in only @PREFIX@ in its
 # expected copy, so any other placeholder made every update a "MISMATCH";
@@ -1168,7 +1187,7 @@ assert_equals 1 "$(body_of cmd_rollback | grep -c '"$backup_dir/install.state" "
 	"install.state restore in cmd_rollback"
 # #521: a success that needs a logout says so in the status note, for the pane.
 # shellcheck disable=SC2016 # the literal source text
-assert_equals 1 "$(body_of cmd_apply | grep -c '"$(session_restart_note)${desktop_packages_note:+ $desktop_packages_note}"')" \
+assert_equals 1 "$(body_of cmd_apply | grep -c '"$(session_restart_note)${desktop_packages_note:+ $desktop_packages_note}${upgrade_all_note:+ $upgrade_all_note}"')" \
 	"apply passes the session restart note"
 # shellcheck disable=SC2016 # the literal source text
 assert_equals 1 "$(body_of cmd_rollback | grep -c '"$(session_restart_note)${rollback_note:+ $rollback_note}"')" \
@@ -1383,6 +1402,67 @@ assert_equals sudo "$(cat "$priv_log")" "escalation with no graphical session"
 # unless it needs no password.
 if run_priv 0 ''; then fail 'an escalation with no agent and no terminal succeeded'; fi
 assert_equals 'sudo -n' "$(cat "$priv_log")" "no sudo prompt without a terminal"
+# #569: an optional step (lyona-upgrade-all's headers) refused or impossible to
+# authorize returns 4 to its caller: nothing recorded as cancelled, the update
+# not ended.
+run_optional_priv() { # PKEXEC_STATUS DISPLAY
+	: >"$priv_log"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	PATH="$bin_dir:$PATH" DWM_TEST_PRIV_LOG="$priv_log" DWM_TEST_PKEXEC_STATUS="$1" DISPLAY="$2" \
+		bash -c '. "$1"; privileged_optional=true; status=0; run_privileged install-build-packages cli11 || status=$?; printf "returned %s\n" "$status" >>"$DWM_TEST_PRIV_LOG"' \
+		bash "$priv_probe" </dev/null >/dev/null 2>&1
+}
+for pkexec_status in 126 127; do
+	run_optional_priv "$pkexec_status" ':0'
+	assert_equals "$(printf 'pkexec\nreturned 4')" "$(cat "$priv_log")" "an optional step refused (pkexec $pkexec_status)"
+done
+run_optional_priv 0 ''
+assert_equals "$(printf 'sudo -n\nreturned 4')" "$(cat "$priv_log")" "an optional step with no agent and no terminal"
+run_optional_priv 0 ':0'
+assert_equals "$(printf 'pkexec\nreturned 0')" "$(cat "$priv_log")" "an optional step authorized"
+
+# #569: install_upgrade_all_packages, run once the update is confirmed: through
+# the root helper, then the staged tree built again so it has
+# lyona-upgrade-all; refused, or the packages still missing, the update goes on
+# without it and keeps the note.
+pkg_probe=$work/pkg-probe.sh
+pkg_log=$work/pkg.log
+{
+	printf "warn() { printf '%%s\\n' \"\$*\" >&2; }\ndie() { warn \"\$*\"; exit 1; }\n"
+	printf "write_status() { :; }\n"
+	printf "run_privileged() { printf 'priv %%s optional=%%s\\n' \"\$*\" \"\$privileged_optional\" >>\"\$DWM_TEST_PKG_LOG\"; return \"\$DWM_TEST_PRIV_STATUS\"; }\n"
+	printf "missing_packages() { printf '%%s' \"\${DWM_TEST_STILL_MISSING:-}\"; }\n"
+	printf "staging_make() { printf 'make %%s\\n' \"\$*\" >>\"\$DWM_TEST_PKG_LOG\"; }\n"
+	extract_function install_upgrade_all_packages
+} >"$pkg_probe"
+run_pkg() { # MISSING PRIV_STATUS STILL_MISSING
+	: >"$pkg_log"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	DWM_TEST_PKG_LOG="$pkg_log" DWM_TEST_PRIV_STATUS="$2" DWM_TEST_STILL_MISSING="$3" \
+		bash -c '. "$1"; upgrade_all_missing=$2 upgrade_all_note=note privileged_optional=false status_target=v
+			install_upgrade_all_packages /staging
+			printf "after optional=%s missing=%s note=%s\n" "$privileged_optional" "$upgrade_all_missing" "$upgrade_all_note" >>"$DWM_TEST_PKG_LOG"' \
+		bash "$pkg_probe" "$1" 2>/dev/null
+}
+run_pkg '' 0 '' || fail 'install_upgrade_all_packages failed with nothing to install'
+assert_equals 'after optional=false missing= note=note' "$(cat "$pkg_log")" 'nothing missing: nothing installed or built'
+run_pkg 'tomlplusplus cli11' 0 '' || fail 'install_upgrade_all_packages failed'
+assert_equals "$(printf 'priv install-build-packages tomlplusplus cli11 optional=true\nmake -C /staging all\nafter optional=false missing= note=')" \
+	"$(cat "$pkg_log")" 'installed: the staged tree is built again and the note dropped'
+run_pkg 'cli11' 4 '' || fail 'a refused package install ended the update'
+assert_equals "$(printf 'priv install-build-packages cli11 optional=true\nafter optional=false missing=cli11 note=note')" \
+	"$(cat "$pkg_log")" 'refused: nothing built, the note kept'
+run_pkg 'cli11' 0 'cli11' || fail 'packages still missing ended the update'
+assert_equals "$(printf 'priv install-build-packages cli11 optional=true\nafter optional=false missing=cli11 note=note')" \
+	"$(cat "$pkg_log")" 'still missing: nothing built, the note kept'
+# Installed after the confirmation, before anything is backed up or installed.
+confirmed_at=$(body_of cmd_apply | grep -n 'Install %s over the running system' | head -n1 | cut -d: -f1)
+# shellcheck disable=SC2016 # the literal text of the script
+packages_at=$(body_of cmd_apply | grep -n 'install_upgrade_all_packages "$staging_dir"' | head -n1 | cut -d: -f1)
+backup_at=$(body_of cmd_apply | grep -n '^[[:space:]]*backup_live_install$' | head -n1 | cut -d: -f1)
+[ -n "$confirmed_at" ] && [ -n "$packages_at" ] && [ -n "$backup_at" ] &&
+	[ "$packages_at" -gt "$confirmed_at" ] && [ "$backup_at" -gt "$packages_at" ] ||
+	fail "the headers are not installed between the confirmation and the backup ($confirmed_at, $packages_at, $backup_at)"
 
 # ── --help / usage ───────────────────────────────────────────────────────
 status=$(run_update --help)

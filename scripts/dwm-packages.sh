@@ -31,7 +31,9 @@ dwm_packages() {
 		# lyona-upgrade-all's headers (#569): a group of their own, not in
 		# `build`, which an installed lyona-update from before #569 requires
 		# of the release it updates to. Without them the build leaves
-		# lyona-upgrade-all out with a warning; a new install requires them.
+		# lyona-upgrade-all out with a warning; a new install requires them,
+		# and lyona-update installs them once the update is confirmed
+		# (lyona-update-root's install-build-packages names them too).
 		printf '%s\n' tomlplusplus cli11
 		;;
 	arch:x11)

@@ -160,6 +160,12 @@ log_file=$state_home/lyona/update.log
 readonly make_path=/usr/bin/make
 trusted_file "$make_path" || die "a trusted make ($make_path) is needed"
 
+# lyona-upgrade-all's headers (#569), the one set of packages this helper
+# installs (install-build-packages below), named here and never taken from the
+# caller or the release. pacman is a fixed path checked like make.
+readonly pacman_path=/usr/bin/pacman
+readonly -a upgrade_all_build_packages=(tomlplusplus cli11)
+
 # System backups are made and kept by this helper, in a directory only root can
 # read or write (Sync Sprint 12 S12-01). A rollback names a backup by its id; it
 # never hands root an archive the invoking user could have written, so what a
@@ -607,6 +613,28 @@ install-system | install-unverified | install-downgrade)
 		;;
 	esac
 	;;
+# lyona-update installs lyona-upgrade-all's headers once, when a system from
+# before #569 has not got them: the one exception to Sync Sprint 12 S12-11
+# ("refuse and show the fix, no privileged package installation"), decided with
+# the maintainer on 2026-12-10, since nothing else would ever give such a system
+# lyona-upgrade-all. Only the packages upgrade_all_build_packages names, each
+# matched whole; -S with no database refresh (never -Sy), so it cannot make a
+# partial upgrade, and --needed, so an installed one is left alone.
+install-build-packages)
+	shift
+	(($# > 0)) || die "install-build-packages requires the packages to install"
+	for package in "$@"; do
+		allowed=false
+		for known in "${upgrade_all_build_packages[@]}"; do
+			[[ $package == "$known" ]] && allowed=true
+		done
+		[[ $allowed == true ]] ||
+			die "install-build-packages installs only ${upgrade_all_build_packages[*]}, not: $package"
+	done
+	trusted_file "$pacman_path" || die "a trusted pacman ($pacman_path) is needed"
+	env -i PATH=/usr/bin:/bin LANG=C.UTF-8 "$pacman_path" -S --needed --noconfirm -- "$@" ||
+		die "pacman could not install $*"
+	;;
 restore-system)
 	[[ $# == 2 ]] || die "restore-system requires a backup id"
 	backup_id=$2
@@ -793,6 +821,6 @@ restore-system)
 	log_outcome restore-system unknown "$backup_id" succeeded
 	;;
 *)
-	die "usage: lyona-update-root install-system release ... | restore-system BACKUP_ID"
+	die "usage: lyona-update-root install-system release ... | restore-system BACKUP_ID | install-build-packages PACKAGE..."
 	;;
 esac

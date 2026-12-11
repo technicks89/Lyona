@@ -52,7 +52,9 @@ Usage: lyona-update check       [--channel stable|preview] [--json]
        lyona-update set-channel stable|preview
 
 Updates lyona itself, from its GitHub releases. Packages are updated by
-pacman, yay or Settings > System, not by this.
+pacman, yay or Settings > System, not by this; the one exception is the two
+packages lyona-upgrade-all is built with, which apply installs, on their own
+prompt, when a system installed before lyona-upgrade-all lacks them.
 
   check        Says whether a newer lyona is published on your channel.
   apply        Downloads, verifies and installs a release (the newest on
@@ -95,6 +97,11 @@ status_file=$state_home/lyona/update.status
 # Set by check_release_packages when desktop packages are missing: how to
 # install them, carried to the outcome Settings and the notification show.
 desktop_packages_note=
+# Set by check_release_packages when lyona-upgrade-all's headers are missing
+# (#569): the packages, which install_upgrade_all_packages installs once the
+# update is confirmed, and the note the outcome carries if they still are not.
+upgrade_all_missing=
+upgrade_all_note=
 log_file=$state_home/lyona/update.log
 
 # An apply restarts Quickshell (and rollback now does too, see cmd_rollback),
@@ -635,6 +642,10 @@ trusted_root_helper() {
 # is no terminal, so a refused prompt is a cancel too, not a reason to try
 # sudo, which could only fail with errors about terminals and askpass helpers
 # (#326).
+# With privileged_optional=true the step is one the update goes on without
+# (lyona-upgrade-all's headers, #569): a refused or impossible authorization
+# returns 4 to the caller instead of ending the update.
+privileged_optional=false
 run_privileged() {
 	local helper pkexec_status=0
 	helper=$(trusted_root_helper) || die "trusted privileged update helper is unavailable"
@@ -642,24 +653,45 @@ run_privileged() {
 		pkexec "$helper" "$@" || pkexec_status=$?
 		case $pkexec_status in
 		0) return 0 ;;
-		126) cancel_privileged ;;
+		126)
+			cancel_privileged
+			return 4
+			;;
 		127)
-			[[ -t 0 ]] || cancel_privileged
+			[[ -t 0 ]] || {
+				cancel_privileged
+				return 4
+			}
 			warn "pkexec could not authorize or run this step; falling back to sudo"
 			;;
 		*) return "$pkexec_status" ;;
 		esac
 	fi
-	command -v sudo >/dev/null 2>&1 ||
-		die "neither a polkit agent nor sudo is available to complete this step"
-	[[ -t 0 ]] || sudo -n true 2>/dev/null ||
-		die "authorization is needed and there is no polkit agent or terminal to ask on; run lyona-update from a terminal"
+	if ! command -v sudo >/dev/null 2>&1; then
+		optional_privileged_unavailable "neither a polkit agent nor sudo is available to complete this step" || return 4
+	fi
+	if ! [[ -t 0 ]] && ! sudo -n true 2>/dev/null; then
+		optional_privileged_unavailable "authorization is needed and there is no polkit agent or terminal to ask on; run lyona-update from a terminal" || return 4
+	fi
 	sudo "$helper" "$@"
 }
 
+# The step cannot be authorized at all: the end of the update, or, for an
+# optional step, a warning and a false return the caller turns into 4.
+optional_privileged_unavailable() {
+	[[ ${privileged_optional:-false} == true ]] || die "$1"
+	warn "$1"
+	return 1
+}
+
 # The privileged step was not authorized: nothing was changed. Recorded as
-# cancelled, not failed, and exits 4, which the shell shows as a cancel.
+# cancelled, not failed, and exits 4, which the shell shows as a cancel. An
+# optional step only says so, and the update goes on.
 cancel_privileged() {
+	if [[ ${privileged_optional:-false} == true ]]; then
+		warn "authorization was not given for this step; the update goes on without it"
+		return 0
+	fi
 	local what=Update
 	[[ ${status_operation:-apply} != rollback ]] || what=Rollback
 	status_written=true
@@ -747,15 +779,16 @@ check_release_packages() {
 		warn "desktop packages not installed (features that use them stay unavailable): $missing"
 		warn "install them with: sudo pacman -S --needed $missing"
 	fi
-	# lyona-upgrade-all's headers (#569): without them the release builds and
-	# installs everything else, and leaves lyona-upgrade-all out. Not required:
-	# an install from before #569 has not got them.
+	# lyona-upgrade-all's headers (#569): an install from before #569 has not
+	# got them. Not required, so the check never blocks the update: once it
+	# is confirmed, install_upgrade_all_packages installs them; until then,
+	# and if that fails, the build leaves lyona-upgrade-all out.
 	missing=$(missing_packages "$map" build-upgrade-all) ||
 		die "could not check which packages are installed (pacman -T failed)"
 	if [[ -n $missing ]]; then
-		desktop_packages_note+="${desktop_packages_note:+ }lyona-upgrade-all is not built without its headers: $missing. Install them with: sudo pacman -S --needed $missing; the next update builds it."
-		warn "build packages not installed (lyona-upgrade-all is left out): $missing"
-		warn "install them with: sudo pacman -S --needed $missing (the next update builds it)"
+		upgrade_all_missing=$missing
+		upgrade_all_note="lyona-upgrade-all is not built without its headers: $missing. Install them with: sudo pacman -S --needed $missing; the next update builds it."
+		warn "build packages not installed: $missing; once you confirm, the update installs them (authentication required) and builds lyona-upgrade-all"
 	fi
 	# The terminals dwm-terminal chooses between (#552): Super+X opens
 	# dwm-terminal, which falls back to another installed terminal without them.
@@ -766,6 +799,46 @@ check_release_packages() {
 		warn "terminal packages not installed (Super+X opens another terminal): $missing"
 		warn "install them with: sudo pacman -S --needed $missing"
 	fi
+}
+
+# lyona-upgrade-all's headers, installed by the update itself (#569): a system
+# from before #569 has not got them, and its own lyona-update only warned, so
+# this is the one place an update installs packages (the exception to S12-11,
+# decided with the maintainer on 2026-12-10). After the update is confirmed,
+# through the root helper, which installs only these packages, on their own
+# prompt; then the staged tree is built again, so it has lyona-upgrade-all as
+# the root helper's build will, and the installed files match it. Best effort:
+# refused, or pacman failing, leaves the warning, and the update goes on
+# without lyona-upgrade-all, as before.
+# Arguments: STAGING_DIR.
+install_upgrade_all_packages() {
+	local staging=$1 status=0 missing
+	local -a packages=()
+	[[ -n $upgrade_all_missing ]] || return 0
+	read -ra packages <<<"$upgrade_all_missing"
+	status_phase=installing status_detail="Installing lyona-upgrade-all's build packages (authentication required)"
+	write_status "$status_phase" "$status_detail" "$status_target" pending ''
+	warn "$status_detail: $upgrade_all_missing"
+	privileged_optional=true
+	run_privileged install-build-packages "${packages[@]}" || status=$?
+	privileged_optional=false
+	if ((status != 0)); then
+		warn "lyona-upgrade-all's build packages were not installed; this update leaves lyona-upgrade-all out"
+		warn "install them with: sudo pacman -S --needed $upgrade_all_missing (the next update builds it)"
+		return 0
+	fi
+	missing=$(missing_packages "$staging/scripts/dwm-packages.sh" build-upgrade-all) || missing=$upgrade_all_missing
+	if [[ -n $missing ]]; then
+		warn "still not installed: $missing; this update leaves lyona-upgrade-all out"
+		upgrade_all_missing=$missing
+		return 0
+	fi
+	upgrade_all_missing='' upgrade_all_note=''
+	status_phase=building status_detail="Building lyona-upgrade-all"
+	write_status "$status_phase" "$status_detail" "$status_target" pending ''
+	warn "$status_detail"
+	staging_make -C "$staging" all ||
+		die "lyona-upgrade-all failed to build for $requested_version; the live install is untouched"
 }
 
 # Arguments: MAP GROUP.... Prints the named groups' packages that are not
@@ -1081,6 +1154,8 @@ cmd_apply() {
 		# "building" status this same call just wrote rather than leaving a
 		# stale pending record for a build that already finished.
 		rm -f "$status_file"
+		[[ -z $upgrade_all_missing ]] ||
+			printf "dry run: would install lyona-upgrade-all's build packages (%s) and build it\\n" "$upgrade_all_missing"
 		printf 'dry run: would back up the live install, then write:\n'
 		printf '  %s/bin (system commands and dwm)\n' "$PREFIX"
 		printf '  %s/libexec/lyona (privileged helpers)\n' "$PREFIX"
@@ -1106,6 +1181,8 @@ cmd_apply() {
 			;;
 		esac
 	fi
+
+	install_upgrade_all_packages "$staging_dir"
 
 	# shellcheck source=scripts/lyona-install-verify.sh
 	LYONA_INSTALL_REPO_DIR=$staging_dir . "$lyona_lib/lyona-install-verify.sh"
@@ -1175,7 +1252,7 @@ cmd_apply() {
 	rm -f -- "$updates_root"/lyona-*.sigstore.json
 	status_written=true
 	write_status restarting 'Update complete' "$status_target" succeeded \
-		"$(session_restart_note)${desktop_packages_note:+ $desktop_packages_note}"
+		"$(session_restart_note)${desktop_packages_note:+ $desktop_packages_note}${upgrade_all_note:+ $upgrade_all_note}"
 	trap - EXIT
 	printf 'complete\tapply\t%s\n' "$requested_version"
 }

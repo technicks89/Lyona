@@ -113,16 +113,22 @@ lyona-cachyos sync-packagekit` (see "CachyOS repositories and kernel" in
 ## Updating everything: lyona-upgrade-all
 
 A new install has `lyona-upgrade-all`, which replaced Topgrade in this
-release; an update builds it when its two header packages are installed (below). Run it in a terminal to update everything it finds, in one go.
+release. Run it in a terminal to update everything it finds, in one go.
 
 **Updated from an earlier release and the command is missing?** It is built
-from source and needs two header packages. Without them the update installs
-everything else and leaves it out; the update from 2026.11.0-beta.2 does not
-say so, later ones do. Install them, and the next update builds it:
+from source and needs two header packages, `tomlplusplus` and `cli11`. An
+update from 2026.12.0-beta.2 or later installs them for you: after you
+confirm, it asks for your password once more, for the packages alone, and
+then builds `lyona-upgrade-all`. The updates to 2026.12.0-beta.1 and
+2026.12.0-beta.2 run the older updater, which only warns and leaves it out.
+To have it now, install them, and the next update builds it:
 
 ```sh
 sudo pacman -S --needed tomlplusplus cli11
 ```
+
+If you decline that extra password prompt, the update installs everything
+else and leaves `lyona-upgrade-all` out, as before.
 
 What it runs, in order:
 
