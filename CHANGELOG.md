@@ -25,6 +25,15 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   `lyona-upgrade-all` on the update to this release, first run
   `sudo pacman -S --needed tomlplusplus cli11`.
 
+### Fixed
+
+- **Restart Quickshell** (Control Center, `Super`+`Shift`+`R`) stopped the
+  shell and started none, when the shell had itself been started by a restart:
+  lyona-update's after an update, or an earlier Restart Quickshell. The
+  detached copy that does the restart passed its marker on to the new shell,
+  so that shell's next restart took itself for the detached copy, stopped the
+  shell in place, and was ended with it. The marker is no longer passed on.
+
 ## [2026.12.0-beta.1] - 2026-12-10
 
 Eleventh beta of the Arch Linux line, and the third for aarch64. It also carries

@@ -35,6 +35,9 @@ case ${1:-} in
 --version) printf 'quickshell %s\n' "${DWM_TEST_QUICKSHELL_VERSION:-0.3.0}" ;;
 *)
 	printf 'quickshell %s\n' "$*" >>"${DWM_TEST_LOG:?}"
+	[ -z "${LYONA_QUICKSHELL_RESTART_DETACHED:-}" ] ||
+		printf 'quickshell-env LYONA_QUICKSHELL_RESTART_DETACHED=%s\n' \
+			"$LYONA_QUICKSHELL_RESTART_DETACHED" >>"$DWM_TEST_LOG"
 	# A shell that does not answer, for start-quickshell.
 	[ "${1:-}" != ipc ] || [ -z "${DWM_TEST_QUICKSHELL_DOWN:-}" ]
 	;;
@@ -439,6 +442,12 @@ grep -Fq 'setsid -f env LYONA_QUICKSHELL_RESTART_DETACHED=1 ' "$work/actions.log
 		exit 1
 	}
 grep -Fqx 'action	restart-quickshell' "$work/quickshell.out"
+# The new shell must not inherit the detached copy's marker: its Control
+# Center's next restart then stopped it in place and died with it.
+if grep -Fq 'quickshell-env LYONA_QUICKSHELL_RESTART_DETACHED=' "$work/actions.log"; then
+	printf 'restart-quickshell passed its detach marker to the new shell\n' >&2
+	exit 1
+fi
 if DWM_TEST_QUICKSHELL_VERSION=0.2.1 run_helper action restart-quickshell \
 	>"$work/quickshell-outdated.out" 2>"$work/quickshell-outdated.err"; then
 	printf 'Restart accepted an unsupported Quickshell version.\n' >&2

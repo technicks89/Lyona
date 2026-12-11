@@ -417,6 +417,11 @@ restart_quickshell() {
 			</dev/null >/dev/null 2>&1
 		return
 	fi
+	# Not passed on to the new shell: its Control Center's next restart then
+	# took itself for the detached copy, stopped the shell in place, and died
+	# with it before starting another, so only the first restart of a shell
+	# started by a restart (lyona-update's, or this one) worked.
+	unset LYONA_QUICKSHELL_RESTART_DETACHED
 	# As autostart does (Sync Sprint 16 R16-49): only the managed instance, by
 	# identity, then started again with --path, the instance the keys address.
 	restart_managed_quickshell "$config" launch_background
