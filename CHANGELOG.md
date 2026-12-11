@@ -8,6 +8,14 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+## [2026.12.0-beta.2] - 2026-12-11
+
+Hot-fix for 2026.12.0-beta.1. `lyona-update` now installs the two header
+packages `lyona-upgrade-all` is built with, so a system updated from an
+earlier release gets the command too, and **Restart Quickshell** brings the
+shell back after an update or an earlier restart. See
+`docs/RELEASE-NOTES-2026.12.0-beta.2.md`.
+
 ### Changed
 
 - `lyona-update apply` installs `tomlplusplus` and `cli11`, the headers
@@ -4898,7 +4906,8 @@ status.
 
 - Prefer an installed ChatGPT desktop application for Super+A and hide its duplicate ChatGPT web entry from the managed application launcher, while retaining the web app as the fallback when no native desktop entry exists.
 
-[Unreleased]: https://github.com/technicks89/Lyona/compare/v2026.12.0-beta.1...HEAD
+[Unreleased]: https://github.com/technicks89/Lyona/compare/v2026.12.0-beta.2...HEAD
+[2026.12.0-beta.2]: https://github.com/technicks89/Lyona/compare/v2026.12.0-beta.1...v2026.12.0-beta.2
 [2026.12.0-beta.1]: https://github.com/technicks89/Lyona/compare/v2026.11.0-beta.2...v2026.12.0-beta.1
 [2026.11.0-beta.2]: https://github.com/technicks89/Lyona/compare/v2026.11.0-beta.1...v2026.11.0-beta.2
 [2026.11.0-beta.1]: https://github.com/technicks89/Lyona/compare/v2026.10.0-beta.7...v2026.11.0-beta.1
