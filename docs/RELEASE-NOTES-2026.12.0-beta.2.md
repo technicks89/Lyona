@@ -52,8 +52,11 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
 ## Upgrading
 
 - **From 2026.12.0-beta.1:** use `lyona-update` (or Settings), or from a
-  checkout run `git pull` and `./install.sh`. No logout is needed: `dwm` is
-  unchanged, and the update restarts Quickshell with the fixed script.
+  checkout run `git pull` and `./install.sh`. **Log out and back in
+  afterwards.** `dwm` is unchanged, but a shell started by a restart under
+  beta.1 still carries the restart marker, so its first Restart Quickshell
+  fails, even with the fixed script; `./install.sh` does not restart the shell
+  at all. A new login starts a clean shell.
 - **This update runs beta.1's updater, once.** It does not install the header
   packages yet; updates from this release on do. If `lyona-upgrade-all` is
   missing, install them yourself, before or after the update, and the next
@@ -71,11 +74,12 @@ Unchanged from 2026.12.0-beta.1 (see its notes).
 ## Qualification status
 
 **Done:**
-- **The full suite,** on GitHub's x86_64 and aarch64 runners.
 - **The beta.1 qualification** carries over for everything this release does
   not change.
 
 **Not tested yet:**
+- **The full suite** on this release's commit, on GitHub's x86_64 and aarch64
+  runners: pending.
 - **This release's own images:** none has been installed yet.
 - **The header install on a real update:** `lyona-update` from beta.2 to the
   next release, with `tomlplusplus` and `cli11` missing, on real hardware.
