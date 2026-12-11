@@ -168,7 +168,7 @@ The desktop is not on it; the new system downloads every package it installs.
 | `libxrender`, `libxft` | Rendering and text drawing. |
 | `freetype2`, `fontconfig` | Font rendering and discovery. |
 | `imlib2` | Image handling. |
-| `tomlplusplus`, `cli11` | The C++ headers `lyona-upgrade-all` is built with. An update from an earlier release that lacks them warns and builds everything else; once they are installed, the next update builds it too. |
+| `tomlplusplus`, `cli11` | The C++ headers `lyona-upgrade-all` is built with. An update from 2026.12.0-beta.2 or later installs them when they are missing, on a prompt of their own, and builds it. Updates before that only warn and build everything else; once they are installed, the next update builds it too. |
 
 Development and release tools are separate from the everyday desktop:
 

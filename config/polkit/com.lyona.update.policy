@@ -6,7 +6,8 @@
        a release whose signature lyona-update-root verifies itself, a restore,
        an install checked by its digest alone, which says so
        (GHSA-x538-46gg-v37h), and an older release than the one installed,
-       which never passes as a routine update (#327). -->
+       which never passes as a routine update (#327); and the packages
+       lyona-upgrade-all is built with, which the helper alone names (#569). -->
   <action id="com.lyona.update.manage">
     <description>Install a verified lyona system update</description>
     <message>Authentication is required to install a lyona system update. Your config.h, if you have one, is compiled in as an unprivileged user.</message>
@@ -55,5 +56,17 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">@PREFIX@/libexec/lyona/lyona-update-root</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">install-unverified</annotate>
+  </action>
+  <action id="com.lyona.update.packages">
+    <description>Install the packages lyona-upgrade-all is built with</description>
+    <message>Authentication is required to install tomlplusplus and cli11, the packages lyona-upgrade-all is built with. This is needed once, by a system installed before lyona-upgrade-all.</message>
+    <icon_name>system-software-update</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@PREFIX@/libexec/lyona/lyona-update-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install-build-packages</annotate>
   </action>
 </policyconfig>

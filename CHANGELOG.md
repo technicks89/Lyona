@@ -8,6 +8,32 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Changed
+
+- `lyona-update apply` installs `tomlplusplus` and `cli11`, the headers
+  `lyona-upgrade-all` is built with, when they are missing: after you confirm
+  the update, it asks for your password once more, for those two packages
+  alone, then builds and installs `lyona-upgrade-all` with the rest. A system
+  installed before `lyona-upgrade-all` no longer stays without it. Decline the
+  prompt, or let pacman fail, and the update goes on without it and says how to
+  install them, as before. The root helper's new `install-build-packages`
+  subcommand (its own polkit action, `com.lyona.update.packages`) installs only
+  those two, named by the helper itself, with `pacman -S --needed` and no
+  database refresh. It is the one exception to S12-11's no privileged package
+  installation (D-37 amended). An update runs the updater already installed,
+  so this takes effect from the update *after* this release: to get
+  `lyona-upgrade-all` on the update to this release, first run
+  `sudo pacman -S --needed tomlplusplus cli11`.
+
+### Fixed
+
+- **Restart Quickshell** (Control Center, `Super`+`Shift`+`R`) stopped the
+  shell and started none, when the shell had itself been started by a restart:
+  lyona-update's after an update, or an earlier Restart Quickshell. The
+  detached copy that does the restart passed its marker on to the new shell,
+  so that shell's next restart took itself for the detached copy, stopped the
+  shell in place, and was ended with it. The marker is no longer passed on.
+
 ## [2026.12.0-beta.1] - 2026-12-10
 
 Eleventh beta of the Arch Linux line, and the third for aarch64. It also carries

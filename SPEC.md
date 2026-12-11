@@ -920,8 +920,18 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
   `build-upgrade-all` package group, not `build`: an installed `lyona-update`
   from before #569 requires `build` of the release it installs, and would
   stop. Without them `all` and `all-root` build and install everything else,
-  and leave this tool out with a warning saying how to install them;
-  `lyona-update` warns too, and names them in its outcome. `make
+  and leave this tool out with a warning saying how to install them. An
+  update installs them itself: once the update is confirmed, `lyona-update`
+  asks `lyona-update-root install-build-packages` (its own polkit action,
+  `com.lyona.update.packages`) to run `pacman -S --needed --noconfirm` for
+  them, a list the helper names itself and never takes from the caller or
+  the release, with no database refresh; then it builds the staged tree
+  again, so it has the tool the root helper's build installs. This is the
+  one package installation an update makes (an exception to S12-11, decided
+  2026-12-10). Refused, or failing, the update goes on without the tool and
+  names the packages in its outcome. The release that adds this installs
+  them only from its own next update: an update runs the installed
+  `lyona-update`, so the update to it still only warns. `make
   lyona-upgrade-all` needs them. `WITH_UPGRADE_ALL=no` leaves it out without
   a warning, for tests that build a release many times.
 
@@ -1346,8 +1356,9 @@ In a real or nested X11 session:
   is in the launcher and opens a visible window in the supported X11 session.
 - Every install has `lyona-upgrade-all` and its man page, and
   `lyona-upgrade-all --version` runs. Nothing installs `topgrade-bin`. An
-  update of an install without `tomlplusplus` and `cli11` completes, and says
-  how to install them.
+  update of an install without `tomlplusplus` and `cli11` installs them after
+  its confirmation, on their own prompt, and installs `lyona-upgrade-all`;
+  refused, it completes without it, and says how to install them.
 
 ### 9.4 Arch Image Validation
 
