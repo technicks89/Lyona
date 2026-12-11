@@ -203,8 +203,20 @@ try:
             for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 check(action, argument, method, signum, stage)
     print("Private-bus regional interruption: PASS (18 actual child cases)")
+except BaseException:
+    failed = True
+    raise
+else:
+    failed = False
 finally:
     for registration in registrations:
         bus.unregister_object(registration)
     if owned_workspace:
-        shutil.rmtree(owned_workspace, ignore_errors=True)
+        # A workspace left behind is reported, never ignored; an earlier
+        # failure stays the one the fixture fails with.
+        try:
+            shutil.rmtree(owned_workspace)
+        except OSError as error:
+            print(f"could not remove the fixture workspace {owned_workspace}: {error}", file=sys.stderr)
+            if not failed:
+                raise
