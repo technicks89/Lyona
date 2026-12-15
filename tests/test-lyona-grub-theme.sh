@@ -38,14 +38,14 @@ exit "${LYONA_TEST_MKCONFIG_STATUS:-0}"
 EOF
 chmod +x "$bin"/*
 
-case_count=0
-
 # A fresh case: a themes root holding CyberRe, a /boot/grub, a defaults file
-# with the contents given on stdin, and an empty call log.
+# with the contents given on stdin, and an empty call log. Always a new
+# directory: new_case runs in a command substitution, so a counter kept here
+# would never advance, and a case named twice would reuse the first one's
+# files.
 new_case() {
 	local name=$1 dir
-	case_count=$((case_count + 1))
-	dir="$work/case-$case_count-$name"
+	dir=$(mktemp -d "$work/case-$name.XXXXXX")
 	mkdir -p "$dir/themes/CyberRe" "$dir/boot/grub"
 	cp "$repo/assets/grub/CyberRe/theme.txt" "$dir/themes/CyberRe/theme.txt"
 	cat >"$dir/default-grub"
@@ -213,6 +213,220 @@ assert_no_line "$case_dir/default-grub.d/90-lyona-menu.cfg" 'GRUB_DISABLE_BOOTNE
 assert_contains "$case_dir/out" "is not lyona's copy"
 run_helper "$case_dir" remove || fail 'remove failed beside a drop-in that is not lyona'"'"'s'
 assert_file "$case_dir/default-grub.d/90-lyona-menu.cfg" 'remove deleted a drop-in that is not lyona'"'"'s'
+
+# ── apply names the entries "Lyona Linux" (#600) ─────────────────────────
+#
+# GRUB's 10_linux titles each entry "${GRUB_DISTRIBUTOR} Linux"; Arch's
+# defaults file says "Arch". A drop-in read after it says "Lyona".
+arch_grub_fixture() {
+	default_grub_fixture
+	printf 'GRUB_DISTRIBUTOR="Arch"\n'
+}
+case_dir=$(arch_grub_fixture | new_case distributor)
+distributor="$case_dir/default-grub.d/90-lyona-distributor.cfg"
+run_helper "$case_dir" apply || fail 'apply failed on an Arch defaults file'
+assert_line "$distributor" 'GRUB_DISTRIBUTOR="Lyona"'
+assert_line "$case_dir/default-grub" 'GRUB_DISTRIBUTOR="Arch"'
+assert_contains "$case_dir/out" '"Lyona Linux"'
+run_helper "$case_dir" status || fail 'status failed after naming the entries'
+assert_line "$case_dir/out" 'grub-distributor: lyona'
+# GRUB itself reads it: the defaults file, then the drop-ins, as grub-mkconfig
+# sources them.
+# shellcheck disable=SC1090,SC1091
+named=$(
+	. "$case_dir/default-grub"
+	for dropin in "$case_dir/default-grub.d"/*.cfg; do . "$dropin"; done
+	printf '%s Linux' "$GRUB_DISTRIBUTOR"
+)
+assert_equals 'Lyona Linux' "$named" 'the entries are not titled "Lyona Linux"'
+: >"$case_dir/calls.log"
+run_helper "$case_dir" apply || fail 'the second apply failed'
+[ ! -s "$case_dir/calls.log" ] ||
+	fail 'a second apply regenerated the GRUB configuration for the name'
+run_helper "$case_dir" remove || fail 'remove failed with the name drop-in'
+assert_no_file "$distributor" 'remove left the name drop-in behind'
+assert_contains "$case_dir/calls.log" "grub-mkconfig -o $case_dir/boot/grub/grub.cfg"
+run_helper "$case_dir" status || fail 'status failed after remove'
+assert_line "$case_dir/out" 'grub-distributor: default'
+
+# Only the name drop-in installed (an install from before the theme step
+# wrote it, the theme then removed by hand): remove still deletes it.
+case_dir=$(arch_grub_fixture | new_case distributor-only)
+mkdir -p "$case_dir/default-grub.d"
+printf '%s\n' '# Written by lyona-grub-theme (lyona-grub-theme remove deletes it).' \
+	'# The boot menu entries read "Lyona Linux": GRUB adds " Linux" itself.' \
+	'GRUB_DISTRIBUTOR="Lyona"' >"$case_dir/default-grub.d/90-lyona-distributor.cfg"
+run_helper "$case_dir" remove || fail 'remove failed with only the name drop-in'
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'remove left the only drop-in behind'
+assert_contains "$case_dir/calls.log" "grub-mkconfig -o $case_dir/boot/grub/grub.cfg"
+
+# A name the user chose is theirs, in the defaults file (quoted either way)
+# or in a drop-in of their own.
+for chosen in 'GRUB_DISTRIBUTOR="CachyOS"' "GRUB_DISTRIBUTOR='My Box'" 'GRUB_DISTRIBUTOR=Workstation' \
+	'export GRUB_DISTRIBUTOR="Exported"'; do
+	case_dir=$(
+		{
+			default_grub_fixture
+			printf '%s\n' "$chosen"
+		} | new_case user-distributor
+	)
+	run_helper "$case_dir" apply || fail "apply failed with $chosen"
+	assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" "apply overrode $chosen"
+	assert_line "$case_dir/default-grub" "$chosen"
+	run_helper "$case_dir" status || fail "status failed with $chosen"
+	assert_line "$case_dir/out" 'grub-distributor: user'
+done
+# Arch's own name, however it is quoted, is not a choice.
+for arch in "GRUB_DISTRIBUTOR='Arch'" 'GRUB_DISTRIBUTOR=Arch' 'GRUB_DISTRIBUTOR=""'; do
+	case_dir=$(
+		{
+			default_grub_fixture
+			printf '%s\n' "$arch"
+		} | new_case arch-distributor
+	)
+	run_helper "$case_dir" apply || fail "apply failed with $arch"
+	assert_line "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'GRUB_DISTRIBUTOR="Lyona"'
+done
+case_dir=$(arch_grub_fixture | new_case user-distributor-dropin)
+mkdir -p "$case_dir/default-grub.d"
+printf 'GRUB_DISTRIBUTOR="Mine"\n' >"$case_dir/default-grub.d/50-mine.cfg"
+run_helper "$case_dir" apply || fail 'apply failed beside the user'"'"'s own name drop-in'
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" \
+	'apply overrode the name in the user'"'"'s own drop-in'
+# A later drop-in that puts Arch's name back is the last word: lyona names it.
+printf 'GRUB_DISTRIBUTOR="Arch"\n' >"$case_dir/default-grub.d/60-arch.cfg"
+run_helper "$case_dir" apply || fail 'apply failed after a drop-in restored Arch'"'"'s name'
+assert_line "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'GRUB_DISTRIBUTOR="Lyona"'
+
+# The user names the entries after lyona's drop-in was written: apply removes
+# the drop-in, which would override them, and regenerates.
+case_dir=$(arch_grub_fixture | new_case user-distributor-later)
+run_helper "$case_dir" apply || fail 'the first apply failed'
+assert_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
+sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="Studio"/' "$case_dir/default-grub"
+: >"$case_dir/calls.log"
+run_helper "$case_dir" apply || fail 'apply failed after the user named the entries'
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" \
+	'the name drop-in was kept over the user'"'"'s name'
+assert_contains "$case_dir/calls.log" "grub-mkconfig -o $case_dir/boot/grub/grub.cfg"
+
+# status reports the name grub-mkconfig will use: a user drop-in read after
+# lyona's, before the next apply removes lyona's, names the entries.
+case_dir=$(arch_grub_fixture | new_case distributor-status-order)
+run_helper "$case_dir" apply || fail 'apply failed for the status-order case'
+printf 'GRUB_DISTRIBUTOR="Custom"\n' >"$case_dir/default-grub.d/99-custom.cfg"
+run_helper "$case_dir" status || fail 'status failed with a later user drop-in'
+assert_line "$case_dir/out" 'grub-distributor: user'
+# Read after lyona's, even Arch's name is the user's last word: apply says so
+# and takes its drop-in away instead of claiming "Lyona Linux".
+printf 'GRUB_DISTRIBUTOR="Arch"\n' >"$case_dir/default-grub.d/99-custom.cfg"
+run_helper "$case_dir" status || fail 'status failed with a later Arch drop-in'
+assert_line "$case_dir/out" 'grub-distributor: user'
+run_helper "$case_dir" apply || fail 'apply failed with a later Arch drop-in'
+assert_contains "$case_dir/out" "99-custom.cfg sets GRUB_DISTRIBUTOR=\"Arch\" after"
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" \
+	'the name drop-in was kept under a later drop-in'
+if grep -Fq '"Lyona Linux"' "$case_dir/out"; then
+	fail 'apply claimed "Lyona Linux" under a later drop-in'
+fi
+# A file at lyona's path that is not lyona's copy names the entries too.
+case_dir=$(arch_grub_fixture | new_case distributor-status-foreign)
+mkdir -p "$case_dir/default-grub.d"
+printf '# mine\n' >"$case_dir/default-grub.d/90-lyona-distributor.cfg"
+run_helper "$case_dir" status || fail 'status failed with a foreign file at the drop-in path'
+assert_line "$case_dir/out" 'grub-distributor: user'
+
+# A comment or blanks after the value are not part of it: Arch's name with a
+# comment is still Arch's, and a chosen name with one is still that name.
+for line in 'GRUB_DISTRIBUTOR="Arch"  # the default' 'GRUB_DISTRIBUTOR=Arch # x' "GRUB_DISTRIBUTOR='Arch'   "; do
+	case_dir=$(
+		{
+			default_grub_fixture
+			printf '%s\n' "$line"
+		} | new_case distributor-comment
+	)
+	run_helper "$case_dir" apply || fail "apply failed with $line"
+	assert_line "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'GRUB_DISTRIBUTOR="Lyona"'
+done
+case_dir=$(
+	{
+		default_grub_fixture
+		printf '%s\n' 'GRUB_DISTRIBUTOR="My # Box"  # named'
+	} | new_case distributor-comment-chosen
+)
+run_helper "$case_dir" apply || fail 'apply failed with a commented chosen name'
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
+assert_contains "$case_dir/out" 'GRUB_DISTRIBUTOR is set to "My # Box"'
+# A quoted part with more glued to it is one word, and not Arch's name.
+case_dir=$(
+	{
+		default_grub_fixture
+		printf '%s\n' 'GRUB_DISTRIBUTOR="Arch"Linux # glued'
+	} | new_case distributor-glued
+)
+run_helper "$case_dir" apply || fail 'apply failed with a glued name'
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'apply overrode "Arch"Linux'
+assert_contains "$case_dir/out" 'GRUB_DISTRIBUTOR is set to "ArchLinux"'
+
+# A failed grub-mkconfig is retried by the next run, though it finds nothing
+# left to change: apply, then remove.
+case_dir=$(arch_grub_fixture | new_case regenerate-retry)
+if LYONA_TEST_MKCONFIG_STATUS=1 run_helper "$case_dir" apply; then
+	fail 'apply succeeded though grub-mkconfig failed'
+fi
+assert_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
+assert_file "$case_dir/default-grub.d/.lyona-regenerate-pending" 'a failed regeneration was not recorded'
+: >"$case_dir/calls.log"
+run_helper "$case_dir" apply || fail 'the apply retry failed'
+assert_contains "$case_dir/calls.log" "grub-mkconfig -o $case_dir/boot/grub/grub.cfg"
+assert_no_file "$case_dir/default-grub.d/.lyona-regenerate-pending" 'a regeneration that succeeded is still pending'
+: >"$case_dir/calls.log"
+run_helper "$case_dir" apply || fail 'the apply after the retry failed'
+[ ! -s "$case_dir/calls.log" ] || fail 'apply regenerated again after a successful retry'
+if LYONA_TEST_MKCONFIG_STATUS=1 run_helper "$case_dir" remove; then
+	fail 'remove succeeded though grub-mkconfig failed'
+fi
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
+: >"$case_dir/calls.log"
+run_helper "$case_dir" remove || fail 'the remove retry failed'
+assert_contains "$case_dir/calls.log" "grub-mkconfig -o $case_dir/boot/grub/grub.cfg"
+assert_no_file "$case_dir/default-grub.d/.lyona-regenerate-pending"
+
+# A run that stops part-way, after one drop-in and before the other, leaves
+# the regeneration pending: the retry, finding the first already written,
+# still regenerates for it.
+case_dir=$(arch_grub_fixture | new_case regenerate-part-way)
+# The second mktemp, the name drop-in's, fails: that step stops before it
+# changes anything, after the menu drop-in was written.
+cat >"$work/bin/mktemp" <<EOF
+#!/bin/sh
+count=\$(cat "$work/mktemp.count" 2>/dev/null || echo 0)
+count=\$((count + 1))
+echo "\$count" >"$work/mktemp.count"
+[ "\$count" -ne 2 ] || exit 1
+exec /usr/bin/mktemp "\$@"
+EOF
+chmod +x "$work/bin/mktemp"
+if run_helper "$case_dir" apply; then
+	fail 'apply succeeded though the name drop-in could not be written'
+fi
+rm -f "$work/bin/mktemp" "$work/mktemp.count"
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
+assert_file "$case_dir/default-grub.d/90-lyona-menu.cfg"
+assert_file "$case_dir/default-grub.d/.lyona-regenerate-pending" 'a part-way run left nothing pending'
+[ ! -s "$case_dir/calls.log" ] || fail 'a part-way run regenerated'
+run_helper "$case_dir" apply || fail 'the retry after a part-way run failed'
+assert_contains "$case_dir/calls.log" "grub-mkconfig -o $case_dir/boot/grub/grub.cfg"
+assert_no_file "$case_dir/default-grub.d/.lyona-regenerate-pending"
+
+# A file at the drop-in's path that is not lyona's copy is never replaced.
+case_dir=$(arch_grub_fixture | new_case foreign-distributor-dropin)
+mkdir -p "$case_dir/default-grub.d"
+printf 'GRUB_DISTRIBUTOR="Arch"\n' >"$case_dir/default-grub.d/90-lyona-distributor.cfg"
+run_helper "$case_dir" apply || fail 'apply failed beside a name drop-in that is not lyona'"'"'s'
+assert_line "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'GRUB_DISTRIBUTOR="Arch"'
+run_helper "$case_dir" remove || fail 'remove failed beside a name drop-in that is not lyona'"'"'s'
+assert_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
 
 # ── an existing GRUB_THEME is replaced, not duplicated ───────────────────
 

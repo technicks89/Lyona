@@ -45,7 +45,7 @@ order. Find a window's class, instance and title with
 ```toml
 rules = [
   { class="Gimp",    isfloating=1 },
-  { class="firefox", tags=2 },
+  { class="librewolf", tags=2 },
   { class="kitty",   isterminal=1 },
 ]
 ```
@@ -208,7 +208,7 @@ webapp   = "webapp-launch"
 
 keys = [
   { mod="SUPER",       key="x",  desc="Terminal",    func="spawn", exec=["$terminal"] },
-  { mod="SUPER SHIFT", key="f",  desc="Firefox",     func="spawn", exec=["firefox"] },
+  { mod="SUPER SHIFT", key="f",  desc="LibreWolf",   func="spawn", exec=["librewolf"] },
 ]
 ```
 
@@ -236,8 +236,9 @@ and Lyona's own (mouse on, splits with `|` and `-`) otherwise. Commands such as
 workspace tmux replaced, still works in the 2026.12 releases, with a warning.
 
 Default applications use freedesktop settings. Run `dwm-default-apps browsers`
-to list browser desktop files, `dwm-default-apps set-browser firefox.desktop`
-to set the default browser, or `dwm-default-apps set-mime <mime> <desktop-id>`
+to list the installed browsers' desktop files, then
+`dwm-default-apps set-browser <desktop-id>` with one of them (for example
+`librewolf.desktop`, or `firefox.desktop` on aarch64) to set the default browser, or `dwm-default-apps set-mime <mime> <desktop-id>`
 for other file types.
 
 Display profiles are optional files under

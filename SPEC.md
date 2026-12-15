@@ -360,7 +360,15 @@ kernel command line, or the timeout. It also hides the top-level
 `(EFI BootNext)` firmware entries GRUB 2.16 generates, with
 `GRUB_DISABLE_BOOTNEXT=true` in a lyona drop-in under `/etc/default/grub.d/`.
 It doesn't do this when the user has set that key, and
-`lyona-grub-theme remove` deletes the drop-in (#239).
+`lyona-grub-theme remove` deletes the drop-in (#239). It names the boot
+entries "Lyona Linux" with `GRUB_DISTRIBUTOR="Lyona"` in a second drop-in,
+`90-lyona-distributor.cfg` (#600), unless the user chose a
+`GRUB_DISTRIBUTOR` other than Arch's default "Arch" in the defaults file or a
+drop-in of their own, or any value in a drop-in read after lyona's; `remove`
+deletes it too. A failed or part-way run leaves the regeneration pending, and
+the next `apply` or `remove` regenerates. It never runs `grub-install`:
+the image's installs register the removable path, which has no firmware boot
+entry name.
 
 Installs from the lyona image boot with GRUB (#235), so they get the theme. A
 machine that does not boot with GRUB must be reported and left untouched, and a
@@ -578,8 +586,10 @@ Runtime dependencies are classified as:
   notification tools, audio controls, screenshot tooling, Nerd/emoji fonts,
   Flatpak with its GTK portal, `lyona-appimage` with `fuse2` and
   `squashfs-tools` for AppImages (Gear Lever from a user-scoped Flathub remote
-  only with `--with-gearlever`), Firefox as the default
-  browser, GNOME Keyring (`gnome-keyring`) for secret storage, the Thunar
+  only with `--with-gearlever`), LibreWolf as the default
+  browser (#595; Firefox on aarch64, where Arch Linux ARM has no
+  `librewolf`, and on an x86_64 install whose default is still Firefox,
+  which counts as another browser and is kept), GNOME Keyring (`gnome-keyring`) for secret storage, the Thunar
   file manager that Super+E opens, NetworkManager, enabled only when no
   other network manager is in use (on Arch Linux ARM, it replaces the root
   filesystem's stock systemd-networkd setup only with the user's approval: the

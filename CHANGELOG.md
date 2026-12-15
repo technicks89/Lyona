@@ -27,6 +27,23 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Changed
 
+- The browser is LibreWolf, from Arch's `extra` repository, instead of Firefox
+  (#595): new installs get it, Super+B opens it, and a fresh account gets it
+  as the default for web links and HTML. An existing install whose default
+  browser is still Firefox keeps Firefox, and LibreWolf is not added beside
+  it; to switch, run `sudo pacman -S librewolf` and then
+  `dwm-default-apps set-browser librewolf.desktop`. LibreWolf keeps its own
+  profile in `~/.librewolf`, so bookmarks and logins are not carried over from
+  Firefox: import them from Firefox in LibreWolf's settings. It installs 136
+  MiB more than Firefox. On aarch64 the browser stays Firefox, because Arch
+  Linux ARM has no `librewolf` package.
+- The boot menu entries read "Lyona Linux" instead of "Arch Linux" (#600):
+  `lyona-grub-theme apply`, which the installer runs, sets
+  `GRUB_DISTRIBUTOR="Lyona"` in `/etc/default/grub.d/90-lyona-distributor.cfg`,
+  and `remove` deletes it. A `GRUB_DISTRIBUTOR` you chose (anything but
+  Arch's "Arch") is kept. If you re-run `grub-install` by hand, pass the
+  `--bootloader-id` your firmware already lists (`GRUB` on a stock Arch
+  install), or it registers a second firmware entry named "Lyona".
 - `lyona-upgrade-all` runs `firmware` and `flatpak` right after the system
   update, as Topgrade does (#598): both may ask for a password, and a later
   failure, or quitting at its prompt, no longer leaves them out.

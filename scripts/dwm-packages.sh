@@ -101,8 +101,9 @@ dwm_packages() {
 		# without one, dwm-default-apps open has nothing to open. A fresh
 		# account gets it as its default (seed-default-apps.sh), and
 		# dwm_install_package_profile leaves it out where the user's default
-		# browser is another one already installed.
-		printf '%s\n' firefox
+		# browser is another one already installed. LibreWolf (#595, Arch's
+		# extra), Firefox on aarch64, where Arch Linux ARM has no librewolf.
+		dwm_browser_package
 		;;
 	arch:appimage)
 		# AppImages (#260): fuse2 runs the classic type-2 AppImages (libfuse.so.2;
@@ -407,6 +408,14 @@ dwm_command_tier() { # required|desktop|compositor
 	esac
 }
 
+# The browser package Lyona installs on this architecture (#595): LibreWolf,
+# from Arch's extra; Firefox on aarch64, where Arch Linux ARM carries no
+# librewolf. Its desktop entry is the package name with .desktop.
+dwm_browser_package() {
+	dwm_x86_64_only librewolf
+	dwm_aarch64_only firefox
+}
+
 # Whether the lyona desktop, the managed Quickshell shell, is installed: then
 # the compositor tier is required (#244).
 dwm_desktop_installed() {
@@ -415,8 +424,9 @@ dwm_desktop_installed() {
 
 # dwm_collect_packages PROFILE...: every package of the profiles, once each and
 # in order, less those the keep rules leave out: an installed Power Profiles
-# provider, and a default browser other than Firefox. What the rules leave out
-# is said on stderr.
+# provider, and the browser when the default one is another, installed (on
+# x86_64 that includes Firefox, Lyona's browser before #595, so an existing
+# account keeps it). What the rules leave out is said on stderr.
 dwm_collect_packages() {
 	local profile package other_browser
 	local -A queued=()
@@ -431,8 +441,8 @@ dwm_collect_packages() {
 					'Retaining installed Power Profiles provider (ppd-service); skipping power-profiles-daemon.' >&2
 				continue
 			fi
-			if [[ $package == firefox ]] && other_browser=$(dwm_other_default_browser); then
-				printf 'Keeping the default browser (%s); skipping firefox.\n' "$other_browser" >&2
+			if [[ $package == "$(dwm_browser_package)" ]] && other_browser=$(dwm_other_default_browser "$package.desktop"); then
+				printf 'Keeping the default browser (%s); skipping %s.\n' "$other_browser" "$package" >&2
 				continue
 			fi
 			printf '%s\n' "$package"
@@ -588,18 +598,19 @@ dwm_repair_qt_set() {
 }
 
 # The user's default browser, by desktop ID, when it is installed and is not
-# Firefox: the https handler xdg-mime reports, found as a desktop entry in the
+# OWN (Lyona's browser's desktop ID, librewolf.desktop when not given): the
+# https handler xdg-mime reports, found as a desktop entry in the
 # XDG data directories whose program (TryExec, else Exec) is installed. A
 # leftover entry for a removed browser does not count. Nothing is printed, and
 # it fails, otherwise.
 dwm_other_default_browser() {
 	# All four are set by lyona_xdg_dirs; only data_home is read.
 	# shellcheck disable=SC2034
-	local id dir config_home data_home state_home cache_home
+	local own=${1:-librewolf.desktop} id dir config_home data_home state_home cache_home
 	local -a dirs
 	command -v xdg-mime >/dev/null 2>&1 || return 1
 	id=$(xdg-mime query default x-scheme-handler/https 2>/dev/null) || return 1
-	[[ $id == *.desktop && $id != */* && $id != firefox.desktop ]] || return 1
+	[[ $id == *.desktop && $id != */* && $id != "$own" ]] || return 1
 	# dwm-xdg.sh is beside this file, in a checkout and in an install alike.
 	# Not followed: its directories are locals here, and following it would
 	# make shellcheck track them in every script that sources this one.

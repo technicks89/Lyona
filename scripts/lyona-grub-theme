@@ -26,6 +26,15 @@
 # in a drop-in of its own, which grub-mkconfig reads after the defaults file,
 # so the defaults file is not edited for it and remove simply deletes it. A
 # GRUB_DISABLE_BOOTNEXT the user set in the defaults file is left alone.
+#
+# And it names the system (#600): GRUB's 10_linux titles each entry
+# "${GRUB_DISTRIBUTOR} Linux", and Arch sets GRUB_DISTRIBUTOR="Arch". A second
+# drop-in sets "Lyona", so the menu reads "Lyona Linux" (10_linux always adds
+# " Linux"; replacing 10_linux would not survive a grub upgrade). A
+# GRUB_DISTRIBUTOR the user chose, in the defaults file or a drop-in of their
+# own, is left alone. grub-install reads it as its default --bootloader-id:
+# Lyona's installs use --removable, which has none, and a grub-install run by
+# hand should name its own (SPEC, docs).
 
 set -euo pipefail
 export LC_ALL=C
@@ -36,6 +45,11 @@ grub_defaults=${LYONA_GRUB_DEFAULTS:-/etc/default/grub}
 theme_root=${LYONA_GRUB_THEME_DIR:-/usr/share/grub/themes}
 boot_dir=${LYONA_GRUB_BOOT_DIR:-/boot}
 menu_dropin=$grub_defaults.d/90-lyona-menu.cfg
+distributor_dropin=$grub_defaults.d/90-lyona-distributor.cfg
+# Present while a grub-mkconfig apply or remove ran has not yet succeeded, so a
+# retry regenerates even when it finds nothing left to change. Not a .cfg:
+# grub-mkconfig never reads it.
+regenerate_pending=$grub_defaults.d/.lyona-regenerate-pending
 
 RED='\033[0;31m' GREEN='\033[0;32m' YELLOW='\033[1;33m' CYAN='\033[0;36m' NC='\033[0m'
 info() { printf "${CYAN}[INFO]${NC} %s\n" "$1"; }
@@ -52,8 +66,9 @@ Commands:
   list            List the themes installed under $theme_root.
   apply [THEME]   Select THEME (default: $DEFAULT_THEME) in $grub_defaults,
                   hide the "(EFI BootNext)" firmware entries in
-                  $menu_dropin, and regenerate the GRUB configuration.
-  remove          Deselect the lyona-managed theme, remove that drop-in, and
+                  $menu_dropin, title the entries "Lyona Linux" in
+                  $distributor_dropin, and regenerate the GRUB configuration.
+  remove          Deselect the lyona-managed theme, remove those drop-ins, and
                   regenerate.
   -h, --help      Show this help.
 
@@ -189,6 +204,7 @@ install_menu_dropin() {
 	if bootnext_set_by_user; then
 		info "GRUB_DISABLE_BOOTNEXT is set in $grub_defaults; leaving the firmware entries as you set them."
 		menu_dropin_installed || return 1
+		mark_regenerate_pending
 		run_root rm -f -- "$menu_dropin" || {
 			err "could not remove $menu_dropin."
 			return 2
@@ -206,6 +222,7 @@ install_menu_dropin() {
 		return 2
 	}
 	menu_dropin_text >"$tmp"
+	mark_regenerate_pending
 	if ! run_root install -D -m 0644 "$tmp" "$menu_dropin"; then
 		rm -f "$tmp"
 		err "could not write $menu_dropin."
@@ -213,6 +230,124 @@ install_menu_dropin() {
 	fi
 	rm -f "$tmp"
 	info "Wrote $menu_dropin: GRUB_DISABLE_BOOTNEXT=true hides the \"(EFI BootNext)\" firmware entries."
+}
+
+# The distributor drop-in apply writes (#600). Only lyona's own copy is ever
+# removed.
+distributor_dropin_text() {
+	printf '%s\n' \
+		'# Written by lyona-grub-theme (lyona-grub-theme remove deletes it).' \
+		'# The boot menu entries read "Lyona Linux": GRUB adds " Linux" itself.' \
+		'GRUB_DISTRIBUTOR="Lyona"'
+}
+
+distributor_dropin_installed() {
+	[[ -f $distributor_dropin ]] && [[ $(<"$distributor_dropin") == "$(distributor_dropin_text)" ]]
+}
+
+# The last GRUB_DISTRIBUTOR assignment in grub-mkconfig's order (the defaults
+# file, then the drop-ins by name), as "FILE<tab>VALUE" with the value
+# unquoted; nothing when none sets it. A plain or an exported assignment, read
+# as text: the files are never run. With SKIP, that file is passed over.
+last_distributor() {
+	local skip=${1:-} file found='' value=''
+	local pattern='^[[:space:]]*(export[[:space:]]+)?GRUB_DISTRIBUTOR='
+	for file in "$grub_defaults" "$grub_defaults.d"/*.cfg; do
+		[[ -f $file && $file != "$skip" ]] || continue
+		command grep -Eq "$pattern" "$file" || continue
+		found=$file
+		value=$(sed -En "s/${pattern}//p" "$file" | tail -n 1)
+	done
+	[[ -n $found ]] || return 1
+	# The literal value only: a quoted one up to its closing quote, an unquoted
+	# one up to the first blank, so a trailing "# comment" or blank is dropped.
+	# A shell word cannot hold an unquoted blank, and a "#" inside one is
+	# literal. A quoted part with more glued after it ("Arch"Linux is
+	# ArchLinux) is kept whole: never Arch's plain name, so the user's.
+	local rest
+	case $value in
+	\"*)
+		rest=${value#\"}
+		value=${rest%%\"*}
+		rest=${rest#"$value"}
+		rest=${rest#\"}
+		;;
+	\'*)
+		rest=${value#\'}
+		value=${rest%%\'*}
+		rest=${rest#"$value"}
+		rest=${rest#\'}
+		;;
+	*)
+		value=${value%%[[:space:]]*}
+		rest=
+		;;
+	esac
+	[[ -z $rest || $rest == [[:space:]]* ]] || value=$value${rest%%[[:space:]]*}
+	printf '%s\t%s\n' "$found" "$value"
+}
+
+# Whether VALUE is a name someone chose: not empty, and not Arch's "Arch". A
+# value computed by the shell (Debian's `lsb_release -i -s`) counts.
+chosen_distributor() {
+	[[ -n $1 && $1 != Arch ]]
+}
+
+# Whether FILE is a drop-in grub-mkconfig reads after lyona's: whatever it
+# sets is the last word, so it is the user's choice, Arch's name included.
+after_distributor_dropin() {
+	[[ $1 == "$grub_defaults.d/"* && $1 > $distributor_dropin ]]
+}
+
+# The GRUB_DISTRIBUTOR the user chose, if any, in the defaults file or a
+# drop-in other than lyona's, as "FILE<tab>VALUE": a name other than Arch's,
+# or any value in a drop-in read after lyona's.
+user_distributor() {
+	local last
+	last=$(last_distributor "$distributor_dropin") || return 1
+	after_distributor_dropin "${last%%$'\t'*}" ||
+		chosen_distributor "${last#*$'\t'}" || return 1
+	printf '%s\n' "$last"
+}
+
+# Writes the drop-in when it is missing; true when it changed something. A
+# GRUB_DISTRIBUTOR the user chose wins: an installed drop-in is removed then.
+# A file at that path that is not lyona's own copy is left as it is.
+install_distributor_dropin() {
+	local tmp chosen
+	if chosen=$(user_distributor); then
+		if after_distributor_dropin "${chosen%%$'\t'*}"; then
+			warn "${chosen%%$'\t'*} sets GRUB_DISTRIBUTOR=\"${chosen#*$'\t'}\" after $distributor_dropin would; the boot menu keeps that name."
+		else
+			info "GRUB_DISTRIBUTOR is set to \"${chosen#*$'\t'}\" in ${chosen%%$'\t'*}; keeping the boot menu name you chose."
+		fi
+		distributor_dropin_installed || return 1
+		mark_regenerate_pending
+		run_root rm -f -- "$distributor_dropin" || {
+			err "could not remove $distributor_dropin."
+			return 2
+		}
+		info "Removed $distributor_dropin, which would override that name."
+		return 0
+	fi
+	! distributor_dropin_installed || return 1
+	if [[ -e $distributor_dropin ]]; then
+		warn "$distributor_dropin is not lyona's copy; leaving it as it is."
+		return 1
+	fi
+	tmp=$(mktemp) || {
+		err "could not create a temporary file."
+		return 2
+	}
+	distributor_dropin_text >"$tmp"
+	mark_regenerate_pending
+	if ! run_root install -D -m 0644 "$tmp" "$distributor_dropin"; then
+		rm -f "$tmp"
+		err "could not write $distributor_dropin."
+		return 2
+	fi
+	rm -f "$tmp"
+	info "Wrote $distributor_dropin: the boot menu entries read \"Lyona Linux\"."
 }
 
 regenerate_grub() {
@@ -227,11 +362,30 @@ regenerate_grub() {
 	fi
 
 	info "Regenerating $cfg..."
+	mark_regenerate_pending
 	if ! run_root grub-mkconfig -o "$cfg"; then
 		err "grub-mkconfig failed. $grub_defaults was changed; restore the backup"
-		err "printed above if the boot menu misbehaves."
+		err "printed above if the boot menu misbehaves. Running the command again"
+		err "retries the regeneration."
 		return 1
 	fi
+	run_root rm -f -- "$regenerate_pending" ||
+		warn "could not remove $regenerate_pending; the next run regenerates again."
+}
+
+# Recorded before the first change a run makes, and cleared only once
+# grub-mkconfig succeeds: a run that stops part-way, or whose grub-mkconfig
+# fails, leaves it, and the next run regenerates for what was done.
+mark_regenerate_pending() {
+	[[ ! -e $regenerate_pending ]] || return 0
+	run_root install -D -m 0644 /dev/null "$regenerate_pending" ||
+		warn "could not write $regenerate_pending; a retry after a failure may not regenerate."
+}
+
+# A regeneration that failed earlier is retried, though no file changes now.
+regenerate_was_pending() {
+	[[ -e $regenerate_pending ]] || return 1
+	info "The last grub-mkconfig did not finish; regenerating again."
 }
 
 cmd_status() {
@@ -245,6 +399,7 @@ cmd_status() {
 
 	current=$(selected_theme_file)
 	print_bootnext_status
+	print_distributor_status
 	if [[ -z $current ]]; then
 		printf 'grub-theme: none\n'
 		return 0
@@ -263,6 +418,25 @@ print_bootnext_status() {
 		printf 'grub-bootnext: user\n'
 	else
 		printf 'grub-bootnext: shown\n'
+	fi
+}
+
+# Who names the menu titles, by the assignment grub-mkconfig reads last:
+# lyona's drop-in; the user (a name they chose, a drop-in read after lyona's,
+# or a file at lyona's drop-in path that is not lyona's copy, which apply
+# leaves alone); or Arch's default (or none).
+print_distributor_status() {
+	local last
+	if [[ -e $distributor_dropin ]] && ! distributor_dropin_installed; then
+		printf 'grub-distributor: user\n'
+	elif ! last=$(last_distributor); then
+		printf 'grub-distributor: default\n'
+	elif [[ ${last%%$'\t'*} == "$distributor_dropin" ]]; then
+		printf 'grub-distributor: lyona\n'
+	elif after_distributor_dropin "${last%%$'\t'*}" || chosen_distributor "${last#*$'\t'}"; then
+		printf 'grub-distributor: user\n'
+	else
+		printf 'grub-distributor: default\n'
 	fi
 }
 
@@ -305,17 +479,22 @@ cmd_apply() {
 		return 1
 	}
 
-	local changed=false status=0
-	install_menu_dropin || status=$?
-	case $status in
-	0) changed=true ;;
-	1) ;;
-	*) return 1 ;;
-	esac
+	local changed=false status install_dropin
+	! regenerate_was_pending || changed=true
+	for install_dropin in install_menu_dropin install_distributor_dropin; do
+		status=0
+		"$install_dropin" || status=$?
+		case $status in
+		0) changed=true ;;
+		1) ;;
+		*) return 1 ;;
+		esac
+	done
 
 	if [[ $(selected_theme_file) == "$file" ]]; then
 		ok "GRUB is already using the $theme theme."
 	else
+		mark_regenerate_pending
 		backup_defaults
 		set_grub_key GRUB_THEME "$file"
 
@@ -342,7 +521,9 @@ cmd_remove() {
 	fi
 
 	local changed=false
+	! regenerate_was_pending || changed=true
 	if menu_dropin_installed; then
+		mark_regenerate_pending
 		run_root rm -f -- "$menu_dropin" || {
 			err "could not remove $menu_dropin."
 			return 1
@@ -350,10 +531,20 @@ cmd_remove() {
 		info "Removed $menu_dropin: the \"(EFI BootNext)\" firmware entries come back."
 		changed=true
 	fi
+	if distributor_dropin_installed; then
+		mark_regenerate_pending
+		run_root rm -f -- "$distributor_dropin" || {
+			err "could not remove $distributor_dropin."
+			return 1
+		}
+		info "Removed $distributor_dropin: the boot menu entries are named as GRUB_DISTRIBUTOR in $grub_defaults sets them."
+		changed=true
+	fi
 
 	if [[ -z $(selected_theme_file) ]]; then
 		ok "No GRUB theme is selected."
 	else
+		mark_regenerate_pending
 		backup_defaults
 		comment_grub_key GRUB_THEME
 		changed=true

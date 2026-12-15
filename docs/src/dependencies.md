@@ -93,7 +93,7 @@ needs privileges.
 | Piece | Dependencies | Role and selection |
 | --- | --- | --- |
 | File manager | `thunar`, `gvfs`, `gvfs-smb`, `tumbler`, `thunar-archive-plugin`, `file-roller`, `xdg-user-dirs` | Desktop. What Super+E opens, with SMB shares, thumbnails, archives and the standard folders (Pictures, Downloads). |
-| Browser | `firefox` | Desktop, if available. Super+B and links. On a fresh account it becomes the default for web links and HTML only; images, audio and video stay with sxiv and Celluloid. Skipped when your default `https` handler is another installed browser. |
+| Browser | `librewolf` (`firefox` on aarch64) | Desktop, if available. Super+B and links. LibreWolf, the privacy-focused Firefox fork from Arch's `extra` repository; Arch Linux ARM has no `librewolf`, so aarch64 keeps Firefox. On a fresh account it becomes the default for web links and HTML only; PDFs, images, audio and video stay with their own handlers. Skipped when your default `https` handler is another installed browser, Firefox included: an install from before 2026.12 keeps Firefox as its browser, and LibreWolf is not added beside it. |
 | Default apps | `xdg-utils` | Core. Opens files and links in their default applications. |
 | Desktop entries | `desktop-file-utils` | Desktop, if available. Keeps the desktop database current. |
 | Media playback | `celluloid`, `mpv` | Desktop, if available. The video player and its engine; the defaults for audio and video on a fresh account. |
