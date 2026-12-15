@@ -314,6 +314,44 @@ seal_backup "$other_id"
 refuses 'path outside the managed install locations' restore-system "$other_id"
 [[ ! -e $other_comp ]] || fail 'a refused backup still wrote another completion'
 rm -rf "${store:?}/$comp_id" "${store:?}/$other_id" "$comp_bash"
+# A completion the administrator linked there is backed up as a link and put
+# back as one, rather than blocking the rollback.
+comp_zsh=$datadir/zsh/site-functions/_lyona-upgrade-all
+link_id=20260927T102056Z-4792
+install -d -o root -g root -m 0700 "$store/$link_id"
+mkdir -p "$work/stage-comp3${comp_zsh%/*}"
+ln -s /etc/hostname "$work/stage-comp3$comp_zsh"
+tar -C "$work/stage-comp3" --numeric-owner -cpf "$store/$link_id/system-files.tar" "${comp_zsh#/}"
+seal_backup "$link_id"
+install -D -o root -g root -m 0644 /dev/null "$comp_zsh"
+run_helper restore-system "$link_id" >"$work/out" 2>"$work/err" || {
+	cat "$work/err" >&2
+	fail 'a backup with a linked completion did not restore'
+}
+[[ -L $comp_zsh && $(readlink "$comp_zsh") == /etc/hostname ]] || fail 'the linked completion was not put back as a link'
+rm -rf "${store:?}/$link_id" "$comp_zsh"
+# A backup from a helper before #594 lists the completions neither as kept nor
+# as added: no release before it installed them, so a rollback removes them,
+# and leaves everything else of the folders alone.
+legacy_id=20260927T102057Z-4793
+make_root_backup "$legacy_id"
+: | install -o root -g root -m 0600 /dev/stdin "$store/$legacy_id/added"
+for completion in "$comp_bash" "$comp_zsh" "$comp_fish"; do
+	install -D -o root -g root -m 0644 /dev/null "$completion"
+done
+install -D -o root -g root -m 0644 /dev/null "$other_comp"
+run_helper restore-system "$legacy_id" >"$work/out" 2>"$work/err" || {
+	cat "$work/err" >&2
+	fail 'a rollback to a backup from an older helper failed'
+}
+for completion in "$comp_bash" "$comp_zsh" "$comp_fish"; do
+	[[ ! -e $completion ]] || fail "a rollback to a backup from an older helper left $completion"
+	grep -Fxq "removed $completion, which the release rolled back had added" "$work/out" ||
+		fail "the rollback did not say it removed $completion"
+done
+[[ -e $other_comp ]] || fail "a rollback removed another tool's completion"
+rm -rf "${store:?}/$legacy_id" "$other_comp"
+printf 'v1\n' >"$bin_file"
 
 # #541: PackageKit's service drop-in, outside PREFIX, is restored by a rollback,
 # and goes, with its folder once empty, when the release rolled back added it.

@@ -431,6 +431,7 @@ pull) case $2 in
 	ghcr.io/*) [ ! -e "$HOME/net-down" ] || { echo "Error response from daemon: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host" >&2; exit 1; }
 		[ ! -e "$HOME/logged-out" ] || { echo "Error response from daemon: pull access denied for ghcr.io/x/y, repository does not exist or may require '"'"'docker login'"'"': denied" >&2; exit 1; }
 		[ ! -e "$HOME/tag-gone" ] || { echo "Error response from daemon: manifest unknown" >&2; exit 1; } ;;
+	archlinux:*) [ ! -e "$HOME/hub-login" ] || { echo "Error response from daemon: pull access denied for archlinux, repository does not exist or may require '"'"'docker login'"'"': unauthorized: authentication required" >&2; exit 1; } ;;
 	localhost:5000/*) echo "Error response from daemon: pull access denied for localhost:5000/tool, repository does not exist or may require '"'"'docker login'"'"'" >&2; exit 1 ;;
 	esac ;;
 esac'
@@ -466,6 +467,17 @@ run --only containers
 expect_status 1
 assert_contains "$out" 'Container images: FAILED (ghcr.io refused ghcr.io/x/y:1 (log in again with: docker login ghcr.io, or list it in containers.ignored_containers))'
 assert_contains "$out" 'No registry has local/armtix:1 (built or loaded here?); left as it is.'
+# An outright login error on a Docker Hub name is no missing image: the step
+# fails, after the rest, and nothing is pruned.
+fresh
+tool docker "$pulls"
+printf '[containers]\nsystem_prune = true\n' | config
+touch "$work/home/hub-login"
+run --only containers
+expect_status 1
+assert_contains "$out" "Container images: FAILED ($fake/docker pull archlinux:base --platform linux/arm64 exited with 1)"
+assert_contains "$log" 'docker pull ghcr.io/x/y:1 --platform linux/arm64'
+assert_not_contains "$log" 'docker system prune'
 # A tag the named registry no longer has is a note, as on Docker Hub.
 fresh
 tool docker "$pulls"

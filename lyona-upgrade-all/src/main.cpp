@@ -300,7 +300,9 @@ int verbosity_from_filters(const std::vector<std::string> &config_filters, const
 }
 
 // One key from the terminal, without Enter or echo; Ctrl-C and Ctrl-D read
-// as 'q', so the terminal is always put back.
+// as 'q', so the terminal is always put back. A key that sends an escape
+// sequence (F3 is ESC O R, an arrow ESC [ A) is read whole and comes back as
+// 0, which no menu takes: its last letter must not count as R or P.
 char read_key()
 {
 	termios old{};
@@ -318,6 +320,18 @@ char read_key()
 	do
 		n = read(STDIN_FILENO, &c, 1);
 	while (n < 0 && errno == EINTR);
+	if (n == 1 && c == 27) {
+		// The rest of the sequence arrives with it: whatever comes within
+		// 100 ms (VTIME is in tenths) of the escape belongs to it.
+		raw.c_cc[VMIN] = 0;
+		raw.c_cc[VTIME] = 1;
+		tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+		char rest[32];
+		while (read(STDIN_FILENO, rest, sizeof rest) > 0) {
+		}
+		tcsetattr(STDIN_FILENO, TCSANOW, &old);
+		return 0;
+	}
 	tcsetattr(STDIN_FILENO, TCSANOW, &old);
 	if (n != 1 || c == 3 || c == 4)
 		return 'q';

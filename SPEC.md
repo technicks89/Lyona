@@ -918,7 +918,9 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
   `DATADIR/bash-completion/completions`, `DATADIR/zsh/site-functions` and
   `DATADIR/fish/vendor_completions.d`; the live-install check compares them,
   an update backs them up, and `lyona-update-root` restores or removes them
-  by those exact paths only); `uninstall` removes them all. The man page is
+  by those exact paths only, a link there too; a backup from a helper
+  before #594, which lists them neither as kept nor as added, removes them,
+  since no earlier release installed them); `uninstall` removes them all. The man page is
   compiled in as well, for `--gen-manpage`. It is in
   `INSTALL_COMMAND_NAMES`, so an update backs it up and a rollback restores it,
   but not in `INSTALL_COMMANDS`, the scripts installed from source.
@@ -961,8 +963,10 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
   `trizen` and `aura`, else `sudo pacman -Syu`. A configured helper that is
   not installed fails the step. Settings > System uses `yay`, else `pacman`
   (D-26); this step deliberately differs, so that the user's own helper is
-  used. Shelly (#594) only when `arch_package_manager = "shelly"` (never
-  autodetected): `shelly news` (only with `linux.show_arch_news`; read-only),
+  used. Shelly (#594), autodetect's last choice (after `aura`, so an AUR
+  helper wins; Topgrade 18 never autodetects it, but #594 asks for it):
+  `shelly news` (only with `linux.show_arch_news`; not in a dry run, since
+  whether it marks the news read is not documented),
   `shelly sync`, then `shelly upgrade all` with `linux.shelly_arguments`
   (`--no-confirm` with `-y`). paru's, yay's and Shelly's news check never
   stops the upgrade. Pi-hole is
@@ -1056,7 +1060,8 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     loaded here; Docker's containerd store gives those a digest too, so it
     is told by the pull's own "pull access denied", "repository does not
     exist", "manifest unknown" or "access to the resource is denied") is left
-    as it is with a note (#596). Those denials read the same for a missing
+    as it is with a note (#596); an outright login error ("unauthorized",
+    "authentication required") never is, on Docker Hub either. Those denials read the same for a missing
     or lapsed login, so they count only for a Docker Hub name (no registry
     host, or docker.io; a first part with a dot or colon, or localhost, is a
     host); from a named registry only "manifest unknown" without a denial is
@@ -1170,7 +1175,9 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     `ollama pull` for each model `ollama list` shows. When no server answers
     (#597) and `OLLAMA_HOST` is unset or local, a real run starts `ollama
     serve` for the step (its own process group, stopped with SIGTERM, then
-    SIGKILL, when the step ends) and waits up to 30 s for `ollama list`; a
+    SIGKILL, when the step ends) and waits up to 30 s in all for `ollama
+    list` (each call gets only the time left; one still running then is
+    killed); a
     dry run, a server on another host, or one that does not start, skips. Skills: with a global
     lock ($XDG_STATE_HOME/skills/.skill-lock.json, else
     ~/.agents/.skill-lock.json), `skills update -g`, through `npx --yes`,

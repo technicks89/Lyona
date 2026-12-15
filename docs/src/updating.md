@@ -136,8 +136,8 @@ What it runs, in order:
    your install is `behind` (see [Checking for updates](#checking-for-updates)).
    Nothing older is ever installed from here.
 2. **Arch packages:** with the first AUR helper it finds (paru, yay and
-   others), or else `sudo pacman -Syu`. Shelly is used when you name it as
-   `arch_package_manager`.
+   others, or Shelly when no AUR helper is installed), or else `sudo pacman
+   -Syu`.
 3. **Firmware and Flatpak apps,** right after the packages: both may ask for
    your password, so they come while you are still at the terminal.
 4. **Everything else installed:** language toolchains, editors

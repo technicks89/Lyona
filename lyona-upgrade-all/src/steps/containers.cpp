@@ -98,11 +98,14 @@ std::string registry_host(const std::string &image)
 // denial counts only for a Docker Hub name, where an image built or loaded
 // here is named; from a named registry (ghcr.io, ECR, a private host) it is
 // more likely a login, and fails. `manifest unknown` (the tag is gone) counts
-// for any registry, unless the output also says access was denied.
+// for any registry, unless the output also says access was denied. An
+// outright login error ("unauthorized", "authentication required") is never
+// a missing image, on Docker Hub either.
 bool not_in_registry(const std::string &image, const std::string &error)
 {
-	bool denied = says_any(error, {"pull access denied", "requested access to the resource is denied",
-				      "unauthorized", "authentication required", "docker login"});
+	if (says_any(error, {"unauthorized", "authentication required"}))
+		return false;
+	bool denied = says_any(error, {"pull access denied", "requested access to the resource is denied", "docker login"});
 	if (!registry_host(image).empty())
 		return !denied && says_any(error, {"manifest unknown"});
 	return denied || says_any(error, {"repository does not exist", "manifest unknown"});

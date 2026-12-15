@@ -16,8 +16,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   installs all three, and an update backs them up and restores them),
   `--gen-manpage`, `-V`, `--allow-root`, `--disable-predefined-git-repos` and
   `--log-filter` (with `misc.log_filters`, read only for its level). Shelly
-  can be the `arch_package_manager` (`shelly news`, `sync`, then `upgrade
-  all` with `linux.shelly_arguments`); `misc.bashit_branch`, `flutter.force`,
+  can be the `arch_package_manager`, and autodetect tries it last (`shelly
+  news`, `sync`, then `upgrade all` with `linux.shelly_arguments`); `misc.bashit_branch`, `flutter.force`,
   `doom.aot`, `zigup.install_dir`, `zigup.path_link` and
   `vscode.cleanup_obsolete_extensions` (for Devin Desktop, in ~/.devin) are
   read; `linux.nix_arguments` and

@@ -87,12 +87,23 @@ std::string bash(const std::vector<Spec> &all)
 		if (!spec.takes_value)
 			continue;
 		cases << "\t" << names << ")\n";
+		std::string value;
 		if (spec.values == "steps")
-			cases << "\t\tmapfile -t COMPREPLY < <(compgen -W \"$steps\" -- \"$cur\")\n";
+			value = "mapfile -t COMPREPLY < <(compgen -W \"$steps\" -- \"$cur\")";
 		else if (spec.values == "file")
-			cases << "\t\tmapfile -t COMPREPLY < <(compgen -f -- \"$cur\")\n";
+			value = "mapfile -t COMPREPLY < <(compgen -f -- \"$cur\")";
 		else if (!spec.values.empty())
-			cases << "\t\tmapfile -t COMPREPLY < <(compgen -W " << single_quoted(spec.values) << " -- \"$cur\")\n";
+			value = "mapfile -t COMPREPLY < <(compgen -W " + single_quoted(spec.values) + " -- \"$cur\")";
+		if (spec.value_optional) {
+			// -y can stand alone: options after it, its steps otherwise.
+			cases << "\t\tif [[ $cur != -* ]]; then\n";
+			if (!value.empty())
+				cases << "\t\t\t" << value << "\n";
+			cases << "\t\t\treturn\n\t\tfi\n\t\t;;\n";
+			continue;
+		}
+		if (!value.empty())
+			cases << "\t\t" << value << "\n";
 		cases << "\t\treturn\n\t\t;;\n";
 	}
 	std::ostringstream out;

@@ -740,7 +740,10 @@ restore-system)
 		l)
 			case $member_path in
 			"$icons_dir_rel/"?* | "$legacy_icons_dir_rel/"?* | "$gtk_themes_rel/Lyona-"?*) ;;
-			*) die "backup archive contains a symlink outside the cursor themes: $member_path" ;;
+			# A completion the administrator had linked there (#594): put back
+			# as it was, or one such link would block every rollback.
+			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
+			*) die "backup archive contains a symlink outside the cursor themes and completions: $member_path" ;;
 			esac
 			;;
 		*) die "backup archive contains a non-regular member (type '$member_type'): $member_path" ;;
@@ -820,6 +823,21 @@ restore-system)
 		printf 'removed /%s, which the release rolled back had added\n' "$added_path"
 		# Its folder too, once empty: nothing else of lyona's is in it.
 		[[ $added_path != "$packagekit_dropin_rel" ]] || rmdir -- "/${added_path%/*}" 2>/dev/null || :
+	done
+	# A backup taken by a helper from before #594 lists lyona-upgrade-all's
+	# completions neither as kept nor as added: no release before it installed
+	# them, so they are the rolled-back release's, and go with it.
+	for completion_rel in "$upgrade_all_bash_completion_rel" "$upgrade_all_zsh_completion_rel" \
+		"$upgrade_all_fish_completion_rel"; do
+		in_manifest "$completion_rel" && continue
+		listed_added=false
+		for added_path in "${added_paths[@]}"; do
+			[[ $added_path != "$completion_rel" ]] || listed_added=true
+		done
+		[[ $listed_added == false ]] || continue
+		[[ -f /$completion_rel || -L /$completion_rel ]] || continue
+		rm -f -- "/$completion_rel"
+		printf 'removed /%s, which the release rolled back had added\n' "$completion_rel"
 	done
 	# systemd reads a drop-in that was restored or removed only once reloaded.
 	dropin_touched=false

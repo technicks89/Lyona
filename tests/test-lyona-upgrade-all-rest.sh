@@ -325,6 +325,23 @@ touch "$work/home/serve-fails"
 run --only ollama --show-skipped
 expect_status 0
 assert_contains "$out" 'Ollama: skipped: the Ollama server is not running, and ollama serve did not start answering'
+# A server that takes the connection and never answers: the wait ends at its
+# 30 s deadline, the stuck ollama list is killed and reaped, and the server
+# stopped.
+reset
+tool ollama "${ollama_body/'printf "NAME ID SIZE MODIFIED\nllama3:latest abc 4 GB x\n"'/'echo $$ >"$HOME/list-pid"; exec /usr/bin/sleep 600'}"
+started=$SECONDS
+run --only ollama --show-skipped
+expect_status 0
+((SECONDS - started < 45)) || fail "the Ollama wait took $((SECONDS - started)) s, past its 30 s deadline"
+assert_contains "$out" 'Ollama: skipped: the Ollama server is not running, and ollama serve did not start answering'
+for pid_file in list-pid serve-pid; do
+	pid=$(cat "$work/home/$pid_file")
+	! kill -0 "$pid" 2>/dev/null || {
+		kill -9 "$pid"
+		fail "the $pid_file process was left running after the Ollama wait"
+	}
+done
 # Any other error from ollama list is still a failure.
 reset
 tool ollama 'echo "Error: permission denied" >&2; exit 1'

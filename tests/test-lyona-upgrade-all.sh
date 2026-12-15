@@ -189,13 +189,27 @@ tool aura
 run --only system -c
 expect_log "sudo $fake/aura -Syu" "aura -Syu" "aura -Au" "sudo $fake/pacman -Sc" "pacman -Sc"
 
-# Shelly (#594): only when chosen, never by autodetect (pacman then); news,
+# Shelly (#594): autodetect's last choice, so any AUR helper still wins; news,
 # sync, then upgrade all with shelly_arguments and -y's --no-confirm.
 reset
 tool pacman
 tool shelly
 run --only system
-expect_log "sudo $fake/pacman -Syu" "pacman -Syu"
+expect_log "shelly news" "shelly sync" "shelly upgrade all"
+reset
+tool pacman
+tool shelly
+tool aura
+run --only system
+expect_log "sudo $fake/aura -Syu" "aura -Syu" "aura -Au"
+# A dry run does not run shelly news: it may mark the news read.
+reset
+tool pacman
+tool shelly
+run -n --only system
+expect_status 0
+[[ ! -s $log ]] || fail "a dry run ran Shelly: $(cat "$log")"
+assert_contains "$out" "would run: $fake/shelly news"
 reset
 tool pacman
 tool shelly
@@ -815,8 +829,10 @@ expect_status 105
 bash -n <("$bin" --gen-completion bash) || fail 'the bash completion does not parse'
 completed=$(bash -c 'source <("$1" --gen-completion bash)
 COMP_WORDS=(lyona-upgrade-all --only flat); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"
-COMP_WORDS=(lyona-upgrade-all --notify-end ""); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"' _ "$bin")
-assert_equals $'flatpak\nalways never on_failure' "$completed" 'bash completion'
+COMP_WORDS=(lyona-upgrade-all --notify-end ""); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"
+COMP_WORDS=(lyona-upgrade-all -y --no-ask); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"
+COMP_WORDS=(lyona-upgrade-all -y flat); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"' _ "$bin")
+assert_equals $'flatpak\nalways never on_failure\n--no-ask-retry\nflatpak' "$completed" 'bash completion'
 if command -v zsh >/dev/null 2>&1; then
 	zsh -n <("$bin" --gen-completion zsh) || fail 'the zsh completion does not parse'
 fi
@@ -900,6 +916,27 @@ if script=$(command -v script); then
 	assert_contains "$log" 'usershell'
 	assert_not_contains "$log" 'systemctl'
 	[[ $(grep -c '(R)eboot' "$out") == 2 ]] || fail "-k did not show the menu again after the shell: $(cat "$out")"
+	# A function or arrow key is one key, not its letters: F3 (ESC O R) does
+	# not reboot, F1 (ESC O P) does not power off.
+	reset
+	tool tldr
+	tool systemctl
+	{
+		sleep 2
+		printf '\033OR'
+		sleep 0.5
+		printf '\033OP'
+		sleep 0.5
+		printf '\033[A'
+		sleep 0.5
+		printf 'q'
+	} |
+		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" TERM=dumb \
+			LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" \
+			"$script" -qfec "$bin -k --only tldr --no-ask-retry --notify-end never" /dev/null >"$out" 2>&1 ||
+		fail "-k with function keys then q failed: $(cat "$out")"
+	assert_contains "$out" '(R)eboot'
+	assert_not_contains "$log" 'systemctl'
 fi
 
 # ── packaging: in the default install since #569 ─────────────────────────

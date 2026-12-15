@@ -47,11 +47,9 @@ This step runs before
 Upgrades Arch packages with one tool: the configured
 .BR arch_package_manager ,
 or else the first installed of garuda-update, paru, yay, pikaur, pamac,
-trizen and aura, or else
+trizen, aura and Shelly, or else
 .BR "sudo pacman -Syu" .
-Shelly is used only when
-.B arch_package_manager
-names it: it runs
+Shelly (tried last, so an AUR helper wins) runs
 .BR "shelly news" ,
 .B "shelly sync"
 and
@@ -60,7 +58,8 @@ and
 .BR linux.shelly_arguments ),
 which also upgrades Flatpaks and AppImages unless Shelly's own settings say
 not to.
-paru, yay and Shelly show unread Arch news first.
+paru, yay and Shelly show unread Arch news first (Shelly's not in a dry run,
+in case reading it marks it read).
 Afterwards it lists .pacnew and .pacsave files when pacdiff is installed.
 When Pi-hole is installed, this step also runs
 .BR "sudo pihole -up" .

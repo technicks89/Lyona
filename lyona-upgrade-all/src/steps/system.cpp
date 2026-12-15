@@ -37,9 +37,9 @@ struct Helper {
 };
 
 // The documented autodetect order: the distribution's own wrapper first, then
-// the AUR helpers. Shelly only when chosen (#594): Topgrade 18.0.0's
-// autodetect never picks it (black box: with Shelly alone installed it runs
-// pacman).
+// the AUR helpers, then Shelly (#594: last, so an installed AUR helper still
+// wins; Topgrade 18.0.0's autodetect never picks Shelly, black box, but #594
+// asks for it).
 constexpr std::array<Helper, 8> helpers = {{
 	{"garuda_update", "garuda-update", true},
 	{"paru", "paru", true},
@@ -48,7 +48,7 @@ constexpr std::array<Helper, 8> helpers = {{
 	{"pamac", "pamac", true},
 	{"trizen", "trizen", true},
 	{"aura", "aura", true},
-	{"shelly", "shelly", false},
+	{"shelly", "shelly", true},
 }};
 
 std::vector<std::string> arguments_for(const Config &config, const char *key)
@@ -144,10 +144,11 @@ std::vector<Command> upgrade_commands(const std::string &key, const std::string 
 		// say not; --no-confirm (-n) answers its prompts. It asks for root
 		// itself. Black box: Topgrade 18.0.0 runs the same three, with
 		// shelly_arguments after `upgrade all`. Its cache cleaning is its own
-		// (DisableCacheClean), so -c adds nothing.
+		// (DisableCacheClean), so -c adds nothing. Whether its news marks
+		// the news read is not documented, so unlike paru's -Pw a dry run
+		// does not run it.
 		if (config.show_arch_news) {
 			Command news{{program, "news"}};
-			news.read_only = true;
 			news.may_fail = true;
 			commands.push_back(news);
 		}

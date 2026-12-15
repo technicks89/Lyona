@@ -559,7 +559,8 @@ std::string default_config_text()
 
 [linux]
 # Which AUR helper the system step uses: autodetect (the first installed of
-# the programs garuda-update, paru, yay, pikaur, pamac, trizen and aura), or
+# the programs garuda-update, paru, yay, pikaur, pamac, trizen, aura and
+# shelly), or
 # one of garuda_update, paru, yay, pikaur, pamac, trizen, aura, shelly and
 # pacman.
 # arch_package_manager = "autodetect"
@@ -754,7 +755,7 @@ std::string config_reference_text()
 [linux]
 # arch_package_manager = "autodetect"  # autodetect, garuda_update, paru, yay,
 #                               # pikaur, pamac, trizen, aura, shelly or
-#                               # pacman (shelly only when named here)
+#                               # pacman (autodetect tries shelly last)
 # show_arch_news = true         # paru and yay: show unread Arch news first
 # yay_arguments = ""            # extra arguments for yay or paru
 # pikaur_arguments = ""

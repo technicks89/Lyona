@@ -4,6 +4,7 @@
 #include "executor.hpp"
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -407,8 +408,9 @@ Captured Executor::capture(const std::vector<std::string> &argv, bool with_stder
 }
 
 Captured Executor::capture_apart(const std::vector<std::string> &argv,
-	const std::vector<std::pair<std::string, std::string>> &env) const
+	const std::vector<std::pair<std::string, std::string>> &env, int timeout_ms) const
 {
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
 	Captured result;
 	result.exit.status = 127;
 	if (argv.empty())
@@ -448,11 +450,25 @@ Captured Executor::capture_apart(const std::vector<std::string> &argv,
 	int open_fds = 2;
 	char buffer[4096];
 	while (open_fds > 0) {
-		if (poll(fds, 2, -1) < 0) {
+		int wait_ms = -1;
+		if (timeout_ms >= 0) {
+			auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+			if (left.count() <= 0) {
+				// Past the deadline: stopped, then reaped below.
+				kill(pid, SIGKILL);
+				result.timed_out = true;
+				break;
+			}
+			wait_ms = static_cast<int>(left.count());
+		}
+		int ready = poll(fds, 2, wait_ms);
+		if (ready < 0) {
 			if (errno == EINTR)
 				continue;
 			break;
 		}
+		if (ready == 0)
+			continue;
 		for (int k = 0; k < 2; ++k) {
 			if (fds[k].fd < 0 || !(fds[k].revents & (POLLIN | POLLHUP | POLLERR)))
 				continue;

@@ -45,6 +45,7 @@ struct Captured {
 	std::string output;
 	std::string error; // standard error, from capture_apart only
 	Exit exit;
+	bool timed_out = false; // stopped at capture_apart's deadline
 	bool ok() const { return exit.ok(); }
 };
 
@@ -70,9 +71,11 @@ public:
 	Captured capture(const std::vector<std::string> &argv, bool with_stderr = false,
 		const std::vector<std::pair<std::string, std::string>> &env = {}) const;
 	// The same, with standard error read apart into Captured::error, so what
-	// a program says on it cannot be taken for its output.
+	// a program says on it cannot be taken for its output. TIMEOUT_MS, when
+	// not negative: a command still running then is killed (SIGKILL) and
+	// reaped, and Captured::timed_out is set.
 	Captured capture_apart(const std::vector<std::string> &argv,
-		const std::vector<std::pair<std::string, std::string>> &env = {}) const;
+		const std::vector<std::pair<std::string, std::string>> &env = {}, int timeout_ms = -1) const;
 
 	// The sudo command as argv, or empty when running as root. Its program
 	// is looked up in root_path() unless sudo_command gives a path.

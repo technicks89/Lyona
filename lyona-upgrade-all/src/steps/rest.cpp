@@ -56,6 +56,7 @@
 #include "common.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <regex>
 #include <sstream>
@@ -337,15 +338,22 @@ StepResult step_ollama(const StepContext &context)
 			return StepResult::skipped("the Ollama server is not running, and ollama serve could not be started");
 		server.pid = *started;
 		// Until it answers: a first start also makes its key, which can take
-		// a moment; 30 seconds at most.
-		for (int tries = 0;; ++tries) {
-			listed = context.executor.capture_apart({*ollama, "list"});
+		// a moment; 30 seconds at most in all, each `ollama list` given only
+		// what is left, so a server that accepts and never answers cannot
+		// hold the step.
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+		const char *not_answering = "the Ollama server is not running, and ollama serve did not start answering";
+		for (;;) {
+			auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+			if (left.count() <= 0)
+				return StepResult::skipped(not_answering);
+			listed = context.executor.capture_apart({*ollama, "list"}, {}, static_cast<int>(left.count()));
 			if (listed.exit.interrupted)
 				return StepResult::failed("ollama list was stopped by Ctrl-C", true);
 			if (listed.ok())
 				break;
-			if (Executor::background_ended(server.pid) || tries >= 120)
-				return StepResult::skipped("the Ollama server is not running, and ollama serve did not start answering");
+			if (listed.timed_out || Executor::background_ended(server.pid))
+				return StepResult::skipped(not_answering);
 			usleep(250000);
 		}
 	}
