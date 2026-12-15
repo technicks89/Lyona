@@ -348,16 +348,20 @@ A switch, in either direction, must replace every installed package of the
 server's family in one `pacman -Syu` transaction: the server, its common
 files, Xvfb, Xephyr, Xnest, the headers, and each `xf86-input-*` or
 `xf86-video-*` driver with its `xlibre-input-*` or `xlibre-video-*`
-counterpart. A package that keeps its dependency status keeps it after the
-switch. A driver with no counterpart must stop the switch before anything
-changes. A transaction that fails before pacman removes anything must leave
-the previous server and remove a repository section added for it. One cut off
-part-way must be reported as such, with the commands that finish the switch or
-go back, and the repository kept for them. With a proprietary NVIDIA driver installed,
-the switch to XLibre must be refused unless forced. Switching back to Xorg
-must remove the repository section lyona wrote, and only that one. It keeps
-the key, which stays trusted until the user deletes it, and says how. Without an explicit choice, the installer and updates keep the
-installed server, and the package map names that server's packages. aarch64
+counterpart. A package keeps its dependency status after the switch. A
+driver with no counterpart must stop the switch before any package changes.
+A transaction that fails before pacman removes anything must leave the
+previous server. A switch that is refused or fails that way must remove the
+repository section and the keys it added. The switch must be recorded before
+its transaction, so that one cut off part-way can be finished or undone whole,
+dependency status included, by running the switch again in either direction,
+which `status` points to. The repository stays for that. With a proprietary
+NVIDIA driver installed, the switch to XLibre must be refused unless forced.
+Switching back to Xorg must remove the repository section lyona wrote, and
+only that one. It keeps the key, which stays trusted until the user deletes
+it, and says how. Without an explicit choice, the installer and updates keep
+the installed server, XLibre being installed when its server package is, and
+the package map names that server's packages. aarch64
 stays on Xorg, since XLibre publishes no aarch64 packages.
 
 The `linux-cachyos` kernel is a separate opt-in on top of that approval. When

@@ -747,20 +747,28 @@ A switch replaces every installed package of the server at once, in one
 
 XLibre's drivers are built for its own driver interface, so an installed
 driver XLibre has no version of (one from the AUR, say) stops the switch
-before anything changes. Remove it first, or stay on Xorg. pacman downloads
+before any package changes. Remove it first, or stay on Xorg. pacman downloads
 and checks every package before it removes one, so a switch that fails there
-(a download, a signature, a conflict) leaves the server you had, and lyona
-removes the repository it added. A transaction cut off part-way (power lost, a
-full disk) can leave packages of both servers. `lyona-x-server` then says so,
-keeps the repository, and prints the commands that finish the switch or go
-back.
+(a download, a signature, a conflict) leaves the server you had. In both
+cases lyona takes back what it set up for the switch: the repository section,
+and the signing key when this switch imported it.
+
+Before the transaction, lyona records what it replaces in
+`/var/lib/lyona/x-server-switch`. A transaction cut off part-way (power lost,
+a full disk) can leave packages of both servers, or neither. On the console,
+`lyona-x-server status` then reports the unfinished switch. Run
+`sudo lyona-x-server use xlibre` to finish it, or `sudo lyona-x-server use xorg`
+to go back. Either one installs every recorded package on the side you choose,
+with its dependency status, and deletes the record once it succeeds. The
+repository stays configured until then, since both need it.
 
 Log out and back in, or reboot, after a switch: the running server is the old
 one until it restarts.
 
 **If XLibre doesn't start,** press Ctrl+Alt+F2, log in on the console and run
-`sudo lyona-x-server use xorg`. It needs the network, unless pacman's cache
-still has the Xorg packages. Switching back removes the `[xlibre-stable]`
+`sudo lyona-x-server use xorg`. It needs the network: the switch is a
+`pacman -Syu`, which syncs the repositories first, so it fails offline even
+when pacman's cache holds the Xorg packages. Switching back removes the `[xlibre-stable]`
 section lyona wrote (a section you wrote yourself is left alone). The signing
 key stays in pacman's keyring, still trusted: pacman would accept a package it
 signed, from a file or another repository, until you delete the key with
@@ -777,8 +785,11 @@ on Xorg.
 
 **Known issue:** XLibre's Xvfb (25.1.11) reports a 1280x1024 RandR output
 whatever screen size it is started with. This affects headless test displays,
-not a desktop on real monitors. Lyona's test suite corrects the output size
-after it starts Xvfb.
+not a desktop on real monitors. So far only the desktop smoke test
+(`tests/test-desktop-smoke-xvfb.sh`) corrects the output size after it starts
+Xvfb, with `lyona_xvfb_match_screen` from `tests/lib.sh`. The other Xvfb tests,
+`test-workspace-split-xvfb.sh` among them, don't yet, so a full-suite run on
+XLibre can still fail on the mismatch.
 
 Upgrades preserve an existing `hotkeys.toml`. A `terminal` variable that is
 still `"alacritty"`, the default before 2026.12, becomes `"dwm-terminal"`

@@ -820,15 +820,11 @@ installed_x_server() {
 }
 
 # The X server the install leaves: what --x-server asked for, else the one
-# installed, Xorg on a new system.
+# installed, Xorg on a new system. The same rule as the package map, which
+# reads LYONA_X_SERVER: XLibre is installed when its server, xlibre-xserver,
+# is (an XLibre Xvfb alone does not make it the server).
 x_server_planned() {
-	if [[ -n $X_SERVER ]]; then
-		printf '%s\n' "$X_SERVER"
-	elif [[ $(installed_x_server) == xlibre ]]; then
-		printf 'xlibre\n'
-	else
-		printf 'xorg\n'
-	fi
+	printf '%s\n' "${LYONA_X_SERVER:-xorg}"
 }
 
 # Switches the X server as --x-server asked, before the package transaction,

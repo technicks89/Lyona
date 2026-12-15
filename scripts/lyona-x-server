@@ -19,7 +19,9 @@
 # every installed package of the server's family at once: the server, its
 # Xvfb, Xephyr, Xnest and headers, and each xf86-input-*/xf86-video-* driver
 # for its xlibre-input-*/xlibre-video-* counterpart. pacman does it in one
-# transaction, so a failure leaves the server that was there. A driver with no
+# transaction, so a failure before it removes anything leaves the server that
+# was there; the switch is recorded first, so one cut off part-way (power
+# lost) can be finished or undone whole by running use again. A driver with no
 # counterpart (an AUR one, say) stops the switch before anything changes: the
 # new server could not load it.
 #
@@ -47,6 +49,9 @@ REPO_SERVER='https://packages.xlibre.net/arch/stable/$arch'
 REPO_MARK='# Lyona: the XLibre X server (lyona-x-server, #599); "lyona-x-server use xorg" removes this section.'
 
 pacman_conf=${LYONA_X_SERVER_PACMAN_CONF:-/etc/pacman.conf}
+# The switch in progress: written before the package transaction, removed once
+# it is done, so a switch cut off part-way can be finished or undone whole.
+switch_file=${LYONA_X_SERVER_STATE_DIR:-/var/lib/lyona}/x-server-switch
 noninteractive=${LYONA_X_SERVER_NONINTERACTIVE:-0}
 machine=${LYONA_X_SERVER_MACHINE:-$(uname -m)}
 
@@ -242,22 +247,42 @@ legacy_repo_configured() {
 	[[ -f $pacman_conf ]] && grep -Fxq '[xlibre]' "$pacman_conf"
 }
 
+# The primary keys' fingerprints in a gpg --with-colons listing, upper case.
+primary_fingerprints() {
+	awk -F: '$1 == "pub" { want = 1; next } want && $1 == "fpr" { print toupper($10); want = 0 }'
+}
+
+list_keys() { # [KEY]
+	run_root gpg --homedir "$gpg_dir" --batch --no-permission-warning \
+		--with-colons --list-keys "$@" 2>/dev/null
+}
+
+# The keys this run added to pacman's keyring, deleted again when the switch
+# does not go ahead, so a refused or failed switch leaves no key behind.
+new_keys=()
+forget_new_keys() {
+	local key
+	for key in "${new_keys[@]}"; do
+		run_root pacman-key --delete "$key" >/dev/null 2>&1 ||
+			warn "Could not delete the key $key from pacman's keyring; delete it with: sudo pacman-key --delete $key"
+	done
+	new_keys=()
+}
+
+gpg_dir=
 import_key() {
-	local gpg_dir listing primaries received_fp key_existed=false tmp
+	local listing before after key primaries received_fp tmp
 
 	info "Importing the XLibre package signing key..."
 	gpg_dir=$(pacman-conf GPGDir 2>/dev/null) || gpg_dir=/etc/pacman.d/gnupg
 	# The whole keyring: a successful empty listing establishes absence, where
 	# a failed lookup of one key does not.
-	listing=$(run_root gpg --homedir "$gpg_dir" --batch --no-permission-warning \
-		--with-colons --list-keys 2>/dev/null) || {
+	listing=$(list_keys) || {
 		err "Could not list the package signing keys before import."
 		return 1
 	}
-	if awk -F: -v fp="$KEY_FINGERPRINT" '$1 == "fpr" && toupper($10) == fp { found = 1 } END { exit !found }' <<<"$listing"; then
-		key_existed=true
-	fi
-	if [[ $key_existed == false ]]; then
+	before=$(primary_fingerprints <<<"$listing")
+	if ! grep -Fxq "$KEY_FINGERPRINT" <<<"$before"; then
 		# The keyserver by full fingerprint; XLibre's own copy over HTTPS when
 		# the keyserver cannot be reached. Either way the fingerprint is
 		# checked below, before anything trusts the key.
@@ -268,31 +293,50 @@ import_key() {
 				! run_root pacman-key --add "$tmp"; then
 				rm -f "$tmp"
 				err "Could not receive the XLibre signing key $KEY_FINGERPRINT."
+				# --add can have added some of the file's keys.
+				new_keys=("$KEY_FINGERPRINT")
+				if listing=$(list_keys); then
+					mapfile -t new_keys < <(primary_fingerprints <<<"$listing" | grep -Fvx -f <(printf '%s\n' "$before") || true)
+				fi
+				forget_new_keys
 				return 1
 			fi
 			rm -f "$tmp"
 		fi
+		# What the import added: the pinned key, and anything else the file
+		# held, which is not kept.
+		listing=$(list_keys) || {
+			err "Could not list the package signing keys after import."
+			new_keys=("$KEY_FINGERPRINT")
+			forget_new_keys
+			return 1
+		}
+		after=$(primary_fingerprints <<<"$listing")
+		mapfile -t new_keys < <(grep -Fvx -f <(printf '%s\n' "$before") <<<"$after" || true)
+		for key in "${new_keys[@]}"; do
+			[[ $key != "$KEY_FINGERPRINT" ]] || continue
+			warn "The download also held the key $key, which is not XLibre's; deleting it."
+			run_root pacman-key --delete "$key" >/dev/null 2>&1 || true
+		done
+		if grep -Fxq "$KEY_FINGERPRINT" <<<"$after"; then
+			new_keys=("$KEY_FINGERPRINT")
+		else
+			new_keys=()
+		fi
 	fi
 	# Exactly one primary key, whose fingerprint is the pinned one, in gpg's
 	# machine-readable listing.
-	listing=$(run_root gpg --homedir "$gpg_dir" --batch --no-permission-warning \
-		--with-colons --list-keys "$KEY_FINGERPRINT" 2>/dev/null) || {
-		err "Could not list the received XLibre signing key."
-		return 1
-	}
+	listing=$(list_keys "$KEY_FINGERPRINT") || listing=
 	primaries=$(awk -F: '$1 == "pub"' <<<"$listing" | wc -l)
-	received_fp=$(awk -F: '$1 == "pub" { want = 1; next } want && $1 == "fpr" { print $10; exit }' <<<"$listing")
-	if [[ $primaries != 1 || ${received_fp^^} != "$KEY_FINGERPRINT" ]]; then
+	received_fp=$(primary_fingerprints <<<"$listing" | head -n 1)
+	if [[ $primaries != 1 || $received_fp != "$KEY_FINGERPRINT" ]]; then
 		err "XLibre key fingerprint mismatch: refusing to trust it."
-		if [[ $key_existed == false ]] &&
-			awk -F: -v fp="$KEY_FINGERPRINT" '$1 == "fpr" && toupper($10) == fp { found = 1 } END { exit !found }' <<<"$listing"; then
-			run_root pacman-key --delete "$KEY_FINGERPRINT" 2>/dev/null || true
-		fi
+		forget_new_keys
 		return 1
 	fi
 	run_root pacman-key --lsign-key "$KEY_FINGERPRINT" || {
 		err "Could not locally sign the XLibre signing key $KEY_FINGERPRINT."
-		[[ $key_existed == true ]] || run_root pacman-key --delete "$KEY_FINGERPRINT" >/dev/null 2>&1 || true
+		forget_new_keys
 		return 1
 	}
 }
@@ -323,7 +367,7 @@ remove_repo_section() {
 		$0 == mark { held = $0; next }
 		held != "" && $0 == name { skip = 1; held = ""; drop_blank = 1; next }
 		held != "" { print held; held = "" }
-		skip && /^\[/ { skip = 0 }
+		skip && /^[ \t]*\[/ { skip = 0 }
 		skip { next }
 		{ lines[++n] = $0 }
 		END {
@@ -341,7 +385,11 @@ remove_repo_section() {
 
 backup_pacman_conf() {
 	pacman_conf_backup="$pacman_conf.lyona-backup-$(date +%Y%m%d%H%M%S)"
-	run_root install -m 0644 "$pacman_conf" "$pacman_conf_backup"
+	run_root install -m 0644 "$pacman_conf" "$pacman_conf_backup" || {
+		err "Could not save a copy of $pacman_conf to $pacman_conf_backup; leaving $pacman_conf as it is."
+		pacman_conf_backup=
+		return 1
+	}
 	info "Saved a copy of $pacman_conf to $pacman_conf_backup."
 }
 
@@ -359,15 +407,21 @@ add_repo() {
 		return 1
 	fi
 	import_key || return 2
-	backup_pacman_conf
+	backup_pacman_conf || {
+		forget_new_keys
+		return 2
+	}
 	write_repo_section || {
 		err "Could not write the XLibre repository to $pacman_conf."
+		restore_pacman_conf || true
+		forget_new_keys
 		return 2
 	}
 	info "Added [$REPO_NAME] to $pacman_conf."
 	run_root pacman -Sy || {
 		err "Could not sync the XLibre package database."
-		restore_pacman_conf
+		restore_pacman_conf || true
+		forget_new_keys
 		return 2
 	}
 	return 0
@@ -375,8 +429,12 @@ add_repo() {
 
 restore_pacman_conf() {
 	[[ -n $pacman_conf_backup ]] || return 0
-	run_root install -m 0644 "$pacman_conf_backup" "$pacman_conf"
-	err "Restored $pacman_conf from $pacman_conf_backup."
+	if run_root install -m 0644 "$pacman_conf_backup" "$pacman_conf"; then
+		err "Restored $pacman_conf from $pacman_conf_backup."
+	else
+		err "Could not restore $pacman_conf. Restore it by hand: sudo cp $pacman_conf_backup $pacman_conf"
+		return 1
+	fi
 }
 
 # ── the switch ───────────────────────────────────────────────────────────
@@ -403,8 +461,9 @@ swap_packages() { # DEPENDENCY-NAMES -- TO...
 }
 
 use_server() { # TARGET [--force]
-	local target=$1 force=false from to added=1 status before
+	local target=$1 force=false from to added=1 status before xorg_name xlibre_name reason want resumed=false
 	local -a lines targets=() deps=() removals=()
+	local -A pairs=()
 	shift
 	while (($# > 0)); do
 		case $1 in
@@ -461,9 +520,40 @@ use_server() { # TARGET [--force]
 		-) ;;
 		*)
 			targets+=("$to")
-			pacman -Qqd -- "$from" >/dev/null 2>&1 && deps+=("$to")
+			reason=explicit
+			pacman -Qqd -- "$from" >/dev/null 2>&1 && reason=dep
+			if [[ $target == xlibre ]]; then
+				pairs[$from]="$to $reason"
+			else
+				pairs[$to]="$from $reason"
+			fi
 			;;
 		esac
+	done
+
+	# A switch that was cut off part-way: what it was replacing, which may be
+	# installed on neither side now, is put on the side chosen, with its
+	# dependency status. The record's status wins over the installed one: what
+	# the cut-off transaction did install, it installed as explicit.
+	if [[ -f $switch_file ]]; then
+		resumed=true
+		info "Completing the X server switch that did not finish (from $switch_file)."
+		while read -r line xorg_name xlibre_name reason; do
+			[[ $line == package && -n $xlibre_name ]] || continue
+			pairs[$xorg_name]="$xlibre_name $reason"
+			want=$xorg_name
+			[[ $target == xorg ]] || want=$xlibre_name
+			pacman -Qq -- "$want" >/dev/null 2>&1 && continue
+			[[ " ${targets[*]} " == *" $want "* ]] && continue
+			targets+=("$want")
+		done <"$switch_file"
+	fi
+	# The targets that replace dependencies stay dependencies.
+	for xorg_name in "${!pairs[@]}"; do
+		read -r xlibre_name reason <<<"${pairs[$xorg_name]}"
+		want=$xorg_name
+		[[ $target == xorg ]] || want=$xlibre_name
+		[[ $reason == dep && " ${targets[*]} " == *" $want "* ]] && deps+=("$want")
 	done
 
 	# The chosen server itself, when neither server's is installed: a switch
@@ -488,17 +578,22 @@ use_server() { # TARGET [--force]
 			}
 		fi
 		before=$(installed_family)
+		save_switch "$target" pairs || {
+			[[ $added != 0 ]] || undo_repo
+			return 1
+		}
 		if ! swap_packages "${deps[@]}" -- "${targets[@]}"; then
-			swap_failed "$target" "$added" "$before"
+			swap_failed "$target" "$added" "$before" "$resumed"
 			return 1
 		fi
 		ok "$(server_label "$target") is installed. Log out and back in (or reboot) to start it."
 	fi
+	clear_switch
 
 	if [[ $target == xorg ]]; then
 		case $(repo_state) in
 		lyona)
-			backup_pacman_conf
+			backup_pacman_conf || return 1
 			remove_repo_section || {
 				err "Could not remove [$REPO_NAME] from $pacman_conf."
 				return 1
@@ -523,13 +618,19 @@ use_server() { # TARGET [--force]
 # full disk) can leave packages of both servers, or neither: then it says so,
 # with the commands that finish the switch or go back, and keeps the
 # repository they need.
-swap_failed() { # TARGET ADDED BEFORE (installed_family before the swap)
-	local target=$1 added=$2 before=$3 previous now
+swap_failed() { # TARGET ADDED BEFORE RESUMED (installed_family before the swap)
+	local target=$1 added=$2 before=$3 resumed=$4 previous now
 	previous=$(other_server "$target")
 	now=$(current_server)
 	# Every package of the server's family as it was: nothing was removed.
 	if [[ $(installed_family) == "$before" ]]; then
+		if [[ $resumed == true ]]; then
+			err "The package switch failed before pacman changed anything; the earlier switch is still unfinished."
+			err "Try again: sudo lyona-x-server use $target (or sudo lyona-x-server use $previous)"
+			return 0
+		fi
 		err "The package switch failed before pacman changed anything; $(server_label "$previous") is still installed."
+		clear_switch
 		[[ $added != 0 ]] || undo_repo
 		return 0
 	fi
@@ -538,10 +639,42 @@ swap_failed() { # TARGET ADDED BEFORE (installed_family before the swap)
 	err "or go back with: sudo lyona-x-server use $previous"
 }
 
-# Takes away the repository a failed use xlibre added.
+# Records the switch to TARGET about to start: "target TARGET", then
+# "package XORG-NAME XLIBRE-NAME dep|explicit" per package swapped, from the
+# associative array named PAIRS (XORG-NAME -> "XLIBRE-NAME dep|explicit").
+save_switch() { # TARGET PAIRS
+	local -n save_pairs=$2
+	local name tmp
+	tmp=$(mktemp) || return 1
+	{
+		printf 'target %s\n' "$1"
+		for name in "${!save_pairs[@]}"; do
+			printf 'package %s %s\n' "$name" "${save_pairs[$name]}"
+		done | sort
+	} >"$tmp"
+	run_root install -D -m 0644 "$tmp" "$switch_file" || {
+		rm -f "$tmp"
+		err "Could not record the switch in $switch_file; nothing was switched."
+		return 1
+	}
+	rm -f "$tmp"
+}
+
+clear_switch() {
+	[[ ! -e $switch_file ]] || run_root rm -f -- "$switch_file" ||
+		warn "Could not remove $switch_file."
+}
+
+# The switch recorded in the switch file, if one did not finish.
+unfinished_switch() {
+	[[ -f $switch_file ]] && sed -n 's/^target //p' "$switch_file" | head -n 1
+}
+
+# Takes away the repository a failed use xlibre added, and the key it added.
 undo_repo() {
-	restore_pacman_conf
+	restore_pacman_conf || true
 	run_root pacman -Sy >/dev/null 2>&1 || true
+	forget_new_keys
 }
 
 cmd_status() {
@@ -554,6 +687,12 @@ cmd_status() {
 		warn "$pacman_conf has the legacy [xlibre] section, which XLibre stops serving at the end of 2026."
 	[[ $server != mixed ]] ||
 		warn "Packages of both servers are installed: $(installed_family | tr '\n' ' ')"
+	local unfinished
+	unfinished=$(unfinished_switch) || unfinished=
+	if [[ -n $unfinished ]]; then
+		warn "A switch to $(server_label "$unfinished") did not finish."
+		warn "Finish it: sudo lyona-x-server use $unfinished; or go back: sudo lyona-x-server use $(other_server "$unfinished")"
+	fi
 	return 0
 }
 

@@ -28,7 +28,8 @@ EOF
 
 # The state: installed (NAME dep|explicit per line), xorg.sync and
 # xlibre.sync (the repositories' packages), keyring (FINGERPRINT per line),
-# and flags: fail-swap, fail-partway, no-keyserver, wrong-key, no-lsign.
+# and flags: fail-swap, fail-partway, fail-sync, no-keyserver, wrong-key,
+# no-lsign, extra-key, two-primaries, fail-backup, fail-restore.
 cat >"$bin/pacman" <<'EOF'
 #!/bin/bash
 state=${LYONA_TEST_STATE:?}
@@ -68,7 +69,7 @@ case $1 in
 	;;
 -Qqd) grep -Fxq -- "$2 dep" "$state/installed" ;;
 -Si) in_sync "$2" ;;
--Sy) exit 0 ;;
+-Sy) [[ ! -e $state/fail-sync ]] ;;
 -Syu)
 	shift
 	[[ ! -e $state/fail-swap ]] || exit 1
@@ -111,7 +112,10 @@ case $1 in
 	[[ ! -e $state/no-keyserver ]] || exit 1
 	echo "$fpr" >>"$state/keyring"
 	;;
---add) echo "$fpr" >>"$state/keyring" ;;
+--add)
+	echo "$fpr" >>"$state/keyring"
+	[[ ! -e $state/extra-key ]] || echo BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB >>"$state/keyring"
+	;;
 --lsign-key) [[ ! -e $state/no-lsign ]] ;;
 --delete)
 	grep -v -x -e "$2" "$state/keyring" >"$state/keyring.new" || true
@@ -129,7 +133,20 @@ while read -r fpr; do
 	[[ -n $fpr ]] || continue
 	[[ -z $want || ${fpr^^} == "${want^^}" || -e $state/wrong-key ]] || continue
 	printf 'pub:-:255:22:%s:1781921437::::\nfpr:::::::::%s:\n' "${fpr: -16}" "$fpr"
+	# Asked for the pinned key, a second primary key answers too.
+	[[ -z $want || ! -e $state/two-primaries ]] ||
+		printf 'pub:-:255:22:CCCCCCCCCCCCCCCC:1781921437::::\nfpr:::::::::CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC:\n'
 done <"$state/keyring"
+EOF
+
+# install, failing on request for the pacman.conf backup (fail-backup) or for
+# restoring it (fail-restore).
+cat >"$bin/install" <<'EOF'
+#!/bin/bash
+state=${LYONA_TEST_STATE:?}
+case ${*: -1} in *.lyona-backup-*) [[ ! -e $state/fail-backup ]] || exit 1 ;; esac
+case ${*: -2:1} in *.lyona-backup-*) [[ ! -e $state/fail-restore ]] || exit 1 ;; esac
+exec /usr/bin/install "$@"
 EOF
 
 cat >"$bin/pacman-conf" <<'EOF'
@@ -175,6 +192,7 @@ new_case() {
 run() { # ARGS... (output in $state/out)
 	local status=0
 	env PATH="$bin:$PATH" LYONA_TEST_STATE="$state" LYONA_X_SERVER_PACMAN_CONF="$state/pacman.conf" \
+		LYONA_X_SERVER_STATE_DIR="${state_dir:-$state/lib}" \
 		LYONA_X_SERVER_MACHINE="${machine:-x86_64}" LYONA_X_SERVER_NONINTERACTIVE=1 \
 		"$helper" "$@" >"$state/out" 2>&1 || status=$?
 	return "$status"
@@ -229,6 +247,7 @@ installed_has 'xlibre-input-libinput dep' || fail 'libinput was not kept a depen
 installed_has 'xlibre-video-amdgpu explicit' || fail 'amdgpu became a dependency'
 installed_has 'xorg-xinit explicit' || fail 'a client tool was touched'
 assert_contains "$state/out" 'sudo lyona-x-server use xorg'
+[[ ! -e $state/lib/x-server-switch ]] || fail 'a finished switch left its record'
 run status || fail 'status failed on XLibre'
 assert_line "$state/out" 'x-server: xlibre'
 assert_line "$state/out" 'xlibre-repo: lyona'
@@ -307,6 +326,7 @@ assert_contains "$state/out" 'sudo pacman -R xf86-video-legacy'
 cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'the repository was left after the refusal'
 ! grep -q '^pacman -Syu' "$state/calls.log" || fail 'a refused switch ran the swap'
 grep -q '^xorg-server ' "$state/installed" || fail 'the refusal touched the server'
+[[ ! -s $state/keyring ]] || fail "the refusal left the key it imported: $(cat "$state/keyring")"
 
 # ── a failed transaction leaves Xorg and takes the repository away ───────
 
@@ -318,6 +338,8 @@ fi
 assert_contains "$state/out" 'failed before pacman changed anything; Xorg is still installed'
 cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'the repository was left after a failed swap'
 grep -q '^xorg-server ' "$state/installed" || fail 'a failed swap removed the server'
+[[ ! -s $state/keyring ]] || fail 'a failed swap left the key it imported'
+[[ ! -e $state/lib/x-server-switch ]] || fail 'a switch that changed nothing left its record'
 
 # Cut off part-way: said as such, with the way to finish and the way back,
 # and the repository kept for them.
@@ -331,9 +353,36 @@ assert_contains "$state/out" 'Finish it with: sudo lyona-x-server use xlibre'
 assert_contains "$state/out" 'or go back with: sudo lyona-x-server use xorg'
 assert_no_line "$state/out" 'Xorg is still installed'
 assert_line "$state/pacman.conf" '[xlibre-stable]'
+grep -Fxq "$fingerprint" "$state/keyring" || fail 'the key the unfinished switch needs was deleted'
+assert_line "$state/lib/x-server-switch" 'target xlibre'
+assert_line "$state/lib/x-server-switch" 'package xorg-server-xvfb xlibre-xserver-xvfb dep'
+run status || fail 'status failed after a part-way switch'
+assert_contains "$state/out" 'A switch to XLibre did not finish'
+assert_contains "$state/out" 'sudo lyona-x-server use xlibre; or go back: sudo lyona-x-server use xorg'
+# Power lost later in the transaction: Xorg's Xvfb is gone, XLibre's was
+# installed, as explicit (the dependency marking comes after the transaction).
+grep -v '^xorg-server-xvfb ' "$state/installed" >"$state/installed.new"
+mv "$state/installed.new" "$state/installed"
+echo 'xlibre-xserver-xvfb explicit' >>"$state/installed"
 rm "$state/fail-partway"
 run use xorg || fail "use xorg did not recover a part-way switch: $(cat "$state/out")"
-grep -q '^xorg-server ' "$state/installed" || fail 'use xorg did not bring the server back'
+installed_has 'xorg-server explicit' || fail 'use xorg did not bring the server back as it was'
+installed_has 'xorg-server-xvfb dep' || fail "use xorg did not bring Xvfb back as a dependency: $(cat "$state/installed")"
+! grep -q '^xlibre-' "$state/installed" || fail 'recovery left XLibre packages'
+[[ ! -e $state/lib/x-server-switch ]] || fail 'the recovered switch left its record'
+run status || fail 'status failed after recovery'
+assert_line "$state/out" 'x-server: xorg'
+assert_no_line "$state/out" 'did not finish'
+# Or finished instead, from the same part-way state.
+new_case swap-partway-finish
+touch "$state/fail-partway"
+run use xlibre || true
+rm "$state/fail-partway"
+run use xlibre || fail "use xlibre did not finish a part-way switch: $(cat "$state/out")"
+installed_has 'xlibre-xserver explicit' || fail 'finishing did not install the server'
+installed_has 'xlibre-xserver-xvfb dep' || fail 'finishing did not keep Xvfb a dependency'
+! grep -q '^xorg-server' "$state/installed" || fail 'finishing left Xorg packages'
+[[ ! -e $state/lib/x-server-switch ]] || fail 'the finished switch left its record'
 
 # ── the key: the fingerprint is checked, a mismatch is not trusted ───────
 
@@ -343,9 +392,20 @@ if run use xlibre; then
 	fail 'a key with the wrong fingerprint was trusted'
 fi
 assert_contains "$state/out" 'fingerprint mismatch'
+[[ ! -s $state/keyring ]] || fail "a key with the wrong fingerprint was left: $(cat "$state/keyring")"
 assert_no_line "$state/calls.log" "pacman-key --lsign-key $fingerprint"
 cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'a wrong key still added the repository'
 no_backup 'a wrong key'
+
+# The pinned fingerprint, but not alone: refused, and the key imported now
+# is deleted again.
+new_case two-primaries
+touch "$state/two-primaries"
+if run use xlibre; then
+	fail 'a listing with two primary keys was trusted'
+fi
+assert_contains "$state/out" 'fingerprint mismatch'
+[[ ! -s $state/keyring ]] || fail "the refused key was left: $(cat "$state/keyring")"
 
 # The keyserver unreachable: XLibre's own copy, over HTTPS only.
 new_case no-keyserver
@@ -354,6 +414,12 @@ run use xlibre || fail "use xlibre failed without the keyserver: $(cat "$state/o
 assert_contains "$state/calls.log" "curl -fsSL --proto =https --tlsv1.2 -o"
 assert_contains "$state/calls.log" 'https://xlibre-arch.github.io/xlibre-archlinux.asc'
 assert_contains "$state/calls.log" 'pacman-key --add'
+# A download that holds another key as well: only XLibre's is kept.
+new_case extra-key
+touch "$state/no-keyserver" "$state/extra-key"
+run use xlibre || fail "use xlibre failed with an extra key in the download: $(cat "$state/out")"
+[[ $(cat "$state/keyring") == "$fingerprint" ]] || fail "the extra key was kept: $(cat "$state/keyring")"
+assert_contains "$state/out" 'which is not XLibre'"'"'s; deleting it'
 # Neither: refused, nothing changed.
 new_case no-key-at-all
 touch "$state/no-keyserver" "$state/no-curl"
@@ -368,6 +434,54 @@ if run use xlibre; then
 	fail 'use xlibre went ahead with a key it could not sign'
 fi
 [[ ! -s $state/keyring ]] || fail 'a key that could not be signed was left in the keyring'
+
+# The switch cannot be recorded (a full or read-only /var): it does not go
+# ahead, and takes back the repository and key it added.
+new_case no-record
+state_dir="$state/pacman.conf/lib"
+if run use xlibre; then
+	fail 'use xlibre went ahead without recording the switch'
+fi
+state_dir=
+assert_contains "$state/out" 'Could not record the switch'
+cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'the repository was left when the switch could not be recorded'
+[[ ! -s $state/keyring ]] || fail 'the key was left when the switch could not be recorded'
+grep -q '^xorg-server ' "$state/installed" || fail 'an unrecorded switch touched the server'
+
+# ── pacman.conf: no backup, no change; a failed restore is said ─────────
+
+new_case no-backup
+touch "$state/fail-backup"
+if run use xlibre; then
+	fail 'use xlibre went ahead without a backup of pacman.conf'
+fi
+assert_contains "$state/out" 'Could not save a copy of'
+cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'pacman.conf was changed without a backup'
+[[ ! -s $state/keyring ]] || fail 'a switch stopped for its backup left the key'
+new_case no-restore
+touch "$state/fail-sync" "$state/fail-restore"
+if run use xlibre; then
+	fail 'use xlibre went ahead though the database could not be synced'
+fi
+assert_contains "$state/out" 'Could not restore'
+assert_contains "$state/out" "Restore it by hand: sudo cp $state/pacman.conf.lyona-backup-"
+! grep -q 'Restored ' "$state/out" || fail 'a failed restore was reported as done'
+new_case restore
+touch "$state/fail-sync"
+if run use xlibre; then
+	fail 'use xlibre went ahead though the database could not be synced'
+fi
+cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'pacman.conf was not restored'
+[[ ! -s $state/keyring ]] || fail 'a switch whose sync failed left the key'
+
+# A section after lyona's, its header indented (pacman accepts that): kept.
+new_case indented-header
+run use xlibre || fail 'use xlibre failed for the indented-header case'
+printf '  [custom]\nServer = https://example.invalid/custom\n' >>"$state/pacman.conf"
+run use xorg || fail "use xorg failed with an indented header: $(cat "$state/out")"
+assert_line "$state/pacman.conf" '  [custom]'
+assert_line "$state/pacman.conf" 'Server = https://example.invalid/custom'
+assert_no_line "$state/pacman.conf" '[xlibre-stable]'
 
 # ── add-repo: re-run, it syncs again ─────────────────────────────────────
 
@@ -476,6 +590,35 @@ assert_line "$work/xrandr.log" 'xrandr --output screen --mode lyona-1024x768'
 XRANDR_LOG="$work/xrandr.log" XRANDR_MODE=1024x768 PATH="$xr:$PATH" lyona_xvfb_match_screen :9 ||
 	fail 'a matching Xvfb output was reported as a failure'
 [[ $(cat "$work/xrandr.log") == 'xrandr --query' ]] || fail "a matching output was changed: $(cat "$work/xrandr.log")"
+
+# ── the image's postinstall: its child shells have the package map ───────
+#
+# run_logged runs each step in a fresh bash, which has only the functions the
+# postinstall exports. Each profile the postinstall names is resolved there as
+# it is in the postinstall, so a helper the package map calls but the export
+# leaves out (dwm_x_server_packages, for gpu-amd) shows up as "command not
+# found".
+postinstall="$repo/archiso/airootfs/root/lyona-postinstall.sh"
+# shellcheck disable=SC1003 # a backslash, not a quote
+exported=$(sed -n '/^export -f /,/[^\\]$/p' "$postinstall" | tr -d '\\' | sed 's/^export -f //' | tr -s ' \t\n' ' ')
+[[ " $exported " == *' dwm_packages '* ]] || fail 'the postinstall no longer exports dwm_packages'
+mapfile -t profiles < <(grep -o 'dwm_packages arch [a-z0-9-]*[a-z0-9]\b' "$postinstall" | cut -d' ' -f3 | sort -u)
+[[ " ${profiles[*]} " == *' gpu-amd '* ]] || fail "the postinstall's profiles were not found: ${profiles[*]}"
+for arch in x86_64 aarch64; do
+	# shellcheck disable=SC2086 # the exported names, one word each
+	out=$(env -i PATH="$bin:/usr/bin:/bin" LYONA_TEST_STATE="$state" ARCH="$arch" bash -c '
+		. "$1"; shift
+		export -f $1 2>/dev/null; shift
+		for profile; do
+			bash -c "dwm_packages arch $profile" || echo "FAILED $profile"
+		done
+	' _ "$repo/scripts/dwm-packages.sh" "$exported" "${profiles[@]}" 2>&1)
+	! grep -Eq 'command not found|FAILED' <<<"$out" ||
+		fail "a package profile fails in the postinstall's child shell on $arch: $(grep -E 'command not found|FAILED' <<<"$out" | head -n 3)"
+done
+out=$(env -i PATH="$bin:/usr/bin:/bin" LYONA_TEST_STATE="$state" ARCH=x86_64 bash -c '. "$1"; export -f $2 2>/dev/null; bash -c "dwm_packages arch gpu-amd"' \
+	_ "$repo/scripts/dwm-packages.sh" "$exported" 2>&1)
+[[ $out == xf86-video-amdgpu ]] || fail "the image's AMD driver resolves to: $out"
 
 # ── install.sh: the option ───────────────────────────────────────────────
 
