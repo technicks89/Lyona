@@ -136,11 +136,14 @@ What it runs, in order:
    your install is `behind` (see [Checking for updates](#checking-for-updates)).
    Nothing older is ever installed from here.
 2. **Arch packages:** with the first AUR helper it finds (paru, yay and
-   others), or else `sudo pacman -Syu`.
-3. **Everything else installed:** Flatpak apps, language toolchains, editors
+   others), or else `sudo pacman -Syu`. Shelly is used when you name it as
+   `arch_package_manager`.
+3. **Firmware and Flatpak apps,** right after the packages: both may ask for
+   your password, so they come while you are still at the terminal.
+4. **Everything else installed:** language toolchains, editors
    and their plugins, containers, shell plugin managers, firmware and many
    more, one step each. A step whose tool is not installed is skipped.
-4. **Your own commands,** from the `[commands]` section of its configuration.
+5. **Your own commands,** from the `[commands]` section of its configuration.
 
 At the end it prints a summary, with a line per step.
 
@@ -151,7 +154,10 @@ lyona-upgrade-all -y               # answer the tools' own questions with yes
 lyona-upgrade-all --only flatpak   # run only some steps
 lyona-upgrade-all --disable lyona  # skip some steps
 lyona-upgrade-all --list-steps     # every step, and the ones left out
+lyona-upgrade-all -k               # at the end: reboot, power off, shell or quit
 ```
+
+Its options and step names complete with Tab in bash, zsh and fish.
 
 `man lyona-upgrade-all` describes every step and option.
 

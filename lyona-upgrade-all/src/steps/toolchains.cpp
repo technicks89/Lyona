@@ -19,8 +19,10 @@
 //   (learn.microsoft.com, dotnet tool update): `dotnet tool update --global
 //   --all`; elan (its CLI definition, src/elan-cli/elan_mode.rs): `elan self
 //   update` (it has no top-level update); Flutter
-//   (docs.flutter.dev/release/upgrade): `flutter upgrade` (no --force is
-//   documented, so Topgrade's [flutter] force is not read); RubyGems
+//   (docs.flutter.dev/release/upgrade): `flutter upgrade`; its --force
+//   (packages/flutter_tools/lib/src/commands/upgrade.dart: "Force upgrade
+//   the flutter branch, potentially discarding local changes") with
+//   [flutter] force (#594); RubyGems
 //   (guides.rubygems.org command reference, and update_command.rb: no names
 //   updates every gem): `gem update`, `gem update --system`; GHCup
 //   (haskell.org/ghcup/guide): `ghcup upgrade`; gup (github.com/nao1215/gup):
@@ -48,9 +50,9 @@
 //   --all`; Typst
 //   (github.com/typst/typst): `typst update`; vcpkg (learn.microsoft.com,
 //   vcpkg upgrade): `vcpkg upgrade --no-dry-run`; zigup
-//   (github.com/marler8997/zigup): `zigup fetch V`, `keep V`, `clean` (it has
-//   no --install-dir or --path-link, so Topgrade's keys for them are not
-//   read); zvm
+//   (github.com/marler8997/zigup, zigup.zig usage): `zigup fetch V`, `keep
+//   V`, `clean`; the options --install-dir DIR and --path-link PATH come
+//   before the command ([zigup] install_dir, path_link, #594); zvm
 //   (github.com/tristanisham/zvm): `zvm upgrade`.
 #include "common.hpp"
 
@@ -160,6 +162,8 @@ StepResult step_elan(const StepContext &context)
 
 StepResult step_flutter(const StepContext &context)
 {
+	if (config_bool(context.config, "flutter", "force", false))
+		return self_updating(context, "flutter", "Flutter", {"upgrade", "--force"});
 	return self_updating(context, "flutter", "Flutter", {"upgrade"});
 }
 
@@ -384,6 +388,10 @@ StepResult step_zigup(const StepContext &context)
 		return not_installed("zigup");
 	const Config &config = context.config;
 	std::vector<std::string> base = {*zigup};
+	if (auto dir = config_string(config, "zigup", "install_dir", ""); !dir.empty())
+		base.insert(base.end(), {"--install-dir", expand_user_path(dir)});
+	if (auto link = config_string(config, "zigup", "path_link", ""); !link.empty())
+		base.insert(base.end(), {"--path-link", expand_user_path(link)});
 	auto versions = config_strings(config, "zigup", "target_versions", {"master"});
 	bool cleanup = config_bool(config, "zigup", "cleanup", false);
 	std::vector<Command> commands;

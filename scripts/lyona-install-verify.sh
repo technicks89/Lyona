@@ -142,6 +142,11 @@ if [ "${DWM_TEST_MODE:-0}" = 1 ] && [ -n "${LYONA_INSTALL_UPGRADE_ALL_BUILD:-}" 
 fi
 upgrade_all_target=$prefix/bin/lyona-upgrade-all
 upgrade_all_man_target=$manprefix/man1/lyona-upgrade-all.1
+# Its shell completions (#594), which install-system writes with the built
+# program's --gen-completion.
+upgrade_all_completion_targets="$data_root/bash-completion/completions/lyona-upgrade-all
+$data_root/zsh/site-functions/_lyona-upgrade-all
+$data_root/fish/vendor_completions.d/lyona-upgrade-all.fish"
 expected_xsession=$work/dwm.desktop
 privileged_helpers_file=$work/privileged-helpers
 expected_privileged_dir=$work/privileged
@@ -268,10 +273,21 @@ verify_install() {
 	if [ -e "$repo_dir/$upgrade_all_build" ]; then
 		verify_executable "$repo_dir/$upgrade_all_build" "$upgrade_all_target" "lyona-upgrade-all"
 		verify_file "$expected_upgrade_all_man" "$upgrade_all_man_target" "lyona-upgrade-all man page"
+		for completion_shell in bash zsh fish; do
+			case $completion_shell in
+			bash) completion_target=$data_root/bash-completion/completions/lyona-upgrade-all ;;
+			zsh) completion_target=$data_root/zsh/site-functions/_lyona-upgrade-all ;;
+			fish) completion_target=$data_root/fish/vendor_completions.d/lyona-upgrade-all.fish ;;
+			esac
+			"$repo_dir/$upgrade_all_build" --gen-completion "$completion_shell" >"$work/completion.$completion_shell" 2>/dev/null ||
+				rm -f "$work/completion.$completion_shell"
+			verify_file "$work/completion.$completion_shell" "$completion_target" "lyona-upgrade-all $completion_shell completion"
+		done
 	else
 		# Not built: an installed one is an earlier release's, which
 		# install-system removes (#580).
-		for leftover in "$upgrade_all_target" "$upgrade_all_man_target"; do
+		# shellcheck disable=SC2086 # the completion paths have no spaces
+		for leftover in "$upgrade_all_target" "$upgrade_all_man_target" $upgrade_all_completion_targets; do
 			if [ -e "$leftover" ] || [ -L "$leftover" ]; then
 				printf 'STALE INSTALL: lyona-upgrade-all is not built, but %s is installed\n' "$leftover" >&2
 				verification_failed=1
@@ -426,6 +442,9 @@ backup_live_install() {
 	add_system_backup_path "$man_target"
 	add_system_backup_path "$upgrade_all_target"
 	add_system_backup_path "$upgrade_all_man_target"
+	for completion_target in $upgrade_all_completion_targets; do
+		add_system_backup_path "$completion_target"
+	done
 	add_system_backup_path "$xsession_target"
 	while IFS= read -r install_source; do
 		[ -n "$install_source" ] || continue

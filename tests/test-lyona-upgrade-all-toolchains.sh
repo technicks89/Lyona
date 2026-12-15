@@ -518,6 +518,22 @@ tool zigup
 printf '[zigup]\ntarget_versions = ["master", "0.13.0"]\ncleanup = true\n' | config
 run --only zigup
 expect_log "zigup fetch master" "zigup keep master" "zigup fetch 0.13.0" "zigup keep 0.13.0" "zigup clean"
+# install_dir and path_link (#594): zigup's options, before each command, ~
+# expanded.
+reset
+tool zigup
+printf '[zigup]\ninstall_dir = "~/zig"\npath_link = "~/bin/zig"\n' | config
+run --only zigup
+expect_status 0
+expect_log "zigup --install-dir $work/home/zig --path-link $work/home/bin/zig fetch master"
+
+# Flutter: flutter.force (#594) adds --force.
+reset
+tool flutter
+printf '[flutter]\nforce = true\n' | config
+run --only flutter
+expect_status 0
+expect_log "flutter upgrade --force"
 
 # tlmgr: as the user when it can write its folder, else with sudo.
 reset

@@ -282,6 +282,39 @@ refuses 'not a root-owned file' restore-system "$added_id"
 rm -rf "${store:?}/$added_id" "$added_cmd"
 printf 'v1\n' >"$bin_file"
 
+# #594: lyona-upgrade-all's completions, each by its exact path in the shell's
+# own folder: restored by a rollback, removed when the release rolled back
+# added them; any other file in those folders is refused.
+comp_bash=$datadir/bash-completion/completions/lyona-upgrade-all
+comp_fish=$datadir/fish/vendor_completions.d/lyona-upgrade-all.fish
+comp_id=20260927T102050Z-4790
+install -d -o root -g root -m 0700 "$store/$comp_id"
+install -D -m 0644 /dev/null "$work/stage-comp$comp_bash"
+printf 'from the backup\n' >"$work/stage-comp$comp_bash"
+tar -C "$work/stage-comp" --numeric-owner -cpf "$store/$comp_id/system-files.tar" "${comp_bash#/}"
+seal_backup "$comp_id"
+printf '%s\n' "${comp_fish#/}" | install -o root -g root -m 0600 /dev/stdin "$store/$comp_id/added"
+install -D -o root -g root -m 0644 /dev/null "$comp_bash"
+printf 'from the newer release\n' >"$comp_bash"
+install -D -o root -g root -m 0644 /dev/null "$comp_fish"
+run_helper restore-system "$comp_id" >"$work/out" 2>"$work/err" || {
+	cat "$work/err" >&2
+	fail 'a backup of the lyona-upgrade-all completions did not restore'
+}
+[[ $(cat "$comp_bash") == 'from the backup' ]] || fail 'the bash completion was not restored'
+[[ ! -e $comp_fish ]] || fail 'a completion the release added survived the rollback'
+other_comp=$datadir/bash-completion/completions/another-tool
+printf '%s\n' "${other_comp#/}" | install -o root -g root -m 0600 /dev/stdin "$store/$comp_id/added"
+refuses 'outside the managed install locations' restore-system "$comp_id"
+other_id=20260927T102055Z-4791
+install -d -o root -g root -m 0700 "$store/$other_id"
+install -D -m 0644 /dev/null "$work/stage-comp2$other_comp"
+tar -C "$work/stage-comp2" --numeric-owner -cpf "$store/$other_id/system-files.tar" "${other_comp#/}"
+seal_backup "$other_id"
+refuses 'path outside the managed install locations' restore-system "$other_id"
+[[ ! -e $other_comp ]] || fail 'a refused backup still wrote another completion'
+rm -rf "${store:?}/$comp_id" "${store:?}/$other_id" "$comp_bash"
+
 # #541: PackageKit's service drop-in, outside PREFIX, is restored by a rollback,
 # and goes, with its folder once empty, when the release rolled back added it.
 dropin_dir=/etc/systemd/system/packagekit.service.d

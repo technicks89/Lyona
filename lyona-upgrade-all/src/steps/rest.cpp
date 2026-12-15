@@ -35,7 +35,13 @@
 //   (docs/reference/commands.md: `lerd update`, which asks first and defers
 //   a package's copy to the package manager); man-db (mandb(8): `mandb`,
 //   `--user-db`); needrestart (its usage text: `-r l` lists only); Ollama
-//   (`ollama list`, `ollama pull` fetches only what changed); OpenCode
+//   (`ollama list`, `ollama pull` fetches only what changed; `ollama serve`
+//   starts the server, OLLAMA_HOST says where it listens and where the
+//   client looks, 127.0.0.1:11434 by default, docs/faq.md; with no server,
+//   the client says "could not connect to ollama server, run 'ollama serve'
+//   to start it". Topgrade 18.0.0, black box (#597): a dry run skips the
+//   step when no server answers, a real run starts a temporary `ollama
+//   serve` and stops it afterwards); OpenCode
 //   (packages/cli: `opencode upgrade` detects how it was installed); Pi
 //   (earendil-works/pi docs/cli.md: `pi update --all` updates Pi and its
 //   packages, `--extensions` only the packages, which still works when a
@@ -53,6 +59,8 @@
 #include <cstdlib>
 #include <regex>
 #include <sstream>
+
+#include <unistd.h>
 
 namespace upgrade_all {
 
@@ -267,17 +275,82 @@ StepResult step_mandb(const StepContext &context)
 	return run_each(context, {{"system manuals", {{{*mandb}, true}}}, {"user manuals", {{{*mandb, "--user-db"}}}}});
 }
 
+namespace {
+
+// What `ollama list` says when no server answers (#597).
+bool no_ollama_server(const Captured &listed)
+{
+	return listed.exit.status == 1 && (listed.error.find("could not connect to ollama") != std::string::npos ||
+		listed.output.find("could not connect to ollama") != std::string::npos);
+}
+
+// Whether OLLAMA_HOST, if set, is this machine (where a server can be
+// started for it): unset or empty, a loopback name or address, or 0.0.0.0.
+bool ollama_host_is_local()
+{
+	const char *value = std::getenv("OLLAMA_HOST");
+	if (!value || !*value)
+		return true;
+	std::string host = value;
+	if (auto scheme = host.find("://"); scheme != std::string::npos)
+		host.erase(0, scheme + 3);
+	host = host.substr(0, host.find('/'));
+	if (!host.empty() && host.front() == '[')
+		host = host.substr(1, host.find(']') == std::string::npos ? std::string::npos : host.find(']') - 1);
+	else if (host.find(':') != std::string::npos && host.find(':') == host.rfind(':'))
+		host = host.substr(0, host.find(':'));
+	return host.empty() || host == "localhost" || host == "0.0.0.0" || host == "::" || host == "::1" ||
+		host.rfind("127.", 0) == 0;
+}
+
+// A server started for one step, stopped when the step ends however it ends.
+struct TemporaryServer {
+	int pid = -1;
+	TemporaryServer() = default;
+	TemporaryServer(const TemporaryServer &) = delete;
+	TemporaryServer &operator=(const TemporaryServer &) = delete;
+	~TemporaryServer() { Executor::stop_background(pid); }
+};
+
+} // namespace
+
 StepResult step_ollama(const StepContext &context)
 {
 	auto ollama = which("ollama");
 	if (!ollama)
 		return not_installed("ollama");
-	StepResult failed;
-	auto listed = read_output(context, {*ollama, "list"}, failed);
-	if (!listed)
-		return failed;
+	Captured listed = context.executor.capture_apart({*ollama, "list"});
+	if (listed.exit.interrupted)
+		return StepResult::failed("ollama list was stopped by Ctrl-C", true);
+	// No server answering (#597): a temporary one for the update, stopped
+	// whatever happens next; a server already running is used and left be.
+	TemporaryServer server;
+	if (!listed.ok()) {
+		if (!no_ollama_server(listed))
+			return StepResult::failed(exited_with({*ollama, "list"}, listed));
+		if (!ollama_host_is_local())
+			return StepResult::skipped("the Ollama server OLLAMA_HOST names is not running");
+		if (context.executor.dry())
+			return StepResult::skipped("the Ollama server is not running (a real run starts one for the update)");
+		auto started = context.executor.start_background({*ollama, "serve"});
+		if (!started)
+			return StepResult::skipped("the Ollama server is not running, and ollama serve could not be started");
+		server.pid = *started;
+		// Until it answers: a first start also makes its key, which can take
+		// a moment; 30 seconds at most.
+		for (int tries = 0;; ++tries) {
+			listed = context.executor.capture_apart({*ollama, "list"});
+			if (listed.exit.interrupted)
+				return StepResult::failed("ollama list was stopped by Ctrl-C", true);
+			if (listed.ok())
+				break;
+			if (Executor::background_ended(server.pid) || tries >= 120)
+				return StepResult::skipped("the Ollama server is not running, and ollama serve did not start answering");
+			usleep(250000);
+		}
+	}
 	std::vector<Part> parts;
-	std::istringstream lines(*listed);
+	std::istringstream lines(listed.output);
 	std::string line;
 	std::getline(lines, line); // the heading: NAME ID SIZE MODIFIED
 	while (std::getline(lines, line)) {

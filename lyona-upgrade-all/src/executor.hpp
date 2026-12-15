@@ -58,8 +58,11 @@ public:
 	bool shows_commands() const { return run_type_ == RunType::Damp || verbose_ >= 1; }
 	bool is_root() const { return root_; }
 
-	// Runs COMMAND with the terminal as its own, and waits.
-	Exit run(const Command &command) const;
+	// Runs COMMAND with the terminal as its own, and waits. With ERROR: its
+	// standard error still reaches the terminal as it comes, and its last
+	// part is also kept there, for a step that must tell one failure from
+	// another (a registry that does not know an image, #596).
+	Exit run(const Command &command, std::string *error = nullptr) const;
 	// Runs COMMAND and returns its standard output (always runs: read-only).
 	// WITH_STDERR: its error output too, in the same string; otherwise its
 	// error output is discarded (shown with -vv). ENV: set in its environment
@@ -102,6 +105,18 @@ public:
 	// Starts or stops the background loop that keeps sudo's timestamp fresh.
 	void start_sudo_loop(int interval_seconds);
 	void stop_sudo_loop();
+
+	// Starts ARGV in the background, in a process group of its own (a Ctrl-C
+	// at the terminal does not reach it), with no terminal: its output goes to
+	// /dev/null, or to this terminal with -v. A temporary server a step needs
+	// (ollama serve, #597). The process id, or nothing when it could not be
+	// started; never in a dry run. The step must stop it with stop_background.
+	std::optional<int> start_background(const std::vector<std::string> &argv) const;
+	// Whether the background process PID has ended (and reaps it if so).
+	static bool background_ended(int pid);
+	// Stops the background process group PID: SIGTERM, then SIGKILL after
+	// GRACE_SECONDS, and waits for it.
+	static void stop_background(int pid, int grace_seconds = 10);
 
 	~Executor();
 

@@ -913,7 +913,13 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
   helper) builds it, one object per source, with up to one compiler run per
   CPU and per 700 MB of available memory (`UPGRADE_ALL_JOBS` sets the number;
   under `make -j`, make's own count). `install-system` installs it in
-  `PREFIX/bin` with its man page; `uninstall` removes both. It is in
+  `PREFIX/bin` with its man page, and its bash, zsh and fish completions
+  (#594: written by the built tool's `--gen-completion` into
+  `DATADIR/bash-completion/completions`, `DATADIR/zsh/site-functions` and
+  `DATADIR/fish/vendor_completions.d`; the live-install check compares them,
+  an update backs them up, and `lyona-update-root` restores or removes them
+  by those exact paths only); `uninstall` removes them all. The man page is
+  compiled in as well, for `--gen-manpage`. It is in
   `INSTALL_COMMAND_NAMES`, so an update backs it up and a rollback restores it,
   but not in `INSTALL_COMMANDS`, the scripts installed from source.
 - **Its headers:** `tomlplusplus` and `cli11` (header-only), the
@@ -955,9 +961,17 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
   `trizen` and `aura`, else `sudo pacman -Syu`. A configured helper that is
   not installed fails the step. Settings > System uses `yay`, else `pacman`
   (D-26); this step deliberately differs, so that the user's own helper is
-  used. paru's and yay's news check never stops the upgrade. Pi-hole is
+  used. Shelly (#594) only when `arch_package_manager = "shelly"` (never
+  autodetected): `shelly news` (only with `linux.show_arch_news`; read-only),
+  `shelly sync`, then `shelly upgrade all` with `linux.shelly_arguments`
+  (`--no-confirm` with `-y`). paru's, yay's and Shelly's news check never
+  stops the upgrade. Pi-hole is
   updated with `sudo pihole -up` when installed, and `pacdiff -o` lists files
   to merge.
+- **`firmware` and `flatpak` (#598):** right after `system` (and
+  `config_update`), before the toolchains, as Topgrade orders them: both may
+  ask for a password through polkit, and run early they are not lost when
+  the user quits at a later step's failure prompt.
 - **Language toolchains (#564):** 50 steps (aqua to zvm, `--list-steps`),
   after `system`, by name. Each runs the tool's own update commands, read from
   its documentation, in the user's home folder (so a project folder the run
@@ -980,17 +994,26 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     folder found); pip only in a virtual environment or outside a
     system-managed Python (PEP 668); `pip_review`, `pip_review_local` and
     `pipupgrade` only when switched on.
+  - flutter: `upgrade`, `--force` with `flutter.force` (it discards local
+    changes in Flutter's checkout). zigup: `zigup.install_dir` and
+    `zigup.path_link` (`~` expanded) as `--install-dir` and `--path-link`
+    before `fetch` (#594).
   - Their Topgrade keys are type-checked when the configuration loads.
 - **Editors and IDEs (#565):** 30 steps after the toolchains, by name, in the
   home folder, each skipped when its tool is not installed. VS Code, its
   Insiders build, VSCodium (and Insiders), Cursor, Windsurf and Antigravity:
   `--update-extensions` (with `vscode.profile` as `--profile`), only when the
-  editor's `--help` lists it. JetBrains IDEs and Android Studio: `<ide>
+  editor's `--help` lists it. With `vscode.cleanup_obsolete_extensions`
+  (#594), after a successful update, the extension folders the editor's own
+  `extensions/.obsolete` marks are removed (only plain names, and only
+  folders or links; the file itself is left for the editor), in its data
+  folder: ~/.vscode, ~/.vscode-insiders, ~/.vscode-oss, ~/.vscodium-insiders,
+  ~/.cursor, ~/.windsurf, ~/.antigravity or ~/.antigravity-ide. JetBrains IDEs and Android Studio: `<ide>
   update`, which updates their plugins, not the IDE. Helix: `--grammar fetch`
   and `build`, on `hx` or `helix`, whichever prints `helix VERSION`; HelixDB:
   `helix update` when `helix --version` is its "Helix CLI" and it is not a
   system file. `aqua` is told apart from JetBrains Aqua by its `--help`
-  (`update-aqua`). Emacs: Doom's `doom upgrade` (which asks first; its
+  (`update-aqua`). Emacs: Doom's `doom upgrade` (which asks first; `--aot` with `doom.aot`; its
   `--force` would discard local changes, so it is never passed), else `package-upgrade-all`
   in batch with the user's init file. Vim (`~/.vimrc`) and Neovim
   (`init.lua`/`init.vim`): whichever of vim-plug (`vim.force_plug_update` for
@@ -1008,9 +1031,9 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
 - **Containers, VMs and other package managers (#566):** 27 steps after the
   editors, by name, in the home folder, each skipped when its tool is not
   installed.
-  - Package managers: each runs its own update commands (Flatpak `--user`
-    then `--system`, with sudo only with `flatpak.use_sudo`, else polkit;
-    `sudo snap refresh` when snapd runs; Homebrew formulae with
+  - Package managers: each runs its own update commands (Flatpak, which
+    runs after `system`: `--user` then `--system`, with sudo only with
+    `flatpak.use_sudo`, else polkit; `sudo snap refresh` when snapd runs; Homebrew formulae with
     `brew.autoremove` and `brew.fetch_head`; AM or AppMan; Guix, LURE, soar,
     stew, zerobrew and others; Guix upgrades with the guix `guix pull` just
     installed). cpak and soar update themselves only from a
@@ -1028,8 +1051,18 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     home-manager's, so with `autodetect` they pick it over nh.
   - Containers and VMs: every tagged Docker (or `containers.runtime`) image is
     pulled again for its own platform (with Docker's variant, not when
-    `docker` is Podman), except `containers.ignored_containers` and images
-    built locally (no registry digest);
+    `docker` is Podman), each name and platform once, except
+    `containers.ignored_containers`. An image no registry has (built or
+    loaded here; Docker's containerd store gives those a digest too, so it
+    is told by the pull's own "pull access denied", "repository does not
+    exist", "manifest unknown" or "access to the resource is denied") is left
+    as it is with a note (#596). Those denials read the same for a missing
+    or lapsed login, so they count only for a Docker Hub name (no registry
+    host, or docker.io; a first part with a dot or colon, or localhost, is a
+    host); from a named registry only "manifest unknown" without a denial is
+    a note, and a refused pull fails, with `<runtime> login HOST`. Any other
+    failed pull fails the step after every image has been tried, and then
+    nothing is pruned;
     `containers.system_prune` and `containers.use_sudo`. distrobox: `distrobox
     upgrade --all` (or `distrobox.containers`, `--root` with
     `distrobox.use_root`). Toolbx: in each container, the host's
@@ -1054,7 +1087,7 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     count) each repository with a remote in
     `${XDG_CONFIG_HOME:-~/.config}/{i3,fish,openbox,bspwm,sway}` (only an
     absolute `XDG_CONFIG_HOME` counts; unless `git.pull_predefined =
-    false`) and in `git.repos` (globs, `~`), each once, one after another
+    false` or `--disable-predefined-git-repos`) and in `git.repos` (globs, `~`), each once, one after another
     (`git.max_concurrency` is accepted, not used).
     One failing does not stop the rest, nor does a repository git will not
     trust or whose remotes cannot be listed; each fails the step, named.
@@ -1071,8 +1104,9 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     whether antidote is loaded and where zim and Oh My Zsh are; then zr,
     antidote, Antigen, zgenom, zplug, zinit, zi and zim update in an
     interactive zsh, and Oh My Zsh with `$ZSH/tools/upgrade.sh`. Also
-    packer.nu, antibody, Oh My Bash (`tools/upgrade.sh`), Bash-it (`update
-    stable`, `--silent` with `-y`), and in fish: fisher, Oh My Fish,
+    packer.nu, antibody, Oh My Bash (`tools/upgrade.sh`), Bash-it (`bash-it update
+    BRANCH` in an interactive bash, `misc.bashit_branch`, default `stable`,
+    passed as an argument, never as code; `--silent` with `-y`), and in fish: fisher, Oh My Fish,
     fish-plug and plug.fish, fundle, and `fish_update_completions` whenever
     fish is installed. Each manager is a part of its own: one failing, or a
     shell that cannot run, does not stop the rest. A dry run starts no shell
@@ -1133,7 +1167,11 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     the user's plugins from a configured marketplace (`plugin marketplace
     list`), one failing not stopping the rest
     (never `--yes`, which would accept a changed install command). Ollama:
-    `ollama pull` for each model `ollama list` shows. Skills: with a global
+    `ollama pull` for each model `ollama list` shows. When no server answers
+    (#597) and `OLLAMA_HOST` is unset or local, a real run starts `ollama
+    serve` for the step (its own process group, stopped with SIGTERM, then
+    SIGKILL, when the step ends) and waits up to 30 s for `ollama list`; a
+    dry run, a server on another host, or one that does not start, skips. Skills: with a global
     lock ($XDG_STATE_HOME/skills/.skill-lock.json, else
     ~/.agents/.skill-lock.json), `skills update -g`, through `npx --yes`,
     `pnpx`, `bunx` or `yarn dlx` (`skills.package_manager`) when skills is not
@@ -1156,11 +1194,16 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
   stops the run (exit 2) rather than running without the user's settings.
 - **Running:** commands run with the terminal as theirs; `sudo` (or
   `misc.sudo_command`) only where a tool needs root, never when already root.
-  Run as root it warns and asks first unless `misc.allow_root`. After a
+  Run as root it warns and asks first unless `misc.allow_root` or
+  `--allow-root`. After a
   failure it asks to retry, open a shell, continue or quit (not with
   `--no-ask-retry`, or with no terminal); `--auto-retry` retries first.
   Ctrl-C stops the command, then it asks whether to retry, continue or stop;
-  with no terminal it stops. Exit status: 0, 1 when a step failed (not one in
+  with no terminal it stops. `-k` (#594) ends with Topgrade's choice of
+  (R)eboot, (P)oweroff (`systemctl`), (S)hell (`$SHELL`, then the choice
+  again) or (Q)uit, one key in raw mode, other keys ignored; it acts even
+  after `-n`. `--log-filter` and `misc.log_filters` are read only for their
+  level (debug is `-v`, trace `-vv`). Exit status: 0, 1 when a step failed (not one in
   `misc.ignore_failures`), 2 for a bad flag or configuration, 130 when stopped.
 - **Tests:** `tests/test-lyona-upgrade-all.sh` and one file per phase
   (`tests/test-lyona-upgrade-all-toolchains.sh`,

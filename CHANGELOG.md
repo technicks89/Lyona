@@ -8,6 +8,41 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Added
+
+- `lyona-upgrade-all` gains Topgrade's remaining flags and keys (#594): `-k`
+  ends with a choice to (R)eboot, (P)oweroff, open a (S)hell or (Q)uit
+  instead of waiting for Enter; `--gen-completion bash|zsh|fish` (Lyona
+  installs all three, and an update backs them up and restores them),
+  `--gen-manpage`, `-V`, `--allow-root`, `--disable-predefined-git-repos` and
+  `--log-filter` (with `misc.log_filters`, read only for its level). Shelly
+  can be the `arch_package_manager` (`shelly news`, `sync`, then `upgrade
+  all` with `linux.shelly_arguments`); `misc.bashit_branch`, `flutter.force`,
+  `doom.aot`, `zigup.install_dir`, `zigup.path_link` and
+  `vscode.cleanup_obsolete_extensions` (for Devin Desktop, in ~/.devin) are
+  read; `linux.nix_arguments` and
+  `vim.show_output` are accepted and type-checked, with nothing to change on
+  Arch.
+
+### Changed
+
+- `lyona-upgrade-all` runs `firmware` and `flatpak` right after the system
+  update, as Topgrade does (#598): both may ask for a password, and a later
+  failure, or quitting at its prompt, no longer leaves them out.
+
+### Fixed
+
+- `lyona-upgrade-all`'s containers step no longer fails on an image no
+  registry has, such as one built or loaded on this machine (#596): it is
+  left as it is with a note, each image is pulled once, and a real pull
+  failure fails the step only after every image has been tried. A pull a
+  named registry (ghcr.io, a private host) refuses still fails, saying how
+  to log in again, since Docker's message for a lapsed login is the same.
+- `lyona-upgrade-all`'s ollama step no longer fails when no Ollama server is
+  running (#597): it starts `ollama serve` for the update and stops it
+  afterwards; a dry run, or a server `OLLAMA_HOST` puts on another machine,
+  is skipped with the reason.
+
 ## [2026.12.0-beta.2] - 2026-12-11
 
 Hot-fix for 2026.12.0-beta.1. `lyona-update` now installs the two header

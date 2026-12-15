@@ -7,6 +7,7 @@
 // config keys from `topgrade --config-reference`; each step names the tool
 // documentation it was written from. No Topgrade source was read.
 #include "catalog.hpp"
+#include "completion.hpp"
 #include "config.hpp"
 #include "executor.hpp"
 #include "steps.hpp"
@@ -26,6 +27,8 @@
 #include <set>
 #include <sstream>
 
+#include <cerrno>
+#include <termios.h>
 #include <unistd.h>
 
 #ifndef LYONA_UPGRADE_ALL_VERSION
@@ -55,7 +58,17 @@ struct Options {
 	int verbosity = 0;
 	bool edit_config = false, config_reference = false, list_steps = false;
 	std::string remote_host_limit;
+	// #594
+	bool allow_root = false, skip_predefined_git_repos = false, gen_manpage = false;
+	std::string gen_completion;
+	std::string log_filter;
 };
+
+// The man page, as --gen-manpage prints it (#594): the Makefile writes it
+// into the build as a raw string literal (manpage.inc).
+const char *const kManPage =
+#include "manpage.inc"
+	;
 
 struct Ran {
 	std::string title;
@@ -262,6 +275,82 @@ bool contains(const std::vector<std::string> &list, const std::string &name)
 	return std::find(list.begin(), list.end(), name) != list.end();
 }
 
+// The verbosity Topgrade's tracing directives ask for (#594): misc.log_filters
+// and --log-filter's comma-separated ones, each "LEVEL" or "TARGET=LEVEL".
+// Only the level counts here: debug is -v, trace is -vv (`topgrade --help`:
+// -v is "an alias for --log-filter debug").
+int verbosity_from_filters(const std::vector<std::string> &config_filters, const std::string &flag)
+{
+	std::vector<std::string> directives = config_filters;
+	std::istringstream flagged(flag);
+	for (std::string directive; std::getline(flagged, directive, ',');)
+		directives.push_back(directive);
+	int verbosity = 0;
+	for (auto directive : directives) {
+		if (auto equals = directive.rfind('='); equals != std::string::npos)
+			directive.erase(0, equals + 1);
+		std::transform(directive.begin(), directive.end(), directive.begin(),
+			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		if (directive == "trace")
+			verbosity = std::max(verbosity, 2);
+		else if (directive == "debug")
+			verbosity = std::max(verbosity, 1);
+	}
+	return verbosity;
+}
+
+// One key from the terminal, without Enter or echo; Ctrl-C and Ctrl-D read
+// as 'q', so the terminal is always put back.
+char read_key()
+{
+	termios old{};
+	if (tcgetattr(STDIN_FILENO, &old) != 0) {
+		std::string line;
+		return std::getline(std::cin, line) && !line.empty() ? line[0] : 'q';
+	}
+	termios raw = old;
+	raw.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO | ISIG);
+	raw.c_cc[VMIN] = 1;
+	raw.c_cc[VTIME] = 0;
+	tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+	char c = 0;
+	ssize_t n;
+	do
+		n = read(STDIN_FILENO, &c, 1);
+	while (n < 0 && errno == EINTR);
+	tcsetattr(STDIN_FILENO, TCSANOW, &old);
+	if (n != 1 || c == 3 || c == 4)
+		return 'q';
+	return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+}
+
+// -k (#594): the menu Topgrade 18.0.0 shows at the end (black box): reboot,
+// power off, a shell (then the menu again) or quit; other keys are ignored.
+void end_menu(const Executor &executor)
+{
+	for (;;) {
+		std::cout << "\n(R)eboot\n(P)oweroff\n(S)hell\n(Q)uit\n" << std::flush;
+		for (;;) {
+			char c = read_key();
+			if (c == 'q')
+				return;
+			if (c == 'r' || c == 'p') {
+				// systemd-logind lets the session's own user do it (polkit).
+				std::vector<std::string> argv = {"systemctl", c == 'r' ? "reboot" : "poweroff"};
+				if (!executor.run({argv}).ok())
+					std::cerr << "lyona-upgrade-all: " << display(argv) << " failed\n";
+				return;
+			}
+			if (c == 's') {
+				const char *shell = std::getenv("SHELL");
+				std::cout << "Type exit to come back.\n" << std::flush;
+				executor.run({{shell && *shell ? shell : "/bin/sh"}});
+				break;
+			}
+		}
+	}
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -269,7 +358,7 @@ int main(int argc, char **argv)
 	Options options;
 	CLI::App app{"lyona-upgrade-all: update everything installed, step by step.\n"
 		     "Config: ${XDG_CONFIG_HOME:-~/.config}/lyona/upgrade-all.toml (see --config-reference)."};
-	app.set_version_flag("--version", std::string("lyona-upgrade-all ") + LYONA_UPGRADE_ALL_VERSION);
+	app.set_version_flag("-V,--version", std::string("lyona-upgrade-all ") + LYONA_UPGRADE_ALL_VERSION);
 	app.get_formatter()->column_width(34);
 
 	app.add_option("--only", options.only, "Run only these steps")->delimiter(',')->type_name("STEP");
@@ -288,7 +377,7 @@ int main(int argc, char **argv)
 	app.add_option("--auto-retry", options.auto_retry, "Retry a failed step up to COUNT times")
 		->check(CLI::NonNegativeNumber)->type_name("COUNT");
 	app.add_flag("-c,--cleanup", options.cleanup, "Remove old package files after updating");
-	app.add_flag("-k,--keep", options.keep, "Wait for Enter before exiting");
+	app.add_flag("-k,--keep", options.keep, "At the end, offer to reboot, power off, open a shell or quit");
 	app.add_flag("-t,--tmux", options.tmux, "Run inside tmux");
 	app.add_flag("--no-tmux", options.no_tmux, "Do not run inside tmux");
 	app.add_option("--notify-end", options.notify_end, "When to notify at the end: always, never, on_failure")
@@ -305,6 +394,15 @@ int main(int argc, char **argv)
 	app.add_flag("--edit-config", options.edit_config, "Open the configuration file in $VISUAL or $EDITOR");
 	app.add_flag("--config-reference", options.config_reference, "Print every configuration key");
 	app.add_flag("--list-steps", options.list_steps, "List every step: what it updates, or why it is left out");
+	app.add_flag("--allow-root", options.allow_root, "Run as root without asking (as misc.allow_root)");
+	app.add_flag("--disable-predefined-git-repos", options.skip_predefined_git_repos,
+		"Do not pull the predefined git repositories (as git.pull_predefined = false)");
+	app.add_option("--log-filter", options.log_filter,
+		"Topgrade's tracing directives; here a debug level is -v and trace is -vv")
+		->type_name("FILTER");
+	app.add_option("--gen-completion", options.gen_completion, "Print the completion script for SHELL and exit")
+		->check(CLI::IsMember({"bash", "zsh", "fish"}))->type_name("SHELL");
+	app.add_flag("--gen-manpage", options.gen_manpage, "Print the man page (roff) and exit");
 
 	try {
 		app.parse(argc, argv);
@@ -316,6 +414,14 @@ int main(int argc, char **argv)
 
 	if (options.config_reference) {
 		std::cout << config_reference_text();
+		return kOk;
+	}
+	if (options.gen_manpage) {
+		std::cout << kManPage;
+		return kOk;
+	}
+	if (!options.gen_completion.empty()) {
+		std::cout << *completion_script(options.gen_completion, app);
 		return kOk;
 	}
 	if (options.list_steps)
@@ -382,6 +488,10 @@ int main(int argc, char **argv)
 	if (!options.only.empty())
 		config.only = options.only;
 	config.disable.insert(config.disable.end(), options.disable.begin(), options.disable.end());
+	if (options.allow_root)
+		config.allow_root = true;
+	if (options.skip_predefined_git_repos)
+		config.skip_predefined_git_repos = true;
 	if (options.sudoloop)
 		config.sudo_loop = true;
 	if (options.sudoloop_interval > 0)
@@ -425,7 +535,8 @@ int main(int argc, char **argv)
 			return status;
 	}
 
-	Executor executor(run_type, config.sudo_command, options.verbosity);
+	int verbosity = std::max(options.verbosity, verbosity_from_filters(config.log_filters, options.log_filter));
+	Executor executor(run_type, config.sudo_command, verbosity);
 	if (executor.is_root() && !config.allow_root) {
 		std::cerr << "lyona-upgrade-all: running as root. Run it as your own user: it uses "
 			  << config.sudo_command << " where a step needs root.\n";
@@ -619,11 +730,9 @@ int main(int argc, char **argv)
 		notify("lyona-upgrade-all", failures == 0 ? "Everything is up to date."
 							  : std::to_string(failures) + " step(s) failed.");
 	}
-	if (options.keep && interactive()) {
-		std::cout << "Press Enter to exit." << std::flush;
-		std::string line;
-		std::getline(std::cin, line);
-	}
+	// What is picked there runs, also after a dry run: it was asked for.
+	if (options.keep && interactive())
+		end_menu(Executor(RunType::Wet, config.sudo_command, verbosity));
 	if (quit)
 		return kQuit;
 	return failures == 0 ? kOk : kFailed;

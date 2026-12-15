@@ -133,6 +133,13 @@ read_install_layout() {
 }
 read_install_layout
 
+# lyona-upgrade-all's shell completions (#594): three files in the shells'
+# own folders under DATADIR, each managed by its exact path only, so a backup
+# or restore never reaches anything else there.
+upgrade_all_bash_completion_rel=${install_datadir#/}/bash-completion/completions/lyona-upgrade-all
+upgrade_all_zsh_completion_rel=${install_datadir#/}/zsh/site-functions/_lyona-upgrade-all
+upgrade_all_fish_completion_rel=${install_datadir#/}/fish/vendor_completions.d/lyona-upgrade-all.fish
+
 # rollback must work from a bare TTY with no polkit agent running, so this
 # accepts sudo's invoking-user variable as well as pkexec's -- never a
 # caller-supplied argument, and never anything read from a shell the
@@ -371,6 +378,9 @@ backup_system_files() {
 		fi
 		printf '%s\n' "${install_manprefix#/}/man1/dwm.1" \
 			"${install_manprefix#/}/man1/lyona-upgrade-all.1" \
+			"$upgrade_all_bash_completion_rel" \
+			"$upgrade_all_zsh_completion_rel" \
+			"$upgrade_all_fish_completion_rel" \
 			"${install_xsessionsdir#/}/dwm.desktop" \
 			"${install_datadir#/}/licenses/lyona" \
 			"$packagekit_dropin_rel" \
@@ -709,6 +719,7 @@ restore-system)
 			"$polkit_dir_rel/com.lyona."*.policy) ;;
 			"$gtk_themes_rel/Lyona-"?*) ;;
 			etc/lyona-release | "$packagekit_dropin_rel") ;;
+			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
 			*) die "the added-paths list of $backup_id names a path outside the managed install locations: $added_path" ;;
 			esac
 			! in_manifest "$added_path" ||
@@ -760,6 +771,7 @@ restore-system)
 		"$polkit_dir_rel/com.lyona."*.policy) ;;
 		"$gtk_themes_rel/Lyona-"?*) ;;
 		etc/lyona-release | "$packagekit_dropin_rel") ;;
+		"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
 		*) die "backup archive contains a path outside the managed install locations: $member_path" ;;
 		esac
 		in_manifest "$member_path" ||

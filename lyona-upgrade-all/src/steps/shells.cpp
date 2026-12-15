@@ -67,8 +67,9 @@
 //   default ${ZDOTDIR:-$HOME}/.zim; `zimfw upgrade`, `zimfw update`); Oh My
 //   Zsh (README: scripts call $ZSH/tools/upgrade.sh, not `omz update`);
 //   antibody (`antibody update`); Oh My Bash (tools/upgrade.sh reads $OSH);
-//   Bash-it (docs/commands/update.rst: `bash-it update stable`, `--silent`
-//   unattended); fisher (`fisher update`, from
+//   Bash-it (docs/commands/update.rst: `bash-it update stable`, or `dev`,
+//   `--silent` unattended; the branch is misc.bashit_branch, #594, passed
+//   as an argument so it is never shell code); fisher (`fisher update`, from
 //   $__fish_config_dir/fish_plugins); Oh My Fish (`omf update`); plug.fish
 //   (v2 `plug update`; v3 README: $__fish_user_data_dir/plugins/plug.fish,
 //   `plugin_update`); fundle (`fundle self-update`, `fundle update`).
@@ -171,7 +172,7 @@ bool reconciles(const std::vector<std::string> &arguments)
 std::vector<std::string> git_candidates(const StepContext &context)
 {
 	std::vector<std::string> folders;
-	if (config_bool(context.config, "git", "pull_predefined", true))
+	if (!context.config.skip_predefined_git_repos && config_bool(context.config, "git", "pull_predefined", true))
 		for (const char *name : {"i3", "fish", "openbox", "bspwm", "sway"})
 			folders.push_back(config_home() + "/" + name);
 	for (auto pattern : config_strings(context.config, "git", "repos", {})) {
@@ -602,8 +603,12 @@ StepResult step_shell(const StepContext &context)
 			upgrade.env = {{"OSH", osh}};
 			add("Oh My Bash", upgrade);
 		}
-		if (is_file(env_or("BASH_IT", home() + "/.bash_it") + "/bash_it.sh"))
-			add("Bash-it", {{*bash, "-i", "-c", context.yes ? "bash-it update stable --silent" : "bash-it update stable"}});
+		if (is_file(env_or("BASH_IT", home() + "/.bash_it") + "/bash_it.sh")) {
+			std::string branch = config_string(context.config, "misc", "bashit_branch", "stable");
+			add("Bash-it", {{*bash, "-i", "-c",
+					       context.yes ? "bash-it update \"$1\" --silent" : "bash-it update \"$1\"", "bash",
+					       branch}});
+		}
 	}
 
 	if (auto fish = which("fish")) {

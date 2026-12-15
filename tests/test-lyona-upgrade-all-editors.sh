@@ -125,6 +125,47 @@ run --only vscode --show-skipped
 expect_status 0
 assert_contains "$out" 'VS Code extensions: skipped: Visual Studio Code has no --update-extensions (too old)'
 expect_log "code --help"
+# vscode.cleanup_obsolete_extensions (#594): after the update, the folders
+# .obsolete marks (only those, only folder names), per editor; .obsolete is
+# left for the editor. Devin Desktop (Windsurf's successor) writes ~/.devin;
+# its ~/.windsurf copy is read-only legacy.
+for case in code:.vscode codium:.vscode-oss cursor:.cursor windsurf:.windsurf devin-desktop:.devin; do
+	program=${case%%:*}
+	ext=$work/home/${case#*:}/extensions
+	step=vscode
+	case $program in codium) step=vscodium ;; cursor) step=cursor ;; windsurf | devin-desktop) step=windsurf ;; esac
+	reset
+	tool "$program" "$has_option"
+	mkdir -p "$ext/a.b-1.0.0" "$ext/a.b-2.0.0" "$ext/c.d-1.0.0" "$ext/kept-1.0.0" "$work/home/outside"
+	printf '{"a.b-1.0.0":true,"c.d-1.0.0":true,"kept-1.0.0":false,"..":true,"../../outside":true}' >"$ext/.obsolete"
+	printf '[vscode]\ncleanup_obsolete_extensions = true\n' | config
+	run --only "$step"
+	expect_status 0
+	assert_no_file "$ext/a.b-1.0.0"
+	assert_no_file "$ext/c.d-1.0.0"
+	[[ -d $ext/a.b-2.0.0 && -d $ext/kept-1.0.0 && -d $work/home/outside && -f $ext/.obsolete ]] ||
+		fail "$program: cleanup_obsolete_extensions removed too much: $(ls -a "$ext")"
+	assert_contains "$out" "Removed obsolete extension folder $ext/a.b-1.0.0"
+done
+# Off by default; a dry run only says what it would remove; a failed update
+# removes nothing.
+reset
+tool code "$has_option"
+ext=$work/home/.vscode/extensions
+mkdir -p "$ext/a.b-1.0.0"
+printf '{"a.b-1.0.0":true}' >"$ext/.obsolete"
+run --only vscode
+expect_status 0
+[[ -d $ext/a.b-1.0.0 ]] || fail 'cleanup_obsolete_extensions ran while off'
+printf '[vscode]\ncleanup_obsolete_extensions = true\n' | config
+run --only vscode -n
+expect_status 0
+assert_contains "$out" "would remove: $ext/a.b-1.0.0"
+[[ -d $ext/a.b-1.0.0 ]] || fail 'a dry run removed an extension folder'
+tool code 'case $1 in --help) echo "  --update-extensions" ;; --update-extensions) exit 1 ;; esac'
+run --only vscode
+expect_status 1
+[[ -d $ext/a.b-1.0.0 ]] || fail 'a failed update still removed an extension folder'
 # A dry run still asks --help, and only shows the update.
 reset
 tool code "$has_option"
@@ -239,6 +280,15 @@ for doom_dir in "$work/xdg/emacs/bin" "$work/home/.emacs.d/bin"; do
 	expect_status 0
 	expect_log "doom upgrade"
 done
+# doom.aot (#594): --aot.
+reset
+tool emacs
+mkdir -p "$work/home/.emacs.d/bin"
+tool_in "$work/home/.emacs.d/bin" doom
+printf '[doom]\naot = true\n' | config
+run --only emacs
+expect_status 0
+expect_log "doom upgrade --aot"
 
 # ── Vim and Neovim ───────────────────────────────────────────────────────
 

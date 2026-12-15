@@ -417,6 +417,68 @@ expect_log "docker --version" "docker image ls --format {{.Repository}}:{{.Tag}}
 	"docker pull ghcr.io/x/y:1 --platform linux/amd64" \
 	"docker system prune --force"
 # (myapp:dev has no registry digest: built here, so not pulled.)
+# An image no registry has, though it carries a digest (built or loaded with
+# the containerd image store, #596): passed over with a note, and every other
+# image still pulled; a name listed twice is pulled once. Prune still runs.
+pulls='case $1 in
+--version) echo "Docker version 29.0.0" ;;
+image) case $2 in
+	ls) printf "%s\n" "local/armtix:1 a1" "archlinux:base f2" "ghcr.io/x/y:1 c3" "archlinux:base f9" ;;
+	inspect) echo "1 linux/arm64" ;;
+	esac ;;
+pull) case $2 in
+	local/*) echo "Error response from daemon: pull access denied for local/armtix, repository does not exist or may require '"'"'docker login'"'"'" >&2; exit 1 ;;
+	ghcr.io/*) [ ! -e "$HOME/net-down" ] || { echo "Error response from daemon: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host" >&2; exit 1; }
+		[ ! -e "$HOME/logged-out" ] || { echo "Error response from daemon: pull access denied for ghcr.io/x/y, repository does not exist or may require '"'"'docker login'"'"': denied" >&2; exit 1; }
+		[ ! -e "$HOME/tag-gone" ] || { echo "Error response from daemon: manifest unknown" >&2; exit 1; } ;;
+	localhost:5000/*) echo "Error response from daemon: pull access denied for localhost:5000/tool, repository does not exist or may require '"'"'docker login'"'"'" >&2; exit 1 ;;
+	esac ;;
+esac'
+fresh
+tool docker "$pulls"
+printf '[containers]\nsystem_prune = true\n' | config
+run --only containers
+expect_status 0
+assert_contains "$out" 'No registry has local/armtix:1 (built or loaded here?); left as it is.'
+assert_contains "$out" 'Container images: OK (left alone, no registry has them: local/armtix:1)'
+assert_contains "$out" 'pull access denied for local/armtix'
+[[ $(grep -c '^docker pull' "$log") == 3 ]] || fail "expected 3 pulls, got: $(grep '^docker pull' "$log")"
+assert_contains "$log" 'docker pull archlinux:base --platform linux/arm64'
+assert_contains "$log" 'docker pull ghcr.io/x/y:1 --platform linux/arm64'
+assert_contains "$log" 'docker system prune --force'
+# Any other failure fails the step, after the rest are tried, and no prune.
+fresh
+tool docker "$pulls"
+printf '[containers]\nsystem_prune = true\n' | config
+touch "$work/home/net-down"
+run --only containers
+expect_status 1
+assert_contains "$out" "Container images: FAILED ($fake/docker pull ghcr.io/x/y:1 --platform linux/arm64 exited with 1)"
+assert_contains "$log" 'docker pull archlinux:base --platform linux/arm64'
+assert_not_contains "$log" 'docker system prune'
+# A denial from a named registry is more likely a lapsed login than an image
+# made here (the message is the same): it fails the step, saying how to log
+# in, while the Docker Hub name is still a note.
+fresh
+tool docker "$pulls"
+touch "$work/home/logged-out"
+run --only containers
+expect_status 1
+assert_contains "$out" 'Container images: FAILED (ghcr.io refused ghcr.io/x/y:1 (log in again with: docker login ghcr.io, or list it in containers.ignored_containers))'
+assert_contains "$out" 'No registry has local/armtix:1 (built or loaded here?); left as it is.'
+# A tag the named registry no longer has is a note, as on Docker Hub.
+fresh
+tool docker "$pulls"
+touch "$work/home/tag-gone"
+run --only containers
+expect_status 0
+assert_contains "$out" 'Container images: OK (left alone, no registry has them: local/armtix:1, ghcr.io/x/y:1)'
+# localhost:5000 names a host, so a denial there fails too.
+fresh
+tool docker "${pulls/'"ghcr.io/x/y:1 c3"'/'"localhost:5000/tool:1 c3"'}"
+run --only containers
+expect_status 1
+assert_contains "$out" 'localhost:5000 refused localhost:5000/tool:1'
 # Podman standing in as `docker` (podman-docker): no variant.
 fresh
 tool docker 'case $1 in --version) echo "podman version 5.3.0" ;; image) case $2 in ls) echo "archlinux:latest a1" ;; inspect) echo "1 linux/amd64" ;; esac ;; esac'
