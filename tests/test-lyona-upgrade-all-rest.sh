@@ -318,6 +318,28 @@ extra_env=()
 expect_status 0
 assert_contains "$out" 'Ollama: skipped: the Ollama server OLLAMA_HOST names is not running'
 assert_not_contains "$log" 'ollama serve'
+# Addresses are parsed, not matched as text: the long form of ::1 is this
+# machine (a server is started), a name that starts with 127. is not.
+reset
+tool ollama "$ollama_body"
+extra_env=(OLLAMA_HOST='http://[0:0:0:0:0:0:0:1]:11434')
+run --only ollama
+extra_env=()
+expect_status 0
+assert_contains "$log" 'ollama serve'
+pid=$(cat "$work/home/serve-pid")
+! kill -0 "$pid" 2>/dev/null || {
+	kill "$pid"
+	fail 'the ollama serve started for [0:0:0:0:0:0:0:1] was left running'
+}
+reset
+tool ollama "$ollama_body"
+extra_env=(OLLAMA_HOST=127.example.net:11434)
+run --only ollama --show-skipped
+extra_env=()
+expect_status 0
+assert_contains "$out" 'Ollama: skipped: the Ollama server OLLAMA_HOST names is not running'
+assert_not_contains "$log" 'ollama serve'
 # A serve that ends at once: a skip, said.
 reset
 tool ollama "$ollama_body"

@@ -813,8 +813,9 @@ expect_status 0
 version=$(awk '$1 == "VERSION" && $2 == "=" { print $3; exit }' "$repo/config.mk")
 sed "s/VERSION/$version/g" "$repo/lyona-upgrade-all/lyona-upgrade-all.1" >"$work/expected-man"
 cmp -s "$work/expected-man" "$out" || fail "--gen-manpage differs from lyona-upgrade-all.1: $(diff "$work/expected-man" "$out" | head -5)"
-# --gen-completion: bash, zsh and fish; their options and the step names.
-for shell in bash zsh fish; do
+# --gen-completion: bash, zsh, fish, elvish and PowerShell (Lyona installs
+# the first three); their options and the step names.
+for shell in bash zsh fish elvish powershell; do
 	reset
 	run --gen-completion "$shell"
 	expect_status 0
@@ -824,8 +825,16 @@ for shell in bash zsh fish; do
 	assert_not_contains "$out" 'winget'
 done
 reset
-run --gen-completion powershell
+run --gen-completion nushell
 expect_status 105
+reset
+run --gen-completion elvish
+assert_contains "$out" 'set edit:completion:arg-completer[lyona-upgrade-all] = $complete-lyona-upgrade-all~'
+assert_contains "$out" "if (not (str:has-prefix \$cur '-')) {"
+reset
+run --gen-completion powershell
+assert_contains "$out" "Register-ArgumentCompleter -Native -CommandName 'lyona-upgrade-all'"
+assert_contains "$out" "elseif (\$prev -cin @('-y', '--yes') -and -not \$wordToComplete.StartsWith('-')) { \$values = \$steps }"
 bash -n <("$bin" --gen-completion bash) || fail 'the bash completion does not parse'
 completed=$(bash -c 'source <("$1" --gen-completion bash)
 COMP_WORDS=(lyona-upgrade-all --only flat); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"
@@ -838,6 +847,20 @@ if command -v zsh >/dev/null 2>&1; then
 fi
 if command -v fish >/dev/null 2>&1; then
 	"$bin" --gen-completion fish | fish -n || fail 'the fish completion does not parse'
+fi
+# Elvish's editor exists only in an interactive shell: the completer itself is
+# compiled and run here.
+if command -v elvish >/dev/null 2>&1; then
+	"$bin" --gen-completion elvish | grep -v '^set edit:' >"$work/completion.elv"
+	printf '%s\n' 'complete-lyona-upgrade-all lyona-upgrade-all --notify-end "" | to-lines' >>"$work/completion.elv"
+	assert_equals $'always\nnever\non_failure' "$(elvish -norc "$work/completion.elv")" 'elvish completion'
+fi
+if command -v pwsh >/dev/null 2>&1; then
+	"$bin" --gen-completion powershell >"$work/completion.ps1"
+	printf '%s\n' '$line = "lyona-upgrade-all --only fla"' \
+		'(TabExpansion2 -inputScript $line -cursorColumn $line.Length).CompletionMatches.CompletionText' >>"$work/completion.ps1"
+	completed=$(pwsh -NoProfile -NonInteractive -File "$work/completion.ps1")
+	assert_equals 'flatpak' "$completed" 'PowerShell completion'
 fi
 # --log-filter, and misc.log_filters before it: debug is -v (each command
 # shown), trace -vv; other levels change nothing.
@@ -876,6 +899,8 @@ order=$(grep -E '^== (System update|Firmware|Flatpak|tldr) ' "$out" | sed 's/^==
 assert_equals $'System update\nFirmware\nFlatpak\ntldr' "$order" 'step order'
 # -k (#594): reboot, power off, a shell (then the menu again) or quit; other
 # keys are ignored. Through a terminal (script), with systemctl a fake.
+# script(1) starts $SHELL, else the account's login shell (nologin for CI's
+# nobody): SHELL=/bin/sh for it, and the program's own SHELL apart.
 if script=$(command -v script); then
 	for key in r p; do
 		reset
@@ -887,7 +912,7 @@ if script=$(command -v script); then
 			sleep 0.5
 			printf '%s' "$key"
 		} |
-			/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" TERM=dumb \
+			/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" SHELL=/bin/sh TERM=dumb \
 				LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" \
 				"$script" -qfec "$bin -k --only tldr --no-ask-retry --notify-end never" /dev/null >"$out" 2>&1 ||
 			fail "-k with $key failed: $(cat "$out")"
@@ -901,14 +926,13 @@ if script=$(command -v script); then
 	tool tldr
 	tool systemctl
 	tool usershell
-	# script runs its command with $SHELL: the program alone gets the fake.
 	{
 		sleep 2
 		printf 's'
 		sleep 1
 		printf 'q'
 	} |
-		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" TERM=dumb \
+		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" SHELL=/bin/sh TERM=dumb \
 			LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" \
 			"$script" -qfec "/usr/bin/env SHELL=$fake/usershell $bin -k --only tldr --no-ask-retry --notify-end never" \
 			/dev/null >"$out" 2>&1 ||
@@ -931,7 +955,7 @@ if script=$(command -v script); then
 		sleep 0.5
 		printf 'q'
 	} |
-		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" TERM=dumb \
+		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" SHELL=/bin/sh TERM=dumb \
 			LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" \
 			"$script" -qfec "$bin -k --only tldr --no-ask-retry --notify-end never" /dev/null >"$out" 2>&1 ||
 		fail "-k with function keys then q failed: $(cat "$out")"

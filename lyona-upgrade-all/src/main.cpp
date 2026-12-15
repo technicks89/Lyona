@@ -415,7 +415,7 @@ int main(int argc, char **argv)
 		"Topgrade's tracing directives; here a debug level is -v and trace is -vv")
 		->type_name("FILTER");
 	app.add_option("--gen-completion", options.gen_completion, "Print the completion script for SHELL and exit")
-		->check(CLI::IsMember({"bash", "zsh", "fish"}))->type_name("SHELL");
+		->check(CLI::IsMember({"bash", "zsh", "fish", "elvish", "powershell"}))->type_name("SHELL");
 	app.add_flag("--gen-manpage", options.gen_manpage, "Print the man page (roff) and exit");
 
 	try {

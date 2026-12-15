@@ -12,8 +12,9 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 - `lyona-upgrade-all` gains Topgrade's remaining flags and keys (#594): `-k`
   ends with a choice to (R)eboot, (P)oweroff, open a (S)hell or (Q)uit
-  instead of waiting for Enter; `--gen-completion bash|zsh|fish` (Lyona
-  installs all three, and an update backs them up and restores them),
+  instead of waiting for Enter; `--gen-completion
+  bash|zsh|fish|elvish|powershell` (Lyona installs the bash, zsh and fish
+  ones, and an update backs them up and restores them),
   `--gen-manpage`, `-V`, `--allow-root`, `--disable-predefined-git-repos` and
   `--log-filter` (with `misc.log_filters`, read only for its level). Shelly
   can be the `arch_package_manager`, and autodetect tries it last (`shelly

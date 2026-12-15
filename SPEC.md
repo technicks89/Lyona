@@ -914,7 +914,8 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
   CPU and per 700 MB of available memory (`UPGRADE_ALL_JOBS` sets the number;
   under `make -j`, make's own count). `install-system` installs it in
   `PREFIX/bin` with its man page, and its bash, zsh and fish completions
-  (#594: written by the built tool's `--gen-completion` into
+  (#594: `--gen-completion` prints bash, zsh, fish, elvish and PowerShell
+  scripts; the bash, zsh and fish ones are written by the built tool into
   `DATADIR/bash-completion/completions`, `DATADIR/zsh/site-functions` and
   `DATADIR/fish/vendor_completions.d`; the live-install check compares them,
   an update backs them up, and `lyona-update-root` restores or removes them
@@ -1061,7 +1062,8 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     is told by the pull's own "pull access denied", "repository does not
     exist", "manifest unknown" or "access to the resource is denied") is left
     as it is with a note (#596); an outright login error ("unauthorized",
-    "authentication required") never is, on Docker Hub either. Those denials read the same for a missing
+    "authentication required") never is, on Docker Hub either. The image's
+    own name is taken out of the error before these words are looked for. Those denials read the same for a missing
     or lapsed login, so they count only for a Docker Hub name (no registry
     host, or docker.io; a first part with a dot or colon, or localhost, is a
     host); from a named registry only "manifest unknown" without a denial is
@@ -1173,7 +1175,10 @@ from. Since #569 it replaces Topgrade in the install (section 3 step 10).
     list`), one failing not stopping the rest
     (never `--yes`, which would accept a changed install command). Ollama:
     `ollama pull` for each model `ollama list` shows. When no server answers
-    (#597) and `OLLAMA_HOST` is unset or local, a real run starts `ollama
+    (#597) and `OLLAMA_HOST` is unset or local (`localhost`, or an address
+    `inet_pton` reads as loopback or wildcard: 127.0.0.0/8, `::1`,
+    `0.0.0.0`, `::`, also IPv4-mapped; a name is another machine), a real
+    run starts `ollama
     serve` for the step (its own process group, stopped with SIGTERM, then
     SIGKILL, when the step ends) and waits up to 30 s in all for `ollama
     list` (each call gets only the time left; one still running then is

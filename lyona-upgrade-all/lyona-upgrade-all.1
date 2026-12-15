@@ -311,7 +311,9 @@ claude_code_plugins updates the marketplaces, then each of your plugins
 from one; ollama pulls each model it has, starting a temporary
 .B "ollama serve"
 when no server answers (stopped again afterwards; a dry run only says so,
-and a server that OLLAMA_HOST puts on another machine is not started);
+and a server that OLLAMA_HOST puts on another machine is not started: only
+localhost and loopback or wildcard addresses, however written, count as this
+one);
 skills updates the global skills
 (through
 .BR npx ,
@@ -448,10 +450,14 @@ Do not pull the predefined repositories, as
 .BI \-\-gen-completion " SHELL"
 Print the completion script for
 .BR bash ,
-.B zsh
+.BR zsh ,
+.BR fish ,
+.B elvish
 or
-.B fish
-and exit. Lyona installs all three.
+.B powershell
+and exit. Lyona installs the bash, zsh and fish ones; for elvish, add
+.B "eval (lyona-upgrade-all --gen-completion elvish | slurp)"
+to rc.elv, and for PowerShell, dot-source the script from your profile.
 .TP
 .B \-\-gen-manpage
 Print this manual page (roff) and exit.

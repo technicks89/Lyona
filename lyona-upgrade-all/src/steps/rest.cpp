@@ -61,6 +61,8 @@
 #include <regex>
 #include <sstream>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <unistd.h>
 
 namespace upgrade_all {
@@ -286,7 +288,10 @@ bool no_ollama_server(const Captured &listed)
 }
 
 // Whether OLLAMA_HOST, if set, is this machine (where a server can be
-// started for it): unset or empty, a loopback name or address, or 0.0.0.0.
+// started for it): unset or empty, localhost, or a loopback or wildcard
+// address however it is written (127.0.0.0/8, ::1, 0.0.0.0, ::, and their
+// IPv4-mapped forms), parsed as an address: a name such as 127.example.net
+// is another machine.
 bool ollama_host_is_local()
 {
 	const char *value = std::getenv("OLLAMA_HOST");
@@ -300,8 +305,24 @@ bool ollama_host_is_local()
 		host = host.substr(1, host.find(']') == std::string::npos ? std::string::npos : host.find(']') - 1);
 	else if (host.find(':') != std::string::npos && host.find(':') == host.rfind(':'))
 		host = host.substr(0, host.find(':'));
-	return host.empty() || host == "localhost" || host == "0.0.0.0" || host == "::" || host == "::1" ||
-		host.rfind("127.", 0) == 0;
+	if (host.empty() || host == "localhost")
+		return true;
+	in_addr v4{};
+	if (inet_pton(AF_INET, host.c_str(), &v4) == 1) {
+		uint32_t address = ntohl(v4.s_addr);
+		return address == 0 || (address >> 24) == 127;
+	}
+	in6_addr v6{};
+	if (inet_pton(AF_INET6, host.c_str(), &v6) == 1) {
+		if (IN6_IS_ADDR_LOOPBACK(&v6) || IN6_IS_ADDR_UNSPECIFIED(&v6))
+			return true;
+		if (IN6_IS_ADDR_V4MAPPED(&v6)) {
+			const uint8_t *bytes = v6.s6_addr;
+			bool zero = bytes[12] == 0 && bytes[13] == 0 && bytes[14] == 0 && bytes[15] == 0;
+			return zero || bytes[12] == 127;
+		}
+	}
+	return false;
 }
 
 // A server started for one step, stopped when the step ends however it ends.

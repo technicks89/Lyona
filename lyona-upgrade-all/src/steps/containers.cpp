@@ -101,8 +101,26 @@ std::string registry_host(const std::string &image)
 // for any registry, unless the output also says access was denied. An
 // outright login error ("unauthorized", "authentication required") is never
 // a missing image, on Docker Hub either.
-bool not_in_registry(const std::string &image, const std::string &error)
+// ERROR without IMAGE's own name, with or without its tag, so a word in the
+// name (local/unauthorized) is never read as the daemon's diagnosis.
+std::string without_name(std::string error, const std::string &image)
 {
+	std::string repository = image;
+	auto colon = repository.rfind(':');
+	if (colon != std::string::npos && repository.find('/', colon) == std::string::npos)
+		repository.erase(colon);
+	for (const std::string &name : {image, repository}) {
+		if (name.empty())
+			continue;
+		for (auto at = error.find(name); at != std::string::npos; at = error.find(name, at))
+			error.erase(at, name.size());
+	}
+	return error;
+}
+
+bool not_in_registry(const std::string &image, const std::string &raw_error)
+{
+	const std::string error = without_name(raw_error, image);
 	if (says_any(error, {"unauthorized", "authentication required"}))
 		return false;
 	bool denied = says_any(error, {"pull access denied", "requested access to the resource is denied", "docker login"});
@@ -200,7 +218,8 @@ StepResult step_containers(const StepContext &context)
 			std::cout << "No registry has " << image << " (built or loaded here?); left as it is.\n";
 			unknown.push_back(image);
 		} else if (std::string host = registry_host(image);
-			   !host.empty() && says_any(error, {"denied", "unauthorized", "authentication required", "docker login"})) {
+			   !host.empty() &&
+			   says_any(without_name(error, image), {"denied", "unauthorized", "authentication required", "docker login"})) {
 			failures.push_back(host + " refused " + image + " (log in again with: " + runtime + " login " + host +
 					   ", or list it in containers.ignored_containers)");
 		} else {

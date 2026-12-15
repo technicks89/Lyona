@@ -427,6 +427,7 @@ image) case $2 in
 	inspect) echo "1 linux/arm64" ;;
 	esac ;;
 pull) case $2 in
+	local/unauthorized:*) echo "Error response from daemon: pull access denied for local/unauthorized, repository does not exist or may require '"'"'docker login'"'"'" >&2; exit 1 ;;
 	local/*) echo "Error response from daemon: pull access denied for local/armtix, repository does not exist or may require '"'"'docker login'"'"'" >&2; exit 1 ;;
 	ghcr.io/*) [ ! -e "$HOME/net-down" ] || { echo "Error response from daemon: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host" >&2; exit 1; }
 		[ ! -e "$HOME/logged-out" ] || { echo "Error response from daemon: pull access denied for ghcr.io/x/y, repository does not exist or may require '"'"'docker login'"'"': denied" >&2; exit 1; }
@@ -478,6 +479,13 @@ expect_status 1
 assert_contains "$out" "Container images: FAILED ($fake/docker pull archlinux:base --platform linux/arm64 exited with 1)"
 assert_contains "$log" 'docker pull ghcr.io/x/y:1 --platform linux/arm64'
 assert_not_contains "$log" 'docker system prune'
+# A word in the image's own name is not the daemon's diagnosis: a missing
+# local/unauthorized is a note like any other image no registry has.
+fresh
+tool docker "${pulls/'"local/armtix:1 a1"'/'"local/unauthorized:1 a1"'}"
+run --only containers
+expect_status 0
+assert_contains "$out" 'Container images: OK (left alone, no registry has them: local/unauthorized:1)'
 # A tag the named registry no longer has is a note, as on Docker Hub.
 fresh
 tool docker "$pulls"

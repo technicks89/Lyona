@@ -55,7 +55,7 @@ std::vector<Spec> specs(const CLI::App &app)
 		else if (name == "notify-end")
 			spec.values = "always never on_failure";
 		else if (name == "gen-completion")
-			spec.values = "bash zsh fish";
+			spec.values = "bash zsh fish elvish powershell";
 		out.push_back(spec);
 	}
 	return out;
@@ -209,6 +209,140 @@ std::string fish(const std::vector<Spec> &all)
 	return out.str();
 }
 
+// TEXT in single quotes for elvish or PowerShell, which double a quote.
+std::string doubled_quoted(const std::string &text)
+{
+	std::string out = "'";
+	for (char c : text)
+		out += c == '\'' ? std::string("''") : std::string(1, c);
+	return out + "'";
+}
+
+// WORDS (separated by spaces) as quoted list items, separated by SEPARATOR.
+std::string quoted_words(const std::string &words, const char *separator)
+{
+	std::istringstream in(words);
+	std::string out;
+	for (std::string word; in >> word;)
+		out += (out.empty() ? "" : separator) + doubled_quoted(word);
+	return out;
+}
+
+// Every name of SPEC: -s and --long.
+std::vector<std::string> names_of(const Spec &spec)
+{
+	std::vector<std::string> names;
+	for (const auto &s : spec.shorts)
+		names.push_back("-" + s);
+	for (const auto &l : spec.longs)
+		names.push_back("--" + l);
+	return names;
+}
+
+// Elvish (elv.sh, "Completion API": edit:completion:arg-completer gets the
+// words typed so far, the last the one being completed, and outputs
+// candidates, which Elvish filters by that word; edit:complete-filename).
+// A named fn, since `return` ends a fn and not a lambda.
+std::string elvish(const std::vector<Spec> &all)
+{
+	std::string options;
+	std::ostringstream cases;
+	for (const auto &spec : all) {
+		std::string names;
+		for (const auto &name : names_of(spec)) {
+			options += (options.empty() ? "" : " ") + doubled_quoted(name);
+			names += (names.empty() ? "" : " ") + doubled_quoted(name);
+		}
+		if (!spec.takes_value)
+			continue;
+		std::string value;
+		if (spec.values == "steps")
+			value = "put $@steps";
+		else if (spec.values == "file")
+			value = "edit:complete-filename $cur";
+		else if (!spec.values.empty())
+			value = "put " + quoted_words(spec.values, " ");
+		cases << "\tif (has-value [" << names << "] $prev) {\n";
+		if (spec.value_optional) {
+			// -y can stand alone: options after it, its steps otherwise.
+			cases << "\t\tif (not (str:has-prefix $cur '-')) {\n";
+			if (!value.empty())
+				cases << "\t\t\t" << value << "\n";
+			cases << "\t\t\treturn\n\t\t}\n";
+		} else {
+			if (!value.empty())
+				cases << "\t\t" << value << "\n";
+			cases << "\t\treturn\n";
+		}
+		cases << "\t}\n";
+	}
+	std::ostringstream out;
+	out << "# elvish completion for lyona-upgrade-all (lyona-upgrade-all --gen-completion elvish)\n"
+	    << "use str\n"
+	    << "fn complete-lyona-upgrade-all {|@words|\n"
+	    << "\tvar steps = [" << quoted_words(step_words(), " ") << "]\n"
+	    << "\tvar cur = $words[-1]\n"
+	    << "\tvar prev = ''\n"
+	    << "\tif (> (count $words) 2) {\n\t\tset prev = $words[-2]\n\t}\n"
+	    << cases.str()
+	    << "\tput " << options << "\n"
+	    << "}\n"
+	    << "set edit:completion:arg-completer[lyona-upgrade-all] = $complete-lyona-upgrade-all~\n";
+	return out.str();
+}
+
+// PowerShell (Register-ArgumentCompleter -Native: the script block gets the
+// word being completed and the command's syntax tree, and outputs
+// CompletionResult objects; when it outputs none, PowerShell completes file
+// names, as --config wants).
+std::string powershell(const std::vector<Spec> &all)
+{
+	std::string options;
+	std::ostringstream cases;
+	for (const auto &spec : all) {
+		std::string names;
+		for (const auto &name : names_of(spec)) {
+			options += (options.empty() ? "" : ", ") + doubled_quoted(name);
+			names += (names.empty() ? "" : ", ") + doubled_quoted(name);
+		}
+		if (!spec.takes_value)
+			continue;
+		std::string value;
+		if (spec.values == "steps")
+			value = "$steps";
+		else if (spec.values == "file")
+			value = "@()";
+		else if (!spec.values.empty())
+			value = "@(" + quoted_words(spec.values, ", ") + ")";
+		else
+			value = "@()";
+		cases << "\telseif ($prev -cin @(" << names << ")";
+		if (spec.value_optional)
+			// -y can stand alone: options after it, its steps otherwise.
+			cases << " -and -not $wordToComplete.StartsWith('-')";
+		cases << ") { $values = " << value << " }\n";
+	}
+	std::ostringstream out;
+	out << "# PowerShell completion for lyona-upgrade-all (lyona-upgrade-all --gen-completion powershell)\n"
+	    << "Register-ArgumentCompleter -Native -CommandName 'lyona-upgrade-all' -ScriptBlock {\n"
+	    << "\tparam($wordToComplete, $commandAst, $cursorPosition)\n"
+	    << "\t$steps = @(" << quoted_words(step_words(), ", ") << ")\n"
+	    << "\t$options = @(" << options << ")\n"
+	    << "\t$words = @($commandAst.CommandElements | ForEach-Object { $_.ToString() })\n"
+	    << "\t# The word before the one being completed (none typed yet: the last).\n"
+	    << "\t$prev = ''\n"
+	    << "\tif ($wordToComplete -eq '') { if ($words.Count -ge 2) { $prev = $words[-1] } }\n"
+	    << "\telseif ($words.Count -ge 3) { $prev = $words[-2] }\n"
+	    << "\t$values = $options\n"
+	    << "\tif ($false) { }\n"
+	    << cases.str()
+	    << "\t$values | Where-Object { $_.StartsWith($wordToComplete) } | ForEach-Object {\n"
+	    << "\t\t[System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)\n"
+	    << "\t}\n"
+	    << "}\n";
+	return out.str();
+}
+
 } // namespace
 
 std::optional<std::string> completion_script(const std::string &shell, const CLI::App &app)
@@ -220,6 +354,10 @@ std::optional<std::string> completion_script(const std::string &shell, const CLI
 		return zsh(all);
 	if (shell == "fish")
 		return fish(all);
+	if (shell == "elvish")
+		return elvish(all);
+	if (shell == "powershell")
+		return powershell(all);
 	return std::nullopt;
 }
 
