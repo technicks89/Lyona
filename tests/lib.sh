@@ -283,12 +283,6 @@ fi
 GSETTINGS_BACKEND=memory
 LYONA_NO_TRUSTED_HELPERS=1
 export GSETTINGS_BACKEND LYONA_NO_TRUSTED_HELPERS
-# The package map names Xorg's packages (#599), whichever X server this
-# machine runs: a test of the map reads the same on an XLibre machine. The
-# server the display tests start is the installed one either way. A test of
-# the XLibre names sets LYONA_X_SERVER itself.
-LYONA_X_SERVER=xorg
-export LYONA_X_SERVER
 # The runtime directory is private already under LYONA_TEST_ISOLATED (the
 # Makefile's or the run's own); any other is the session's, wherever it is.
 lyona_runtime_private=
