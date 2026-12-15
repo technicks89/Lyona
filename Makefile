@@ -170,6 +170,7 @@ INSTALL_COMMANDS = \
 	scripts/lyona-update-terminal \
 	scripts/lyona-version \
 	scripts/lyona-weather \
+	scripts/lyona-x-server \
 	scripts/nvidia-gpu \
 	scripts/nvidia-suspend-test.sh \
 	scripts/nvidia-temp \
@@ -1974,6 +1975,9 @@ check-gearlever-first-login:
 check-lyona-weather:
 	@tests/test-lyona-weather.sh; status=$$?; [ $$status -eq 77 ] && exit 0; exit $$status
 
+check-lyona-x-server:
+	@tests/test-lyona-x-server.sh; status=$$?; [ $$status -eq 77 ] && exit 0; exit $$status
+
 check-test-runner:
 	@$(call run_managed_test,tests/test-run-tests.sh)
 
@@ -2214,6 +2218,7 @@ check:
 	$(MAKE) check-lyona-shell
 	$(MAKE) check-gearlever-first-login
 	$(MAKE) check-lyona-weather
+	$(MAKE) check-lyona-x-server
 	$(MAKE) check-test-runner
 	$(MAKE) check-lightdm-config
 	$(MAKE) release-check

@@ -10,6 +10,17 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Added
 
+- XLibre, a fork of the Xorg server, as an opt-in X server on x86_64 (#599).
+  `sudo lyona-x-server use xlibre` adds XLibre's signed `[xlibre-stable]`
+  repository, with its key checked against a pinned fingerprint, and replaces
+  the server, Xvfb and drivers in one `pacman -Syu` transaction.
+  `sudo lyona-x-server use xorg` switches back, from a console too when X
+  won't start, and removes the repository. `./install.sh --x-server xlibre`
+  does the same at install time. Xorg stays the default, the installer and
+  updates keep whichever server is installed, and aarch64 stays on Xorg. With
+  a proprietary NVIDIA driver, the switch needs `--force`. CI runs the desktop
+  smoke test on XLibre's Xvfb as well.
+
 - `lyona-upgrade-all` gains Topgrade's remaining flags and keys (#594): `-k`
   ends with a choice to (R)eboot, (P)oweroff, open a (S)hell or (Q)uit
   instead of waiting for Enter; `--gen-completion

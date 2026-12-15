@@ -227,6 +227,32 @@ lyona_display_is_virtual() {
 	return 1
 }
 
+# lyona_xvfb_match_screen DISPLAY: makes the RandR output of a fresh Xvfb the
+# size of its screen, when they differ. XLibre's Xvfb (25.1.11) reports a
+# 1280x1024 output whatever -screen says (#599), and Quickshell and dwm size
+# themselves from the outputs, so a test's 1024x768 screen got a panel 1280
+# wide. Xorg's Xvfb reports the screen's size: nothing is changed there.
+# Without xrandr it does nothing.
+lyona_xvfb_match_screen() {
+	command -v xrandr >/dev/null 2>&1 || return 0
+	lxm_query=$(DISPLAY=$1 xrandr --query 2>/dev/null) || return 0
+	lxm_screen=$(printf '%s\n' "$lxm_query" | sed -n 's/^Screen 0:.* current \([0-9]*\) x \([0-9]*\),.*/\1x\2/p')
+	lxm_line=$(printf '%s\n' "$lxm_query" | grep -m 1 ' connected ') || return 0
+	lxm_output=${lxm_line%% *}
+	lxm_mode=$(printf '%s\n' "$lxm_line" | sed -n 's/^[^ ]* connected \(primary \)\{0,1\}\([0-9]*x[0-9]*\)+.*/\2/p')
+	[ -n "$lxm_screen" ] && [ -n "$lxm_mode" ] && [ "$lxm_screen" != "$lxm_mode" ] || return 0
+	lxm_width=${lxm_screen%x*}
+	lxm_height=${lxm_screen#*x}
+	DISPLAY=$1 xrandr --newmode "lyona-$lxm_screen" 60 \
+		"$lxm_width" "$lxm_width" "$lxm_width" "$lxm_width" \
+		"$lxm_height" "$lxm_height" "$lxm_height" "$lxm_height" 2>/dev/null || true
+	DISPLAY=$1 xrandr --addmode "$lxm_output" "lyona-$lxm_screen" 2>/dev/null || true
+	DISPLAY=$1 xrandr --output "$lxm_output" --mode "lyona-$lxm_screen" 2>/dev/null || {
+		printf 'lyona_xvfb_match_screen: could not set %s to %s on %s\n' "$lxm_output" "$lxm_screen" "$1" >&2
+		return 1
+	}
+}
+
 lyona_uid=$(id -u)
 if [ -z "${LYONA_TEST_ISOLATED:-}" ]; then
 	if [ -n "${DISPLAY:-}" ] && ! lyona_display_is_virtual "$DISPLAY"; then
@@ -257,6 +283,12 @@ fi
 GSETTINGS_BACKEND=memory
 LYONA_NO_TRUSTED_HELPERS=1
 export GSETTINGS_BACKEND LYONA_NO_TRUSTED_HELPERS
+# The package map names Xorg's packages (#599), whichever X server this
+# machine runs: a test of the map reads the same on an XLibre machine. The
+# server the display tests start is the installed one either way. A test of
+# the XLibre names sets LYONA_X_SERVER itself.
+LYONA_X_SERVER=xorg
+export LYONA_X_SERVER
 # The runtime directory is private already under LYONA_TEST_ISOLATED (the
 # Makefile's or the run's own); any other is the session's, wherever it is.
 lyona_runtime_private=

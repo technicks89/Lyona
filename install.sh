@@ -105,6 +105,12 @@ Options:
                          for it. Implies --enable-cachyos-repos.
   --skip-grub-theme      Install the GRUB theme files but leave the bootloader
                          configuration untouched.
+  --x-server xorg|xlibre The X server: Arch's Xorg (the default), or XLibre,
+                         a fork of it, from its own signed repository
+                         (x86_64 only). Without the option the installed one
+                         is kept. lyona-x-server switches either way later.
+  --x-server-force       With --x-server xlibre, switch even with a
+                         proprietary NVIDIA driver installed (untested).
   --switch-to-networkmanager
                          On Arch Linux ARM with its stock systemd-networkd
                          setup, switch to NetworkManager at the next boot
@@ -157,6 +163,9 @@ CACHYOS_KERNEL_MODE="${DWM_INSTALL_CACHYOS_KERNEL:-false}"
 CACHYOS_KERNEL=linux-cachyos
 GRUB_THEME_MODE="${DWM_INSTALL_GRUB_THEME:-true}"
 GRUB_THEME_NAME=CyberRe
+# The X server (#599): empty keeps the installed one (Xorg on a new system).
+X_SERVER="${DWM_INSTALL_X_SERVER:-}"
+X_SERVER_FORCE=false
 NETWORK_SWITCH_APPROVED=false
 DRY_RUN=false
 
@@ -221,6 +230,22 @@ while (($# > 0)); do
 		;;
 	--skip-grub-theme)
 		GRUB_THEME_MODE=false
+		shift
+		;;
+	--x-server)
+		if (($# < 2)); then
+			err "--x-server requires a value: xorg or xlibre."
+			exit 1
+		fi
+		X_SERVER=$2
+		shift 2
+		;;
+	--x-server=*)
+		X_SERVER=${1#*=}
+		shift
+		;;
+	--x-server-force)
+		X_SERVER_FORCE=true
 		shift
 		;;
 	--switch-to-networkmanager)
@@ -316,6 +341,35 @@ esac
 
 if [[ $CACHYOS_KERNEL_MODE == true ]]; then
 	CACHYOS_REPOS_APPROVED=true
+fi
+
+case "$X_SERVER" in
+'' | xorg) ;;
+xlibre)
+	if ! is_arch_family || [[ $ARCH != x86_64 ]]; then
+		err "--x-server xlibre is for Arch Linux on x86_64: XLibre publishes no $ARCH packages."
+		exit 1
+	fi
+	;;
+*)
+	err "Unsupported X server: $X_SERVER"
+	err "Supported values: xorg, xlibre"
+	exit 1
+	;;
+esac
+if [[ $X_SERVER_FORCE == true && $X_SERVER != xlibre ]]; then
+	err "--x-server-force applies to --x-server xlibre only."
+	exit 1
+fi
+# The package map names the chosen server's packages, in the summary too.
+# Without a choice, the installed server's, looked up once here rather than
+# by every profile that names one.
+if [[ -n $X_SERVER ]]; then
+	export LYONA_X_SERVER=$X_SERVER
+elif is_arch_family && [[ $ARCH == x86_64 ]] && pacman -Qq xlibre-xserver >/dev/null 2>&1; then
+	export LYONA_X_SERVER=xlibre
+else
+	export LYONA_X_SERVER=xorg
 fi
 
 if [[ ! -t 0 || ! -t 1 ]]; then
@@ -759,6 +813,46 @@ ask_cachyos_setup() {
 	fi
 }
 
+# The installed X server, as lyona-x-server status names it: xorg, xlibre,
+# mixed or none.
+installed_x_server() {
+	"$REPO_DIR/scripts/lyona-x-server" status 2>/dev/null | sed -n 's/^x-server: //p'
+}
+
+# The X server the install leaves: what --x-server asked for, else the one
+# installed, Xorg on a new system.
+x_server_planned() {
+	if [[ -n $X_SERVER ]]; then
+		printf '%s\n' "$X_SERVER"
+	elif [[ $(installed_x_server) == xlibre ]]; then
+		printf 'xlibre\n'
+	else
+		printf 'xorg\n'
+	fi
+}
+
+# Switches the X server as --x-server asked, before the package transaction,
+# which then installs that server's packages (#599). XLibre was asked for by
+# name, so a switch that fails stops the install; nothing of lyona's is
+# installed yet, and the server that was there stays.
+setup_x_server() {
+	local -a args
+	local noninteractive=0
+	[[ -n $X_SERVER ]] || return 0
+	# Only a system with XLibre's packages has anything to switch back.
+	if [[ $X_SERVER == xorg && $(installed_x_server) != xlibre && $(installed_x_server) != mixed ]]; then
+		return 0
+	fi
+	args=(use "$X_SERVER")
+	[[ $X_SERVER_FORCE != true ]] || args+=(--force)
+	[[ $NON_INTERACTIVE != true ]] || noninteractive=1
+	info "Switching the X server to $X_SERVER..."
+	if ! LYONA_X_SERVER_NONINTERACTIVE=$noninteractive "$REPO_DIR/scripts/lyona-x-server" "${args[@]}"; then
+		err "The X server could not be switched to $X_SERVER; nothing of lyona's was installed."
+		exit 1
+	fi
+}
+
 setup_cachyos() {
 	[[ $CACHYOS_REPOS_APPROVED == true ]] || return 0
 	cachyos_supported || return 0
@@ -1006,6 +1100,13 @@ print_install_summary() {
 				printf '  Arch [multilib] repository: requires separate confirmation\n'
 			fi
 			printf '  gamemode group: %s is added to it, with the gaming packages\n' "$(id -un)"
+		fi
+	fi
+	if is_arch_family && [[ $ARCH == x86_64 ]]; then
+		if [[ $(x_server_planned) == xlibre ]]; then
+			printf '  X server: XLibre, from its own signed repository [xlibre-stable] (switch back: sudo lyona-x-server use xorg)\n'
+		else
+			printf '  X server: Xorg (XLibre: --x-server xlibre, or lyona-x-server use xlibre later)\n'
 		fi
 	fi
 	if cachyos_supported; then
@@ -1399,6 +1500,8 @@ trap 'rm -f -- "$LYONA_INSTALL_WARNINGS_FILE"; [[ -z ${BUILD_CONFIG_STAGING:-} ]
 confirm_arch_multilib_repository
 step_timer "CachyOS repositories"
 setup_cachyos
+step_timer "X server"
+setup_x_server
 
 step_timer "Build configuration"
 if [[ -n $BUILD_CONFIG_STAGING && -f $BUILD_CONFIG_STAGING/config.h && ! -e $REPO_DIR/config.h ]]; then

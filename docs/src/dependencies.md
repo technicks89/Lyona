@@ -54,7 +54,7 @@ Preview the installation plan before making changes:
 | Piece | Dependencies | Role and selection |
 | --- | --- | --- |
 | System foundation | Arch Linux or Arch Linux ARM, pacman, systemd | Package management, system services and user sessions. |
-| Display server | `xorg-server`, `xorg-xinit` | Core. X11 and `startx`. This is not a Wayland session. |
+| Display server | `xorg-server`, `xorg-xinit` | Core. X11 and `startx`. This is not a Wayland session. On x86_64 you can choose XLibre, a fork of the Xorg server, instead: `xlibre-xserver` from XLibre's own repository, with `xlibre-input-libinput`, `xlibre-video-amdgpu` and `xlibre-xserver-xvfb` in place of the Xorg packages below. See "X server: Xorg or XLibre" in the install guide. |
 | Window manager | `dwm`, built from this repository | Core. Tiling, floating windows, tags, focus, window rules and monitors. |
 | Desktop shell | `quickshell` and lyona's QML | Desktop. The panel, launcher, tray, notifications, Control Center and Settings. |
 | Compositor | `picom` | Desktop. Shadows, opacity and the overview's window previews; without it the overview shows icon-and-title cards. |
@@ -137,7 +137,7 @@ works. Settings says when something is unsupported.
 | Selection | Dependencies | Purpose |
 | --- | --- | --- |
 | Full gaming integration, x86_64 | `steam`, `gamescope`, `gamemode`, `lib32-gamemode`, `mangohud`, `lib32-mangohud`, `goverlay` | Steam, nested game sessions, performance tuning and an overlay, with the 32-bit builds. Needs the `multilib` repository, which the installer enables only after separate approval (`--enable-arch-gaming-repos`). |
-| AMD GPU, install image | `xf86-video-amdgpu` | The Xorg driver. |
+| AMD GPU, install image | `xf86-video-amdgpu` | The Xorg driver (`xlibre-video-amdgpu` with XLibre). |
 | Intel GPU, install image | `mesa`, `vulkan-intel`, `libva-intel-driver` | OpenGL, Vulkan and video decoding; `libva-intel-driver` on x86_64 only. |
 | NVIDIA GPU, install image | `nvidia-open` or `nvidia-open-dkms`, `nvidia-utils` | Only when chosen in the installer; otherwise the open-source nouveau driver stays. Older cards use `nvidia-580xx-dkms` or `nvidia-470xx-dkms` from the CachyOS repository, or from a pinned AUR PKGBUILD. x86_64 only. |
 | Network, install image | `networkmanager`, `wireless-regdb`, `iw` | Installed on the new system when missing. |

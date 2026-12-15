@@ -37,7 +37,8 @@ dwm_packages() {
 		printf '%s\n' tomlplusplus cli11
 		;;
 	arch:x11)
-		printf '%s\n' xorg-server xorg-xinit xorg-xrandr xorg-xrdb xorg-xset xorg-xsetroot xorg-xinput xorg-setxkbmap xsettingsd
+		dwm_x_server_packages xorg-server
+		printf '%s\n' xorg-xinit xorg-xrandr xorg-xrdb xorg-xset xorg-xsetroot xorg-xinput xorg-setxkbmap xsettingsd
 		;;
 	arch:runtime-required)
 		printf '%s\n' dbus curl git procps-ng psmisc unzip util-linux xclip xdotool xorg-xprop xdg-utils
@@ -56,7 +57,8 @@ dwm_packages() {
 		# desktop Quickshell on a build-only host.
 		dwm_packages "$family" required
 		dwm_packages "$family" fonts
-		printf '%s\n' quickshell xorg-server-xvfb inotify-tools jq
+		dwm_x_server_packages xorg-server-xvfb
+		printf '%s\n' quickshell inotify-tools jq
 		;;
 	arch:ci-tools)
 		# What the full-suite CI job needs beyond the desktop: linters, the
@@ -64,8 +66,9 @@ dwm_packages() {
 		# Arch Linux ARM has no shellcheck (no GHC) and no archiso (the ISO
 		# builder is x86_64); the x86_64 job lints and builds the medium.
 		dwm_x86_64_only shellcheck archiso
+		dwm_x_server_packages xorg-server-xvfb
 		printf '%s\n' shfmt python-dbus python-pillow \
-			xorg-server-xvfb xorg-xauth xdotool dbus inotify-tools jq
+			xorg-xauth xdotool dbus inotify-tools jq
 		;;
 	arch:ci-full)
 		# Everything the full-suite workflow installs, and what
@@ -80,9 +83,10 @@ dwm_packages() {
 		printf '%s\n' \
 			quickshell picom python feh dex mate-polkit \
 			alsa-utils brightnessctl inotify-tools jq libpulse pipewire pavucontrol \
-			pipewire-pulse wireplumber libnotify light-locker xf86-input-libinput \
+			pipewire-pulse wireplumber libnotify light-locker \
 			bluez bluez-utils blueman playerctl upower power-profiles-daemon flatpak xdg-desktop-portal-gtk \
 			pciutils gum cosign xorg-xmessage
+		dwm_x_server_packages xf86-input-libinput
 		dwm_packages "$family" appimage
 		dwm_packages "$family" keyring
 		dwm_packages "$family" update-indicator
@@ -264,7 +268,7 @@ dwm_packages() {
 		dwm_x86_64_only nvidia-470xx-dkms nvidia-470xx-utils
 		;;
 	arch:gpu-amd)
-		printf '%s\n' xf86-video-amdgpu
+		dwm_x_server_packages xf86-video-amdgpu
 		;;
 	arch:gpu-intel)
 		printf '%s\n' mesa vulkan-intel
@@ -406,6 +410,48 @@ dwm_command_tier() { # required|desktop|compositor
 	compositor) printf '%s\n' picom ;;
 	*) return 2 ;;
 	esac
+}
+
+# Which X server Lyona installs packages for (#599): xlibre when
+# LYONA_X_SERVER says so (install.sh --x-server, the XLibre CI jobs) or when
+# XLibre's server is the one installed (lyona-x-server use xlibre), else xorg.
+# Always xorg on aarch64, where XLibre publishes no packages.
+dwm_x_server() {
+	[[ ${ARCH:-$HOSTTYPE} == x86_64 ]] || {
+		printf 'xorg\n'
+		return 0
+	}
+	case ${LYONA_X_SERVER:-} in
+	xorg | xlibre)
+		printf '%s\n' "$LYONA_X_SERVER"
+		return 0
+		;;
+	esac
+	if command -v pacman >/dev/null 2>&1 && pacman -Qq xlibre-xserver >/dev/null 2>&1; then
+		printf 'xlibre\n'
+	else
+		printf 'xorg\n'
+	fi
+}
+
+# Xorg's package names NAME..., as the packages of the X server dwm_x_server
+# names: XLibre's conflict with Xorg's (and its drivers are built for its own
+# ABI), so pacman -S must be given the installed server's names. The same
+# mapping as lyona-x-server's counterpart.
+dwm_x_server_packages() {
+	local server package
+	server=$(dwm_x_server)
+	for package; do
+		if [[ $server == xlibre ]]; then
+			case $package in
+			xorg-server) package=xlibre-xserver ;;
+			xorg-server-*) package=xlibre-xserver-${package#xorg-server-} ;;
+			xf86-input-*) package=xlibre-input-${package#xf86-input-} ;;
+			xf86-video-*) package=xlibre-video-${package#xf86-video-} ;;
+			esac
+		fi
+		printf '%s\n' "$package"
+	done
 }
 
 # The browser package Lyona installs on this architecture (#595): LibreWolf,

@@ -192,6 +192,8 @@ while [ "$i" -lt 100 ]; do
 	sleep 0.05
 done
 DISPLAY=$display xprop -root >/dev/null
+# XLibre's Xvfb reports a 1280x1024 output on this 1024x768 screen (#599).
+lyona_xvfb_match_screen "$display"
 
 test_stage='starting dwm'
 # Neither the helpers nor dwm's fallback beside its binary (PREFIX/lib/lyona,

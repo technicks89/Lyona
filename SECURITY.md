@@ -36,6 +36,20 @@ its own, explicitly worded polkit action.
 
 ## Hardening Notes
 
+- **2026-12-15** — XLibre as an opt-in X server (#599): choosing it makes
+  pacman trust a second third-party signer, the XLibre for Arch Linux
+  maintainers' key, for a server that runs as root under `Xorg.wrap` when a
+  display manager starts it. `scripts/lyona-x-server` pins that key's full
+  fingerprint (`0C92313001CFCA27627B9098B97F7C613F359424`). It received the
+  key from keyserver.ubuntu.com, or over HTTPS from XLibre's site, and checks
+  the fingerprint in gpg's machine-readable listing before signing it locally.
+  A key it imported that fails the check, or cannot be signed, is deleted
+  again. The repository is used only after that explicit choice, and
+  switching back to Xorg removes it. The key itself stays locally signed, and
+  so trusted by pacman's shared keyring, until it is deleted
+  (`pacman-key --delete`): the switch back says so. Verify the fingerprint again when XLibre
+  rotates its key (it expires on 2028-07-01).
+
 - **2026-09-06** — closed a read-only security audit of `scripts/`, `config/`,
   `install.sh`, and `config.mk` (see `CHANGELOG.md`'s "Security" section;
   its planning document, `fcd007a:docs/SYNC-P11-SECURITY-HARDENING.md`, was removed
