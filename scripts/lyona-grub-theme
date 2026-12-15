@@ -204,6 +204,7 @@ install_menu_dropin() {
 	if bootnext_set_by_user; then
 		info "GRUB_DISABLE_BOOTNEXT is set in $grub_defaults; leaving the firmware entries as you set them."
 		menu_dropin_installed || return 1
+		mark_regenerate_pending
 		run_root rm -f -- "$menu_dropin" || {
 			err "could not remove $menu_dropin."
 			return 2
@@ -221,6 +222,7 @@ install_menu_dropin() {
 		return 2
 	}
 	menu_dropin_text >"$tmp"
+	mark_regenerate_pending
 	if ! run_root install -D -m 0644 "$tmp" "$menu_dropin"; then
 		rm -f "$tmp"
 		err "could not write $menu_dropin."
@@ -257,10 +259,31 @@ last_distributor() {
 		value=$(sed -En "s/${pattern}//p" "$file" | tail -n 1)
 	done
 	[[ -n $found ]] || return 1
-	value=${value#\"}
-	value=${value%\"}
-	value=${value#\'}
-	value=${value%\'}
+	# The literal value only: a quoted one up to its closing quote, an unquoted
+	# one up to the first blank, so a trailing "# comment" or blank is dropped.
+	# A shell word cannot hold an unquoted blank, and a "#" inside one is
+	# literal. A quoted part with more glued after it ("Arch"Linux is
+	# ArchLinux) is kept whole: never Arch's plain name, so the user's.
+	local rest
+	case $value in
+	\"*)
+		rest=${value#\"}
+		value=${rest%%\"*}
+		rest=${rest#"$value"}
+		rest=${rest#\"}
+		;;
+	\'*)
+		rest=${value#\'}
+		value=${rest%%\'*}
+		rest=${rest#"$value"}
+		rest=${rest#\'}
+		;;
+	*)
+		value=${value%%[[:space:]]*}
+		rest=
+		;;
+	esac
+	[[ -z $rest || $rest == [[:space:]]* ]] || value=$value${rest%%[[:space:]]*}
 	printf '%s\t%s\n' "$found" "$value"
 }
 
@@ -270,13 +293,21 @@ chosen_distributor() {
 	[[ -n $1 && $1 != Arch ]]
 }
 
+# Whether FILE is a drop-in grub-mkconfig reads after lyona's: whatever it
+# sets is the last word, so it is the user's choice, Arch's name included.
+after_distributor_dropin() {
+	[[ $1 == "$grub_defaults.d/"* && $1 > $distributor_dropin ]]
+}
+
 # The GRUB_DISTRIBUTOR the user chose, if any, in the defaults file or a
-# drop-in other than lyona's.
+# drop-in other than lyona's, as "FILE<tab>VALUE": a name other than Arch's,
+# or any value in a drop-in read after lyona's.
 user_distributor() {
 	local last
 	last=$(last_distributor "$distributor_dropin") || return 1
-	chosen_distributor "${last#*$'\t'}" || return 1
-	printf '%s\n' "${last#*$'\t'}"
+	after_distributor_dropin "${last%%$'\t'*}" ||
+		chosen_distributor "${last#*$'\t'}" || return 1
+	printf '%s\n' "$last"
 }
 
 # Writes the drop-in when it is missing; true when it changed something. A
@@ -285,8 +316,13 @@ user_distributor() {
 install_distributor_dropin() {
 	local tmp chosen
 	if chosen=$(user_distributor); then
-		info "GRUB_DISTRIBUTOR is set to \"$chosen\"; keeping the boot menu name you chose."
+		if after_distributor_dropin "${chosen%%$'\t'*}"; then
+			warn "${chosen%%$'\t'*} sets GRUB_DISTRIBUTOR=\"${chosen#*$'\t'}\" after $distributor_dropin would; the boot menu keeps that name."
+		else
+			info "GRUB_DISTRIBUTOR is set to \"${chosen#*$'\t'}\" in ${chosen%%$'\t'*}; keeping the boot menu name you chose."
+		fi
 		distributor_dropin_installed || return 1
+		mark_regenerate_pending
 		run_root rm -f -- "$distributor_dropin" || {
 			err "could not remove $distributor_dropin."
 			return 2
@@ -304,6 +340,7 @@ install_distributor_dropin() {
 		return 2
 	}
 	distributor_dropin_text >"$tmp"
+	mark_regenerate_pending
 	if ! run_root install -D -m 0644 "$tmp" "$distributor_dropin"; then
 		rm -f "$tmp"
 		err "could not write $distributor_dropin."
@@ -325,10 +362,7 @@ regenerate_grub() {
 	fi
 
 	info "Regenerating $cfg..."
-	if [[ ! -e $regenerate_pending ]]; then
-		run_root install -D -m 0644 /dev/null "$regenerate_pending" ||
-			warn "could not write $regenerate_pending; a retry after a failure may not regenerate."
-	fi
+	mark_regenerate_pending
 	if ! run_root grub-mkconfig -o "$cfg"; then
 		err "grub-mkconfig failed. $grub_defaults was changed; restore the backup"
 		err "printed above if the boot menu misbehaves. Running the command again"
@@ -337,6 +371,15 @@ regenerate_grub() {
 	fi
 	run_root rm -f -- "$regenerate_pending" ||
 		warn "could not remove $regenerate_pending; the next run regenerates again."
+}
+
+# Recorded before the first change a run makes, and cleared only once
+# grub-mkconfig succeeds: a run that stops part-way, or whose grub-mkconfig
+# fails, leaves it, and the next run regenerates for what was done.
+mark_regenerate_pending() {
+	[[ ! -e $regenerate_pending ]] || return 0
+	run_root install -D -m 0644 /dev/null "$regenerate_pending" ||
+		warn "could not write $regenerate_pending; a retry after a failure may not regenerate."
 }
 
 # A regeneration that failed earlier is retried, though no file changes now.
@@ -378,15 +421,19 @@ print_bootnext_status() {
 	fi
 }
 
-# The name the menu titles get, from whichever assignment grub-mkconfig reads
-# last: lyona's drop-in, one the user chose, or Arch's (or none).
+# Who names the menu titles, by the assignment grub-mkconfig reads last:
+# lyona's drop-in; the user (a name they chose, a drop-in read after lyona's,
+# or a file at lyona's drop-in path that is not lyona's copy, which apply
+# leaves alone); or Arch's default (or none).
 print_distributor_status() {
 	local last
-	if ! last=$(last_distributor); then
+	if [[ -e $distributor_dropin ]] && ! distributor_dropin_installed; then
+		printf 'grub-distributor: user\n'
+	elif ! last=$(last_distributor); then
 		printf 'grub-distributor: default\n'
-	elif [[ ${last%%$'\t'*} == "$distributor_dropin" ]] && distributor_dropin_installed; then
+	elif [[ ${last%%$'\t'*} == "$distributor_dropin" ]]; then
 		printf 'grub-distributor: lyona\n'
-	elif chosen_distributor "${last#*$'\t'}"; then
+	elif after_distributor_dropin "${last%%$'\t'*}" || chosen_distributor "${last#*$'\t'}"; then
 		printf 'grub-distributor: user\n'
 	else
 		printf 'grub-distributor: default\n'
@@ -447,6 +494,7 @@ cmd_apply() {
 	if [[ $(selected_theme_file) == "$file" ]]; then
 		ok "GRUB is already using the $theme theme."
 	else
+		mark_regenerate_pending
 		backup_defaults
 		set_grub_key GRUB_THEME "$file"
 
@@ -475,6 +523,7 @@ cmd_remove() {
 	local changed=false
 	! regenerate_was_pending || changed=true
 	if menu_dropin_installed; then
+		mark_regenerate_pending
 		run_root rm -f -- "$menu_dropin" || {
 			err "could not remove $menu_dropin."
 			return 1
@@ -483,6 +532,7 @@ cmd_remove() {
 		changed=true
 	fi
 	if distributor_dropin_installed; then
+		mark_regenerate_pending
 		run_root rm -f -- "$distributor_dropin" || {
 			err "could not remove $distributor_dropin."
 			return 1
@@ -494,6 +544,7 @@ cmd_remove() {
 	if [[ -z $(selected_theme_file) ]]; then
 		ok "No GRUB theme is selected."
 	else
+		mark_regenerate_pending
 		backup_defaults
 		comment_grub_key GRUB_THEME
 		changed=true

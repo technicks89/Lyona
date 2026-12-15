@@ -37,11 +37,36 @@ associations=$(
 import configparser
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import sys
 
 roots = [Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share')))]
 roots += [Path(p) for p in os.environ.get('XDG_DATA_DIRS', '/usr/local/share:/usr/share').split(':') if p]
+
+# Whether PROGRAM is installed: an absolute path that is executable, or a name
+# on PATH (as dwm_desktop_entry_runnable decides).
+def installed(program):
+    if '/' in program:
+        return os.path.isfile(program) and os.access(program, os.X_OK)
+    return shutil.which(program) is not None
+
+# Whether the entry's own program is installed: its TryExec, else the first
+# word of its Exec. A user's copy of the entry may name another program than
+# the package's.
+def runnable(app):
+    try_exec = app.get('TryExec', '').strip()
+    if try_exec:
+        return installed(try_exec)
+    # The string escapes first (\s is a space), then the Exec quoting.
+    escapes = {'s': ' ', 'n': '\n', 't': '\t', 'r': '\r', '\\': '\\\\'}
+    exec_line = re.sub(r'\\(.)', lambda m: escapes.get(m.group(1), m.group(0)), app.get('Exec', ''))
+    try:
+        words = shlex.split(exec_line)
+    except ValueError:
+        return False
+    return bool(words) and installed(words[0])
 
 def entry(desktop, command, prefixes, required=True):
     path = next((root / 'applications' / desktop for root in roots
@@ -51,9 +76,14 @@ def entry(desktop, command, prefixes, required=True):
             sys.exit(f'Missing default application: {desktop} ({command})')
         return False
     parser = configparser.ConfigParser(interpolation=None, strict=False)
-    parser.read(path)
-    app = parser['Desktop Entry']
-    if app.get('Hidden', 'false').lower() == 'true' or app.get('Type') != 'Application':
+    try:
+        parser.read(path, encoding='utf-8')
+        app = parser['Desktop Entry']
+    except (configparser.Error, KeyError, OSError, UnicodeDecodeError):
+        # Unreadable, malformed, or with no [Desktop Entry] group.
+        app = None
+    if (app is None or app.get('Hidden', 'false').lower() == 'true'
+            or app.get('Type') != 'Application' or not runnable(app)):
         if required:
             sys.exit(f'Unusable default application: {desktop}')
         return False

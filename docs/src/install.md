@@ -791,7 +791,8 @@ Selecting the theme is a separate step, because it edits the bootloader:
   with a `GRUB_DISTRIBUTOR` other than Arch's default in `/etc/default/grub`
   or a drop-in of your own (a CachyOS install's "CachyOS", for example), your
   name is kept, and the next `apply` removes lyona's drop-in if it was already
-  written. `grub-install` also reads `GRUB_DISTRIBUTOR` for the name of the
+  written. A drop-in of yours that sorts after `90-lyona-distributor.cfg`
+  always wins, even when it sets "Arch": `apply` warns and keeps that name. `grub-install` also reads `GRUB_DISTRIBUTOR` for the name of the
   firmware boot entry it registers: if you re-run it by hand, pass
   `--bootloader-id=` the name your firmware already lists (`--bootloader-id=GRUB`
   on a stock Arch install), or a second firmware entry is created.

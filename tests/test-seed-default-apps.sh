@@ -223,6 +223,33 @@ printf '[Desktop Entry]\nType=Application\nName=LibreWolf\nHidden=true\n' \
 grep -q '^x-scheme-handler/https=firefox.desktop;' "$mimeapps" ||
 	fail 'Firefox was not seeded with LibreWolf hidden'
 rm -f "$mimeapps" "$XDG_DATA_HOME/applications/librewolf.desktop"
+# So is one the user's copy points at a program that is not installed, one
+# with no [Desktop Entry] group, and one that is not a desktop entry at all.
+for broken in \
+	'[Desktop Entry]\nType=Application\nName=LibreWolf\nExec=/opt/gone/librewolf %%u\nMimeType=text/html;x-scheme-handler/https;\n' \
+	'[Desktop Entry]\nType=Application\nName=LibreWolf\nTryExec=gone-librewolf\nExec=librewolf %%u\nMimeType=text/html;x-scheme-handler/https;\n' \
+	'[Other]\nName=LibreWolf\n' \
+	'not a desktop entry\n'; do
+	# shellcheck disable=SC2059 # the cases are formats
+	printf "$broken" >"$XDG_DATA_HOME/applications/librewolf.desktop"
+	"$seed" >/dev/null 2>"$work/broken.err" ||
+		fail "seeding failed with a broken LibreWolf entry: $(cat "$work/broken.err")"
+	grep -q '^x-scheme-handler/https=firefox.desktop;' "$mimeapps" ||
+		fail "Firefox was not seeded with a broken LibreWolf entry: $broken"
+	rm -f "$mimeapps"
+done
+# A launcher path with a space, written with the \s escape the spec allows, is
+# found (#602 review).
+mkdir -p "$work/Browser Suite"
+printf '#!/bin/sh\nexit 0\n' >"$work/Browser Suite/librewolf"
+chmod +x "$work/Browser Suite/librewolf"
+printf '[Desktop Entry]\nType=Application\nName=LibreWolf\nExec="%s/Browser\\sSuite/librewolf" %%u\nMimeType=text/html;x-scheme-handler/https;\n' "$work" \
+	>"$XDG_DATA_HOME/applications/librewolf.desktop"
+"$seed" >/dev/null || fail 'seeding failed with an escaped launcher path'
+grep -q '^x-scheme-handler/https=librewolf.desktop;' "$mimeapps" ||
+	fail 'LibreWolf with an escaped launcher path was passed over'
+rm -f "$mimeapps"
+rm -f "$XDG_DATA_HOME/applications/librewolf.desktop"
 rm -f "$XDG_DATA_DIRS/applications/librewolf.desktop"
 "$seed" >/dev/null || fail 'seeding failed without LibreWolf'
 for mime in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do

@@ -317,9 +317,56 @@ run_helper "$case_dir" apply || fail 'apply failed for the status-order case'
 printf 'GRUB_DISTRIBUTOR="Custom"\n' >"$case_dir/default-grub.d/99-custom.cfg"
 run_helper "$case_dir" status || fail 'status failed with a later user drop-in'
 assert_line "$case_dir/out" 'grub-distributor: user'
+# Read after lyona's, even Arch's name is the user's last word: apply says so
+# and takes its drop-in away instead of claiming "Lyona Linux".
 printf 'GRUB_DISTRIBUTOR="Arch"\n' >"$case_dir/default-grub.d/99-custom.cfg"
 run_helper "$case_dir" status || fail 'status failed with a later Arch drop-in'
-assert_line "$case_dir/out" 'grub-distributor: default'
+assert_line "$case_dir/out" 'grub-distributor: user'
+run_helper "$case_dir" apply || fail 'apply failed with a later Arch drop-in'
+assert_contains "$case_dir/out" "99-custom.cfg sets GRUB_DISTRIBUTOR=\"Arch\" after"
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" \
+	'the name drop-in was kept under a later drop-in'
+if grep -Fq '"Lyona Linux"' "$case_dir/out"; then
+	fail 'apply claimed "Lyona Linux" under a later drop-in'
+fi
+# A file at lyona's path that is not lyona's copy names the entries too.
+case_dir=$(arch_grub_fixture | new_case distributor-status-foreign)
+mkdir -p "$case_dir/default-grub.d"
+printf '# mine\n' >"$case_dir/default-grub.d/90-lyona-distributor.cfg"
+run_helper "$case_dir" status || fail 'status failed with a foreign file at the drop-in path'
+assert_line "$case_dir/out" 'grub-distributor: user'
+
+# A comment or blanks after the value are not part of it: Arch's name with a
+# comment is still Arch's, and a chosen name with one is still that name.
+for line in 'GRUB_DISTRIBUTOR="Arch"  # the default' 'GRUB_DISTRIBUTOR=Arch # x' "GRUB_DISTRIBUTOR='Arch'   "; do
+	case_dir=$(
+		{
+			default_grub_fixture
+			printf '%s\n' "$line"
+		} | new_case distributor-comment
+	)
+	run_helper "$case_dir" apply || fail "apply failed with $line"
+	assert_line "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'GRUB_DISTRIBUTOR="Lyona"'
+done
+case_dir=$(
+	{
+		default_grub_fixture
+		printf '%s\n' 'GRUB_DISTRIBUTOR="My # Box"  # named'
+	} | new_case distributor-comment-chosen
+)
+run_helper "$case_dir" apply || fail 'apply failed with a commented chosen name'
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
+assert_contains "$case_dir/out" 'GRUB_DISTRIBUTOR is set to "My # Box"'
+# A quoted part with more glued to it is one word, and not Arch's name.
+case_dir=$(
+	{
+		default_grub_fixture
+		printf '%s\n' 'GRUB_DISTRIBUTOR="Arch"Linux # glued'
+	} | new_case distributor-glued
+)
+run_helper "$case_dir" apply || fail 'apply failed with a glued name'
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'apply overrode "Arch"Linux'
+assert_contains "$case_dir/out" 'GRUB_DISTRIBUTOR is set to "ArchLinux"'
 
 # A failed grub-mkconfig is retried by the next run, though it finds nothing
 # left to change: apply, then remove.
@@ -342,6 +389,33 @@ fi
 assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
 : >"$case_dir/calls.log"
 run_helper "$case_dir" remove || fail 'the remove retry failed'
+assert_contains "$case_dir/calls.log" "grub-mkconfig -o $case_dir/boot/grub/grub.cfg"
+assert_no_file "$case_dir/default-grub.d/.lyona-regenerate-pending"
+
+# A run that stops part-way, after one drop-in and before the other, leaves
+# the regeneration pending: the retry, finding the first already written,
+# still regenerates for it.
+case_dir=$(arch_grub_fixture | new_case regenerate-part-way)
+# The second mktemp, the name drop-in's, fails: that step stops before it
+# changes anything, after the menu drop-in was written.
+cat >"$work/bin/mktemp" <<EOF
+#!/bin/sh
+count=\$(cat "$work/mktemp.count" 2>/dev/null || echo 0)
+count=\$((count + 1))
+echo "\$count" >"$work/mktemp.count"
+[ "\$count" -ne 2 ] || exit 1
+exec /usr/bin/mktemp "\$@"
+EOF
+chmod +x "$work/bin/mktemp"
+if run_helper "$case_dir" apply; then
+	fail 'apply succeeded though the name drop-in could not be written'
+fi
+rm -f "$work/bin/mktemp" "$work/mktemp.count"
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg"
+assert_file "$case_dir/default-grub.d/90-lyona-menu.cfg"
+assert_file "$case_dir/default-grub.d/.lyona-regenerate-pending" 'a part-way run left nothing pending'
+[ ! -s "$case_dir/calls.log" ] || fail 'a part-way run regenerated'
+run_helper "$case_dir" apply || fail 'the retry after a part-way run failed'
 assert_contains "$case_dir/calls.log" "grub-mkconfig -o $case_dir/boot/grub/grub.cfg"
 assert_no_file "$case_dir/default-grub.d/.lyona-regenerate-pending"
 

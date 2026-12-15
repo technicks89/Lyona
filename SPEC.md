@@ -364,7 +364,9 @@ It doesn't do this when the user has set that key, and
 entries "Lyona Linux" with `GRUB_DISTRIBUTOR="Lyona"` in a second drop-in,
 `90-lyona-distributor.cfg` (#600), unless the user chose a
 `GRUB_DISTRIBUTOR` other than Arch's default "Arch" in the defaults file or a
-drop-in of their own; `remove` deletes it too. It never runs `grub-install`:
+drop-in of their own, or any value in a drop-in read after lyona's; `remove`
+deletes it too. A failed or part-way run leaves the regeneration pending, and
+the next `apply` or `remove` regenerates. It never runs `grub-install`:
 the image's installs register the removable path, which has no firmware boot
 entry name.
 
