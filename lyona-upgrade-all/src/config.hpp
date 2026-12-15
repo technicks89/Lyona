@@ -52,6 +52,11 @@ struct Config {
 	// --remote-host-limit: a regular expression the remotes step's hosts
 	// must match (ECMAScript, searched anywhere in the name).
 	std::string remote_host_limit;
+	// misc.log_filters (#594): Topgrade's tracing directives; here only
+	// their level counts (debug: as -v, trace: as -vv).
+	std::vector<std::string> log_filters;
+	// --disable-predefined-git-repos (#594): as git.pull_predefined = false.
+	bool skip_predefined_git_repos = false;
 
 	// [linux], the Arch keys
 	std::string arch_package_manager = "autodetect";

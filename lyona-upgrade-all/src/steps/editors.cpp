@@ -65,13 +65,17 @@
 // - Doom Emacs bin/doom-upgrade, bin/doom: `doom upgrade` asks before it
 //   upgrades; only the global -!/--force skips that, and it also discards
 //   local changes in Doom's checkout (git reset --hard), so it is never
-//   passed.
+//   passed. Its own `--aot` (bin/doom-upgrade: "Natively compile packages
+//   ahead-of-time (if available)") with [doom] aot (#594).
 #include "common.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
+#include <iterator>
+#include <regex>
 
 #include <unistd.h>
 
@@ -91,8 +95,51 @@ std::optional<std::string> first_of(std::initializer_list<const char *> names)
 	return std::nullopt;
 }
 
+// vscode.cleanup_obsolete_extensions (#594): after a successful update, the
+// extension folders the editor's own `.obsolete` file marks (VS Code's
+// extensionManagementService.ts: a JSON object whose keys are folder names,
+// ExtensionKey "publisher.name-version[-platform]", each true; the editor
+// deletes them itself at its next start). The file is left as it is, for the
+// editor. EXTENSIONS is ~/DATA/extensions; Topgrade 18.0.0 (black box) cleans
+// the same folder for each editor.
+StepResult remove_obsolete_extensions(const StepContext &context, const std::string &extensions)
+{
+	std::ifstream in(extensions + "/.obsolete");
+	if (!in)
+		return StepResult::ok();
+	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	static const std::regex marked(R"re("([^"\\]+)"\s*:\s*true)re");
+	std::string failures;
+	for (std::sregex_iterator it(text.begin(), text.end(), marked), end; it != end; ++it) {
+		std::string name = (*it)[1];
+		// A folder name, nothing else: never a path out of the folder.
+		if (name.empty() || name == "." || name == ".." || name.find('/') != std::string::npos)
+			continue;
+		fs::path folder = fs::path(extensions) / name;
+		std::error_code error;
+		auto kind = fs::symlink_status(folder, error).type();
+		if (error || (kind != fs::file_type::directory && kind != fs::file_type::symlink))
+			continue;
+		if (context.executor.dry()) {
+			std::cout << "would remove: " << folder.string() << '\n';
+			continue;
+		}
+		fs::remove_all(folder, error);
+		if (error)
+			failures += (failures.empty() ? "" : "; ") + folder.string() + ": " + error.message();
+		else
+			std::cout << "Removed obsolete extension folder " << folder.string() << '\n';
+	}
+	if (!failures.empty())
+		return StepResult::failed("cannot remove " + failures);
+	return StepResult::ok();
+}
+
 // A VS Code-like editor: its extensions, when its --help has the option.
-StepResult vscode_like(const StepContext &context, std::initializer_list<const char *> names, const char *title)
+// DATA is its folder in the home folder (~/.vscode), for
+// cleanup_obsolete_extensions.
+StepResult vscode_like(const StepContext &context, std::initializer_list<const char *> names, const char *title,
+	const char *data)
 {
 	auto editor = first_of(names);
 	if (!editor)
@@ -107,7 +154,10 @@ StepResult vscode_like(const StepContext &context, std::initializer_list<const c
 	if (auto profile = config_string(context.config, "vscode", "profile", ""); !profile.empty())
 		update.argv.insert(update.argv.end(), {"--profile", profile});
 	context.heading(std::string(title) + " extensions");
-	return context.run_all({update});
+	StepResult result = context.run_all({update});
+	if (result.outcome != Outcome::Ok || !config_bool(context.config, "vscode", "cleanup_obsolete_extensions", false))
+		return result;
+	return remove_obsolete_extensions(context, home() + "/" + data + "/extensions");
 }
 
 // A JetBrains IDE: `update` updates its plugins.
@@ -122,25 +172,28 @@ StepResult jetbrains(const StepContext &context, std::initializer_list<const cha
 
 } // namespace
 
-StepResult step_vscode(const StepContext &context) { return vscode_like(context, {"code"}, "Visual Studio Code"); }
+StepResult step_vscode(const StepContext &context) { return vscode_like(context, {"code"}, "Visual Studio Code", ".vscode"); }
 StepResult step_vscode_insiders(const StepContext &context)
 {
-	return vscode_like(context, {"code-insiders"}, "Visual Studio Code Insiders");
+	return vscode_like(context, {"code-insiders"}, "Visual Studio Code Insiders", ".vscode-insiders");
 }
-StepResult step_vscodium(const StepContext &context) { return vscode_like(context, {"codium"}, "VSCodium"); }
+StepResult step_vscodium(const StepContext &context) { return vscode_like(context, {"codium"}, "VSCodium", ".vscode-oss"); }
 StepResult step_vscodium_insiders(const StepContext &context)
 {
-	return vscode_like(context, {"codium-insiders"}, "VSCodium Insiders");
+	return vscode_like(context, {"codium-insiders"}, "VSCodium Insiders", ".vscodium-insiders");
 }
-StepResult step_cursor(const StepContext &context) { return vscode_like(context, {"cursor"}, "Cursor"); }
+StepResult step_cursor(const StepContext &context) { return vscode_like(context, {"cursor"}, "Cursor", ".cursor"); }
 StepResult step_windsurf(const StepContext &context)
 {
-	return vscode_like(context, {"windsurf", "devin-desktop"}, "Windsurf");
+	// Devin Desktop, Windsurf's successor, keeps its extensions in ~/.devin;
+	// ~/.windsurf is its read-only legacy copy (docs.devin.ai/desktop/
+	// devin-desktop-faq). The folder follows the program first_of picks.
+	return vscode_like(context, {"windsurf", "devin-desktop"}, "Windsurf", which("windsurf") ? ".windsurf" : ".devin");
 }
-StepResult step_antigravity(const StepContext &context) { return vscode_like(context, {"antigravity"}, "Antigravity"); }
+StepResult step_antigravity(const StepContext &context) { return vscode_like(context, {"antigravity"}, "Antigravity", ".antigravity"); }
 StepResult step_antigravity_ide(const StepContext &context)
 {
-	return vscode_like(context, {"antigravity-ide"}, "Antigravity IDE");
+	return vscode_like(context, {"antigravity-ide"}, "Antigravity IDE", ".antigravity-ide");
 }
 
 StepResult step_android_studio(const StepContext &context)
@@ -269,7 +322,10 @@ StepResult step_emacs(const StepContext &context)
 	for (const auto &doom : {xdg + "/bin/doom", home() + "/.emacs.d/bin/doom"}) {
 		if (is_file(doom) && access(doom.c_str(), X_OK) == 0) {
 			context.heading("Doom Emacs");
-			return context.run_all({{{doom, "upgrade"}}});
+			Command upgrade{{doom, "upgrade"}};
+			if (config_bool(context.config, "doom", "aot", false))
+				upgrade.argv.push_back("--aot");
+			return context.run_all({upgrade});
 		}
 	}
 	// The init files Emacs looks for, in its order.

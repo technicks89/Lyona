@@ -276,12 +276,101 @@ tool ollama 'case $1 in list) printf "NAME ID SIZE MODIFIED\n" ;; esac'
 run --only ollama --show-skipped
 expect_status 0
 assert_contains "$out" 'Ollama: skipped: Ollama has no models'
-# The server not running is a failure.
+# No server running (#597): a real run starts `ollama serve` for the update
+# and stops it afterwards; a dry run skips with the reason.
+ollama_body='case $1 in
+list)
+	if [ -e "$HOME/serving" ]; then printf "NAME ID SIZE MODIFIED\nllama3:latest abc 4 GB x\n"
+	else echo "Error: could not connect to ollama server, run '"'"'ollama serve'"'"' to start it" >&2; exit 1; fi ;;
+serve)
+	[ ! -e "$HOME/serve-fails" ] || exit 1
+	echo $$ >"$HOME/serve-pid"
+	: >"$HOME/serving"
+	exec /usr/bin/sleep 600 ;;
+esac'
+# Stopped when its step ends, before the next step runs (rtcl's rupdate,
+# later in the order, looks).
 reset
-tool ollama 'echo "Error: could not connect to ollama server" >&2; exit 1'
+tool ollama "$ollama_body"
+tool rupdate 'read -r pid <"$HOME/serve-pid" && ! kill -0 "$pid" 2>/dev/null || : >"$HOME/server-was-running"'
+run --only ollama,rtcl
+expect_status 0
+[[ ! -e $work/home/server-was-running ]] || fail 'the ollama serve started for the update ran on into the next step'
+assert_contains "$log" 'ollama serve'
+assert_contains "$log" 'ollama pull llama3:latest'
+serve_pid=$(cat "$work/home/serve-pid")
+! kill -0 "$serve_pid" 2>/dev/null || {
+	kill "$serve_pid"
+	fail 'the ollama serve started for the update was left running'
+}
+reset
+tool ollama "$ollama_body"
+run -n --only ollama --show-skipped
+expect_status 0
+assert_contains "$out" 'Ollama: skipped: the Ollama server is not running (a real run starts one for the update)'
+assert_not_contains "$log" 'ollama serve'
+# A server elsewhere (OLLAMA_HOST) is not started here.
+reset
+tool ollama "$ollama_body"
+extra_env=(OLLAMA_HOST=http://gpu-box:11434)
+run --only ollama --show-skipped
+extra_env=()
+expect_status 0
+assert_contains "$out" 'Ollama: skipped: the Ollama server OLLAMA_HOST names is not running'
+assert_not_contains "$log" 'ollama serve'
+# Addresses are parsed, not matched as text: the long form of ::1 is this
+# machine (a server is started), a name that starts with 127. is not.
+reset
+tool ollama "$ollama_body"
+extra_env=(OLLAMA_HOST='http://[0:0:0:0:0:0:0:1]:11434')
+run --only ollama
+extra_env=()
+expect_status 0
+assert_contains "$log" 'ollama serve'
+pid=$(cat "$work/home/serve-pid")
+! kill -0 "$pid" 2>/dev/null || {
+	kill "$pid"
+	fail 'the ollama serve started for [0:0:0:0:0:0:0:1] was left running'
+}
+reset
+tool ollama "$ollama_body"
+extra_env=(OLLAMA_HOST=127.example.net:11434)
+run --only ollama --show-skipped
+extra_env=()
+expect_status 0
+assert_contains "$out" 'Ollama: skipped: the Ollama server OLLAMA_HOST names is not running'
+assert_not_contains "$log" 'ollama serve'
+# A serve that ends at once: a skip, said.
+reset
+tool ollama "$ollama_body"
+touch "$work/home/serve-fails"
+run --only ollama --show-skipped
+expect_status 0
+assert_contains "$out" 'Ollama: skipped: the Ollama server is not running, and ollama serve did not start answering'
+# A server that takes the connection and never answers: the wait ends at its
+# 30 s deadline, the stuck ollama list is killed and reaped, and the server
+# stopped.
+reset
+tool ollama "${ollama_body/'printf "NAME ID SIZE MODIFIED\nllama3:latest abc 4 GB x\n"'/'echo $$ >"$HOME/list-pid"; exec /usr/bin/sleep 600'}"
+started=$SECONDS
+run --only ollama --show-skipped
+expect_status 0
+((SECONDS - started < 45)) || fail "the Ollama wait took $((SECONDS - started)) s, past its 30 s deadline"
+assert_contains "$out" 'Ollama: skipped: the Ollama server is not running, and ollama serve did not start answering'
+for pid_file in list-pid serve-pid; do
+	pid=$(cat "$work/home/$pid_file")
+	! kill -0 "$pid" 2>/dev/null || {
+		kill -9 "$pid"
+		fail "the $pid_file process was left running after the Ollama wait"
+	}
+done
+# Any other error from ollama list is still a failure.
+reset
+tool ollama 'echo "Error: permission denied" >&2; exit 1'
 run --only ollama
 expect_status 1
 assert_contains "$out" 'Ollama: FAILED'
+assert_not_contains "$log" 'ollama serve'
 
 # Pi: only the coding agent; a package's Pi updates its packages only.
 pi_body='case "$*" in "update --help") echo "pi update [target] [--extensions] [--models] [--all]" ;; esac'

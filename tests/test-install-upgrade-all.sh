@@ -83,6 +83,14 @@ if [[ -x $built ]]; then
 	cp "$built" "$live/bin/lyona-upgrade-all"
 	version=$(awk '$1 == "VERSION" && $2 == "=" { print $3; exit }' "$repo/config.mk")
 	sed "s/VERSION/$version/g" "$repo/lyona-upgrade-all/lyona-upgrade-all.1" >"$live/share/man/man1/lyona-upgrade-all.1"
+	# Its completions (#594), as install-system writes them.
+	completions=(bash:bash-completion/completions/lyona-upgrade-all zsh:zsh/site-functions/_lyona-upgrade-all
+		fish:fish/vendor_completions.d/lyona-upgrade-all.fish)
+	for entry in "${completions[@]}"; do
+		mkdir -p "$live/share/${entry#*:}"
+		rmdir "$live/share/${entry#*:}"
+		"$built" --gen-completion "${entry%%:*}" >"$live/share/${entry#*:}"
+	done
 	[[ -z $(verify_lines "$live") ]] || {
 		printf 'a current install was reported:\n%s\n' "$(verify_lines "$live")" >&2
 		exit 1
@@ -92,6 +100,12 @@ if [[ -x $built ]]; then
 	backed_up=$(verify_lines "$live" backup)
 	grep -Eq 'bin/lyona-upgrade-all$' <<<"$backed_up"
 	grep -Eq 'man1/lyona-upgrade-all\.1$' <<<"$backed_up"
+	grep -Eq 'completions/lyona-upgrade-all$' <<<"$backed_up"
+	grep -Eq 'site-functions/_lyona-upgrade-all$' <<<"$backed_up"
+	grep -Eq 'vendor_completions\.d/lyona-upgrade-all\.fish$' <<<"$backed_up"
+	# A completion that no longer matches the build is reported.
+	printf '# changed\n' >>"$live/share/fish/vendor_completions.d/lyona-upgrade-all.fish"
+	grep -Fq 'MISMATCH: lyona-upgrade-all fish completion (' <<<"$(verify_lines "$live")"
 else
 	printf 'SKIP: the live-install check (lyona-upgrade-all is not built)\n'
 fi

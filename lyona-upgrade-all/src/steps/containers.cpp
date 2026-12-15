@@ -15,7 +15,12 @@
 // - Docker CLI reference (docker/cli docs/reference/commandline): `image ls
 //   --format`, `image inspect --format`, `pull --platform`, `system prune
 //   --force`, and the image's Variant and RepoDigests (empty for an image
-//   built locally). Podman (podman-pull(1),
+//   built locally with the classic store; the containerd image store gives
+//   one a digest too, seen 2026-12-15, Docker 29). The daemon's error for an
+//   image no registry has, as seen from `docker pull` and in black-box
+//   Topgrade output (#596): "pull access denied for NAME, repository does
+//   not exist or may require 'docker login'"; Topgrade 18.0.0 passes such
+//   an image over ("Skipping unknown container") and goes on. Podman (podman-pull(1),
 //   podman-system-prune(1), podman-image-inspect(1)): the same, without a
 //   variant; Arch's podman-docker installs it as `docker`.
 // - distrobox (docs/usage/distrobox-upgrade.md): `distrobox upgrade --all`
@@ -35,6 +40,8 @@
 
 #include <filesystem>
 #include <fnmatch.h>
+#include <iostream>
+#include <set>
 #include <sstream>
 #include <unistd.h>
 
@@ -57,6 +64,72 @@ StepResult step_colima(const StepContext &context)
 	result.detail = note;
 	return result;
 }
+
+namespace {
+
+bool says_any(const std::string &error, std::initializer_list<const char *> signs)
+{
+	for (const char *sign : signs)
+		if (error.find(sign) != std::string::npos)
+			return true;
+	return false;
+}
+
+// The registry host an image reference names, or "" for Docker Hub (no host,
+// or docker.io and its aliases): the first part before a slash is a host when
+// it has a dot or a colon, or is localhost (Docker's own rule).
+std::string registry_host(const std::string &image)
+{
+	auto slash = image.find('/');
+	if (slash == std::string::npos)
+		return "";
+	std::string first = image.substr(0, slash);
+	if (first.find_first_of(".:") == std::string::npos && first != "localhost")
+		return "";
+	if (first == "docker.io" || first == "index.docker.io" || first == "registry-1.docker.io")
+		return "";
+	return first;
+}
+
+// Whether a failed pull says the registry does not have the image (#596).
+// Docker's `pull access denied ... repository does not exist or may require
+// 'docker login'` and Podman's `requested access to the resource is denied`
+// read the same for a missing image and a missing or lapsed login, so a
+// denial counts only for a Docker Hub name, where an image built or loaded
+// here is named; from a named registry (ghcr.io, ECR, a private host) it is
+// more likely a login, and fails. `manifest unknown` (the tag is gone) counts
+// for any registry, unless the output also says access was denied. An
+// outright login error ("unauthorized", "authentication required") is never
+// a missing image, on Docker Hub either.
+// ERROR without IMAGE's own name, with or without its tag, so a word in the
+// name (local/unauthorized) is never read as the daemon's diagnosis.
+std::string without_name(std::string error, const std::string &image)
+{
+	std::string repository = image;
+	auto colon = repository.rfind(':');
+	if (colon != std::string::npos && repository.find('/', colon) == std::string::npos)
+		repository.erase(colon);
+	for (const std::string &name : {image, repository}) {
+		if (name.empty())
+			continue;
+		for (auto at = error.find(name); at != std::string::npos; at = error.find(name, at))
+			error.erase(at, name.size());
+	}
+	return error;
+}
+
+bool not_in_registry(const std::string &image, const std::string &raw_error)
+{
+	const std::string error = without_name(raw_error, image);
+	if (says_any(error, {"unauthorized", "authentication required"}))
+		return false;
+	bool denied = says_any(error, {"pull access denied", "requested access to the resource is denied", "docker login"});
+	if (!registry_host(image).empty())
+		return !denied && says_any(error, {"manifest unknown"});
+	return denied || says_any(error, {"repository does not exist", "manifest unknown"});
+}
+
+} // namespace
 
 StepResult step_containers(const StepContext &context)
 {
@@ -91,6 +164,10 @@ StepResult step_containers(const StepContext &context)
 		return failed;
 	auto ignored = config_strings(context.config, "containers", "ignored_containers", {});
 	std::vector<Command> commands;
+	// One pull per name and platform: two local IDs can carry the same
+	// repo:tag (an old one, still listed), and pulling it twice does nothing
+	// more (#596).
+	std::set<std::string> queued;
 	std::istringstream lines(*listed);
 	std::string line;
 	while (std::getline(lines, line)) {
@@ -115,14 +192,58 @@ StepResult step_containers(const StepContext &context)
 		fields >> digests >> platform;
 		if (digests == "0")
 			continue;
+		if (!queued.insert(image + ' ' + platform).second)
+			continue;
 		commands.push_back({{*tool, "pull", image, "--platform", platform}, sudo});
 	}
-	if (config_bool(context.config, "containers", "system_prune", false))
-		commands.push_back({{*tool, "system", "prune", "--force"}, sudo});
-	if (commands.empty())
+	bool prune = config_bool(context.config, "containers", "system_prune", false);
+	if (commands.empty() && !prune)
 		return StepResult::skipped("no tagged " + runtime + " images to update");
 	context.heading("Container images (" + runtime + ")");
-	return context.run_all(commands);
+	// Every image is tried (#596). One no registry has (built or loaded
+	// here: the containerd image store gives such an image a digest too, so
+	// the digest check above cannot tell) is passed over with a note, as
+	// not_in_registry tells it from a refused login; any other failure fails
+	// the step, after the rest are pulled.
+	std::vector<std::string> unknown, failures;
+	for (const auto &pull : commands) {
+		std::string error;
+		Exit exit = context.executor.run(pull, &error);
+		if (exit.interrupted)
+			return StepResult::failed(display(pull.argv) + " was stopped by Ctrl-C", true);
+		if (exit.ok())
+			continue;
+		const std::string &image = pull.argv[2];
+		if (not_in_registry(image, error)) {
+			std::cout << "No registry has " << image << " (built or loaded here?); left as it is.\n";
+			unknown.push_back(image);
+		} else if (std::string host = registry_host(image);
+			   !host.empty() &&
+			   says_any(without_name(error, image), {"denied", "unauthorized", "authentication required", "docker login"})) {
+			failures.push_back(host + " refused " + image + " (log in again with: " + runtime + " login " + host +
+					   ", or list it in containers.ignored_containers)");
+		} else {
+			failures.push_back(display(pull.argv) + " exited with " + std::to_string(exit.status));
+		}
+	}
+	if (prune && failures.empty()) {
+		StepResult pruned = context.run_all({{{*tool, "system", "prune", "--force"}, sudo}});
+		if (pruned.outcome != Outcome::Ok)
+			return pruned;
+	}
+	if (!failures.empty()) {
+		std::string detail;
+		for (const auto &failure : failures)
+			detail += (detail.empty() ? "" : "; ") + failure;
+		return StepResult::failed(detail);
+	}
+	StepResult result = StepResult::ok();
+	if (!unknown.empty()) {
+		result.detail = "left alone, no registry has them: ";
+		for (size_t i = 0; i < unknown.size(); ++i)
+			result.detail += (i ? ", " : "") + unknown[i];
+	}
+	return result;
 }
 
 StepResult step_distrobox(const StepContext &context)

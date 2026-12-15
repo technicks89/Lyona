@@ -13,6 +13,7 @@
 // - pamac(8): `pamac upgrade`, --no-confirm; asks for authorization itself.
 // - garuda-update (Garuda Linux's own wrapper): runs as the user, elevates
 //   itself; --noconfirm.
+// - Shelly: see upgrade_commands (#594).
 // - pacdiff(8), pacman-contrib: -o lists .pacnew/.pacsave files.
 // - Pi-hole's documentation: `pihole -up` updates Pi-hole, as root.
 //
@@ -32,18 +33,22 @@ namespace {
 struct Helper {
 	const char *key;     // arch_package_manager value
 	const char *program; // what is looked up on PATH
+	bool autodetected;   // whether autodetect picks it
 };
 
 // The documented autodetect order: the distribution's own wrapper first, then
-// the AUR helpers.
-constexpr std::array<Helper, 7> helpers = {{
-	{"garuda_update", "garuda-update"},
-	{"paru", "paru"},
-	{"yay", "yay"},
-	{"pikaur", "pikaur"},
-	{"pamac", "pamac"},
-	{"trizen", "trizen"},
-	{"aura", "aura"},
+// the AUR helpers, then Shelly (#594: last, so an installed AUR helper still
+// wins; Topgrade 18.0.0's autodetect never picks Shelly, black box, but #594
+// asks for it).
+constexpr std::array<Helper, 8> helpers = {{
+	{"garuda_update", "garuda-update", true},
+	{"paru", "paru", true},
+	{"yay", "yay", true},
+	{"pikaur", "pikaur", true},
+	{"pamac", "pamac", true},
+	{"trizen", "trizen", true},
+	{"aura", "aura", true},
+	{"shelly", "shelly", true},
 }};
 
 std::vector<std::string> arguments_for(const Config &config, const char *key)
@@ -131,6 +136,27 @@ std::vector<Command> upgrade_commands(const std::string &key, const std::string 
 			yes(clean.argv, "--noconfirm");
 			commands.push_back(clean);
 		}
+	} else if (key == "shelly") {
+		// Shelly (Seafoam-Labs/Shelly-ALPM, README and Shelly.Cli.Zig
+		// src/cli/parser.zig): `shelly news`, `shelly sync`, then `shelly
+		// upgrade all`, which also upgrades Flatpaks and AppImages unless
+		// its DisableFlatpakUpdateCheck/DisableAppImageUpdateCheck settings
+		// say not; --no-confirm (-n) answers its prompts. It asks for root
+		// itself. Black box: Topgrade 18.0.0 runs the same three, with
+		// shelly_arguments after `upgrade all`. Its cache cleaning is its own
+		// (DisableCacheClean), so -c adds nothing. Whether its news marks
+		// the news read is not documented, so unlike paru's -Pw a dry run
+		// does not run it.
+		if (config.show_arch_news) {
+			Command news{{program, "news"}};
+			news.may_fail = true;
+			commands.push_back(news);
+		}
+		commands.push_back({{program, "sync"}});
+		Command upgrade{{program, "upgrade", "all"}};
+		append(upgrade.argv, arguments_for(config, "shelly_arguments"));
+		yes(upgrade.argv, "--no-confirm");
+		commands.push_back(upgrade);
 	} else if (key == "garuda_update") {
 		Command upgrade{{program}};
 		// garuda-update's own option, before a "--" that hands the rest to
@@ -155,6 +181,8 @@ StepResult step_system(const StepContext &context)
 	std::string program;
 	if (choice == "autodetect") {
 		for (const auto &helper : helpers) {
+			if (!helper.autodetected)
+				continue;
 			if (auto found = which(helper.program)) {
 				key = helper.key;
 				program = *found;
@@ -176,7 +204,8 @@ StepResult step_system(const StepContext &context)
 		}
 		if (!chosen)
 			return StepResult::failed("linux.arch_package_manager = \"" + choice +
-				"\" is not one this version runs (autodetect, pacman, garuda_update, paru, yay, pikaur, pamac, trizen, aura)");
+				"\" is not one this version runs (autodetect, pacman, garuda_update, paru, yay, pikaur, pamac, trizen, aura, "
+				"shelly)");
 		auto found = which(chosen->program);
 		if (!found)
 			return StepResult::failed("linux.arch_package_manager picks " + choice + ", but " + chosen->program +

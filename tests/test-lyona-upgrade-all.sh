@@ -189,6 +189,41 @@ tool aura
 run --only system -c
 expect_log "sudo $fake/aura -Syu" "aura -Syu" "aura -Au" "sudo $fake/pacman -Sc" "pacman -Sc"
 
+# Shelly (#594): autodetect's last choice, so any AUR helper still wins; news,
+# sync, then upgrade all with shelly_arguments and -y's --no-confirm.
+reset
+tool pacman
+tool shelly
+run --only system
+expect_log "shelly news" "shelly sync" "shelly upgrade all"
+reset
+tool pacman
+tool shelly
+tool aura
+run --only system
+expect_log "sudo $fake/aura -Syu" "aura -Syu" "aura -Au"
+# A dry run does not run shelly news: it may mark the news read.
+reset
+tool pacman
+tool shelly
+run -n --only system
+expect_status 0
+[[ ! -s $log ]] || fail "a dry run ran Shelly: $(cat "$log")"
+assert_contains "$out" "would run: $fake/shelly news"
+reset
+tool pacman
+tool shelly
+printf '[linux]\narch_package_manager = "shelly"\nshelly_arguments = "--no-appimage"\n' | config
+run --only system -y
+expect_status 0
+expect_log "shelly news" "shelly sync" "shelly upgrade all --no-appimage --no-confirm"
+reset
+tool pacman
+printf '[linux]\narch_package_manager = "shelly"\n' | config
+run --only system
+expect_status 1
+assert_contains "$out" 'linux.arch_package_manager picks shelly, but shelly is not installed'
+
 # garuda-update first, and -y reaches it.
 reset
 tool pacman
@@ -760,6 +795,173 @@ expect_status 0
 for key in arch_package_manager sudo_loop ignore_failures notify_end '[commands]'; do
 	assert_contains "$out" "$key"
 done
+for key in shelly_arguments nix_arguments bashit_branch log_filters show_output cleanup_obsolete_extensions \
+	'[flutter]' '[doom]' install_dir path_link; do
+	assert_contains "$out" "$key"
+done
+
+# ── Topgrade's remaining flags (#594) ─────────────────────────────────────
+
+reset
+run -V
+expect_status 0
+assert_matches "$out" '^lyona-upgrade-all '
+# --gen-manpage prints the shipped page, its version filled in.
+reset
+run --gen-manpage
+expect_status 0
+version=$(awk '$1 == "VERSION" && $2 == "=" { print $3; exit }' "$repo/config.mk")
+sed "s/VERSION/$version/g" "$repo/lyona-upgrade-all/lyona-upgrade-all.1" >"$work/expected-man"
+cmp -s "$work/expected-man" "$out" || fail "--gen-manpage differs from lyona-upgrade-all.1: $(diff "$work/expected-man" "$out" | head -5)"
+# --gen-completion: bash, zsh, fish, elvish and PowerShell (Lyona installs
+# the first three); their options and the step names.
+for shell in bash zsh fish elvish powershell; do
+	reset
+	run --gen-completion "$shell"
+	expect_status 0
+	assert_contains "$out" 'lyona-upgrade-all'
+	assert_contains "$out" 'flatpak'
+	assert_contains "$out" 'gen-completion'
+	assert_not_contains "$out" 'winget'
+done
+reset
+run --gen-completion nushell
+expect_status 105
+reset
+run --gen-completion elvish
+assert_contains "$out" 'set edit:completion:arg-completer[lyona-upgrade-all] = $complete-lyona-upgrade-all~'
+assert_contains "$out" "if (not (str:has-prefix \$cur '-')) {"
+reset
+run --gen-completion powershell
+assert_contains "$out" "Register-ArgumentCompleter -Native -CommandName 'lyona-upgrade-all'"
+assert_contains "$out" "elseif (\$prev -cin @('-y', '--yes') -and -not \$wordToComplete.StartsWith('-')) { \$values = \$steps }"
+bash -n <("$bin" --gen-completion bash) || fail 'the bash completion does not parse'
+completed=$(bash -c 'source <("$1" --gen-completion bash)
+COMP_WORDS=(lyona-upgrade-all --only flat); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"
+COMP_WORDS=(lyona-upgrade-all --notify-end ""); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"
+COMP_WORDS=(lyona-upgrade-all -y --no-ask); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"
+COMP_WORDS=(lyona-upgrade-all -y flat); COMP_CWORD=2; _lyona_upgrade_all; printf "%s\n" "${COMPREPLY[*]}"' _ "$bin")
+assert_equals $'flatpak\nalways never on_failure\n--no-ask-retry\nflatpak' "$completed" 'bash completion'
+if command -v zsh >/dev/null 2>&1; then
+	zsh -n <("$bin" --gen-completion zsh) || fail 'the zsh completion does not parse'
+fi
+if command -v fish >/dev/null 2>&1; then
+	"$bin" --gen-completion fish | fish -n || fail 'the fish completion does not parse'
+fi
+# Elvish's editor exists only in an interactive shell: the completer itself is
+# compiled and run here.
+if command -v elvish >/dev/null 2>&1; then
+	"$bin" --gen-completion elvish | grep -v '^set edit:' >"$work/completion.elv"
+	printf '%s\n' 'complete-lyona-upgrade-all lyona-upgrade-all --notify-end "" | to-lines' >>"$work/completion.elv"
+	assert_equals $'always\nnever\non_failure' "$(elvish -norc "$work/completion.elv")" 'elvish completion'
+fi
+if command -v pwsh >/dev/null 2>&1; then
+	"$bin" --gen-completion powershell >"$work/completion.ps1"
+	printf '%s\n' '$line = "lyona-upgrade-all --only fla"' \
+		'(TabExpansion2 -inputScript $line -cursorColumn $line.Length).CompletionMatches.CompletionText' >>"$work/completion.ps1"
+	completed=$(pwsh -NoProfile -NonInteractive -File "$work/completion.ps1")
+	assert_equals 'flatpak' "$completed" 'PowerShell completion'
+fi
+# --log-filter, and misc.log_filters before it: debug is -v (each command
+# shown), trace -vv; other levels change nothing.
+reset
+tool tldr
+run --only tldr --log-filter 'topgrade::command=debug'
+expect_status 0
+assert_contains "$out" "running: $fake/tldr --update"
+reset
+tool tldr
+run --only tldr --log-filter warn
+expect_status 0
+assert_not_contains "$out" 'running:'
+reset
+tool tldr
+printf '[misc]\nlog_filters = ["info", "topgrade=debug"]\n' | config
+run --only tldr
+expect_status 0
+assert_contains "$out" "running: $fake/tldr --update"
+# --allow-root and --disable-predefined-git-repos are accepted (their effect
+# is tested with root and in the shells test).
+reset
+run -n --allow-root --disable-predefined-git-repos --only tldr
+expect_status 0
+# Firmware and Flatpak right after the system update (#598), as Topgrade
+# orders them, before the toolchains and the rest.
+reset
+tool pacman
+tool fwupdmgr
+tool flatpak
+tool tldr
+tool cargo
+run -n --show-skipped
+expect_status 0
+order=$(grep -E '^== (System update|Firmware|Flatpak|tldr) ' "$out" | sed 's/^== \(.*\) (.*/\1/')
+assert_equals $'System update\nFirmware\nFlatpak\ntldr' "$order" 'step order'
+# -k (#594): reboot, power off, a shell (then the menu again) or quit; other
+# keys are ignored. Through a terminal (script), with systemctl a fake.
+# script(1) starts $SHELL, else the account's login shell (nologin for CI's
+# nobody): SHELL=/bin/sh for it, and the program's own SHELL apart.
+if script=$(command -v script); then
+	for key in r p; do
+		reset
+		tool tldr
+		tool systemctl
+		{
+			sleep 2
+			printf 'x'
+			sleep 0.5
+			printf '%s' "$key"
+		} |
+			/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" SHELL=/bin/sh TERM=dumb \
+				LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" \
+				"$script" -qfec "$bin -k --only tldr --no-ask-retry --notify-end never" /dev/null >"$out" 2>&1 ||
+			fail "-k with $key failed: $(cat "$out")"
+		assert_contains "$out" '(R)eboot'
+		case $key in
+		r) assert_contains "$log" 'systemctl reboot' ;;
+		p) assert_contains "$log" 'systemctl poweroff' ;;
+		esac
+	done
+	reset
+	tool tldr
+	tool systemctl
+	tool usershell
+	{
+		sleep 2
+		printf 's'
+		sleep 1
+		printf 'q'
+	} |
+		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" SHELL=/bin/sh TERM=dumb \
+			LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" \
+			"$script" -qfec "/usr/bin/env SHELL=$fake/usershell $bin -k --only tldr --no-ask-retry --notify-end never" \
+			/dev/null >"$out" 2>&1 ||
+		fail "-k with s then q failed: $(cat "$out")"
+	assert_contains "$log" 'usershell'
+	assert_not_contains "$log" 'systemctl'
+	[[ $(grep -c '(R)eboot' "$out") == 2 ]] || fail "-k did not show the menu again after the shell: $(cat "$out")"
+	# A function or arrow key is one key, not its letters: F3 (ESC O R) does
+	# not reboot, F1 (ESC O P) does not power off.
+	reset
+	tool tldr
+	tool systemctl
+	{
+		sleep 2
+		printf '\033OR'
+		sleep 0.5
+		printf '\033OP'
+		sleep 0.5
+		printf '\033[A'
+		sleep 0.5
+		printf 'q'
+	} |
+		/usr/bin/env -i HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake:$sysbin" SHELL=/bin/sh TERM=dumb \
+			LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" \
+			"$script" -qfec "$bin -k --only tldr --no-ask-retry --notify-end never" /dev/null >"$out" 2>&1 ||
+		fail "-k with function keys then q failed: $(cat "$out")"
+	assert_contains "$out" '(R)eboot'
+	assert_not_contains "$log" 'systemctl'
+fi
 
 # ── packaging: in the default install since #569 ─────────────────────────
 
@@ -784,10 +986,22 @@ make -s -C "$repo" install-system DESTDIR="$work/dest" PREFIX=/usr >"$work/make.
 assert_executable "$work/dest/usr/bin/lyona-upgrade-all"
 assert_file "$work/dest/usr/share/man/man1/lyona-upgrade-all.1"
 assert_not_contains "$work/dest/usr/share/man/man1/lyona-upgrade-all.1" 'VERSION'
+# Its completions (#594), as --gen-completion prints them.
+completions=(bash:usr/share/bash-completion/completions/lyona-upgrade-all
+	zsh:usr/share/zsh/site-functions/_lyona-upgrade-all
+	fish:usr/share/fish/vendor_completions.d/lyona-upgrade-all.fish)
+for entry in "${completions[@]}"; do
+	"$bin" --gen-completion "${entry%%:*}" >"$work/expected-completion"
+	cmp -s "$work/expected-completion" "$work/dest/${entry#*:}" ||
+		fail "the installed ${entry%%:*} completion differs from --gen-completion ${entry%%:*}"
+done
 make -s -C "$repo" uninstall DESTDIR="$work/dest" PREFIX=/usr >"$work/make.log" 2>&1 ||
 	fail "make uninstall failed: $(cat "$work/make.log")"
 assert_no_file "$work/dest/usr/bin/lyona-upgrade-all"
 assert_no_file "$work/dest/usr/share/man/man1/lyona-upgrade-all.1"
+for entry in "${completions[@]}"; do
+	assert_no_file "$work/dest/${entry#*:}"
+done
 # Without its headers, the rest still builds and installs; this tool is left
 # out with a warning saying how to get them (an install from before #569).
 make -s -C "$repo" upgrade-all-if-headers CXX=false >"$work/make.log" 2>&1 ||

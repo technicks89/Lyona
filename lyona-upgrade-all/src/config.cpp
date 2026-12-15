@@ -443,6 +443,15 @@ constexpr KeySpec kStepKeys[] = {
 	{"mandb", "enable", 'b'},
 	{"skills", "package_manager", 's'},
 	{"skills", "version", 's'},
+	// #594
+	{"flutter", "force", 'b'},
+	{"doom", "aot", 'b'},
+	{"zigup", "install_dir", 's'},
+	{"zigup", "path_link", 's'},
+	{"vscode", "cleanup_obsolete_extensions", 'b'},
+	{"vim", "show_output", 'b'},
+	{"misc", "bashit_branch", 's'},
+	{"linux", "nix_arguments", 'w'},
 };
 
 void check_step_keys(const toml::table &document)
@@ -517,6 +526,7 @@ void apply_document(const toml::table &document, Config &config)
 	else
 		wrong_type("misc.notify_end", "\"always\", \"never\" or \"on_failure\"");
 	read_bool(misc, "misc", "show_distribution_summary", config.show_distribution_summary);
+	read_strings(misc, "misc", "log_filters", config.log_filters);
 
 	const toml::table *linux_table = table_at(document, "linux");
 	read_string(linux_table, "linux", "arch_package_manager", config.arch_package_manager);
@@ -549,8 +559,10 @@ std::string default_config_text()
 
 [linux]
 # Which AUR helper the system step uses: autodetect (the first installed of
-# the programs garuda-update, paru, yay, pikaur, pamac, trizen and aura), or
-# one of garuda_update, paru, yay, pikaur, pamac, trizen, aura and pacman.
+# the programs garuda-update, paru, yay, pikaur, pamac, trizen, aura and
+# shelly), or
+# one of garuda_update, paru, yay, pikaur, pamac, trizen, aura, shelly and
+# pacman.
 # arch_package_manager = "autodetect"
 
 [commands]
@@ -726,6 +738,10 @@ std::string config_reference_text()
 #                               # "lyona-upgrade-all -y" or "topgrade"); a
 #                               # lyona-upgrade-all there gets --disable remotes
 # ssh_arguments = ""            # ssh options, before the host
+# bashit_branch = "stable"      # the Bash-it branch the shell step updates to
+# log_filters = []              # Topgrade's tracing directives (as --log-filter):
+#                               # a debug level shows every command (as -v),
+#                               # trace every check too (as -vv)
 
 [pre_commands]                  # run once, before the first step, in name order
 # "Name" = "command"
@@ -738,7 +754,8 @@ std::string config_reference_text()
 
 [linux]
 # arch_package_manager = "autodetect"  # autodetect, garuda_update, paru, yay,
-#                               # pikaur, pamac, trizen, aura or pacman
+#                               # pikaur, pamac, trizen, aura, shelly or
+#                               # pacman (autodetect tries shelly last)
 # show_arch_news = true         # paru and yay: show unread Arch news first
 # yay_arguments = ""            # extra arguments for yay or paru
 # pikaur_arguments = ""
@@ -747,10 +764,13 @@ std::string config_reference_text()
 # aura_pacman_arguments = ""    # aura's repository upgrade (-Syu)
 # aura_aur_arguments = ""       # aura's AUR upgrade (-Au)
 # garuda_update_arguments = ""
+# shelly_arguments = ""         # after shelly upgrade all
 # enable_tlmgr = false          # the tlmgr step (TeX Live), with sudo if needed
 # nix_env_arguments = ""        # extra arguments for nix-env --upgrade
 # home_manager_arguments = []   # extra arguments for home-manager switch (with
 #                               # nix_handler = "autodetect", they pick it over nh)
+# nix_arguments = ""            # accepted, not used: Topgrade passes it only to
+#                               # NixOS's own rebuild, which Arch does not have
 
 # The language toolchain steps (lyona-upgrade-all --list-steps):
 
@@ -790,6 +810,12 @@ std::string config_reference_text()
 [zigup]
 # target_versions = ["master"]  # each fetched
 # cleanup = false               # keep those versions, clean the rest
+# install_dir = ""              # zigup --install-dir (~ is home)
+# path_link = ""                # zigup --path-link: the zig symlink (~ is home)
+
+[flutter]
+# force = false                 # flutter upgrade --force (discards local changes
+#                               # in Flutter's checkout)
 
 [pixi]
 # include_release_notes = false
@@ -808,9 +834,16 @@ std::string config_reference_text()
 [vim]
 # force_plug_update = false     # vim-plug: PlugUpdate! instead of PlugUpdate
 # vim_pack_prune = false        # Neovim vim.pack: remove inactive packages first
+# show_output = false           # accepted: the plugin updates' output is always
+#                               # shown here
 
 [vscode]
 # profile = ""                  # the profile whose extensions are updated
+# cleanup_obsolete_extensions = false  # after updating, remove the extension
+#                               # folders the editor's .obsolete file marks
+
+[doom]
+# aot = false                   # doom upgrade --aot (native compilation)
 
 [mise]
 # bump = false

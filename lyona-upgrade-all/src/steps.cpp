@@ -25,7 +25,8 @@ StepResult StepContext::run_all(const std::vector<Command> &commands) const
 
 const std::vector<Step> &implemented_steps()
 {
-	// The default order: Lyona first (D-37 decision 4), then the packages.
+	// The default order: Lyona first (D-37 decision 4), then the packages,
+	// firmware and Flatpak (#598).
 	// Then the toolchains (#564); custom commands are added after these by the
 	// runner.
 	static const std::vector<Step> steps = {
@@ -35,6 +36,11 @@ const std::vector<Step> &implemented_steps()
 		{"system", "Pi-hole", step_pihole},
 		// The .pacnew merge, after the system update (#565).
 		{"config_update", "Configuration files", step_config_update},
+		// Firmware and Flatpak next, as Topgrade orders them (#598): they
+		// ask for authorization (polkit), and a failure in a later step, or
+		// quitting at its prompt, no longer leaves them out.
+		{"firmware", "Firmware", in_home<step_firmware>},
+		{"flatpak", "Flatpak", in_home<step_flatpak>},
 		// Language toolchains (#564), by name, each run in the home folder.
 		{"aqua", "aqua", in_home<step_aqua>},
 		{"asdf", "asdf", in_home<step_asdf>},
@@ -128,7 +134,6 @@ const std::vector<Step> &implemented_steps()
 		{"distrobox", "distrobox", in_home<step_distrobox>},
 		{"dkp_pacman", "devkitPro pacman", in_home<step_dkp_pacman>},
 		{"falconf", "falconf", in_home<step_falconf>},
-		{"flatpak", "Flatpak", in_home<step_flatpak>},
 		{"gearlever", "Gear Lever", in_home<step_gearlever>},
 		{"guix", "Guix", in_home<step_guix>},
 		{"home_manager", "Home Manager", in_home<step_home_manager>},
@@ -185,7 +190,6 @@ const std::vector<Step> &implemented_steps()
 		{"codex", "Codex", in_home<step_codex>},
 		{"crowdsec_hub", "CrowdSec hub", in_home<step_crowdsec_hub>},
 		{"cursor_agent", "Cursor Agent", in_home<step_cursor_agent>},
-		{"firmware", "Firmware", in_home<step_firmware>},
 		{"hermes_agent", "Hermes Agent", in_home<step_hermes_agent>},
 		{"jetpack", "jetpack", in_home<step_jetpack>},
 		{"lensfun", "Lensfun", in_home<step_lensfun>},

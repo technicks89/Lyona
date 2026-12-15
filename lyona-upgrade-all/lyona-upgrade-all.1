@@ -47,9 +47,19 @@ This step runs before
 Upgrades Arch packages with one tool: the configured
 .BR arch_package_manager ,
 or else the first installed of garuda-update, paru, yay, pikaur, pamac,
-trizen and aura, or else
+trizen, aura and Shelly, or else
 .BR "sudo pacman -Syu" .
-paru and yay show unread Arch news first.
+Shelly (tried last, so an AUR helper wins) runs
+.BR "shelly news" ,
+.B "shelly sync"
+and
+.B "shelly upgrade all"
+(with
+.BR linux.shelly_arguments ),
+which also upgrades Flatpaks and AppImages unless Shelly's own settings say
+not to.
+paru, yay and Shelly show unread Arch news first (Shelly's not in a dry run,
+in case reading it marks it read).
 Afterwards it lists .pacnew and .pacsave files when pacdiff is installed.
 When Pi-hole is installed, this step also runs
 .BR "sudo pihole -up" .
@@ -82,6 +92,18 @@ mise and pixi are also asked whether they can update themselves (mise's
 doctor, and whether pixi's help lists self-update), and a refusal from uv
 (not installed by its own installer) or pnpm (run by Corepack) is noted, not
 a failure.
+flutter adds
+.B \-\-force
+with
+.BR flutter.force ,
+which discards local changes in Flutter's checkout; zigup gets
+.B zigup.install_dir
+and
+.B zigup.path_link
+as its
+.B \-\-install\-dir
+and
+.BR \-\-path\-link .
 The one exception is tlmgr, off unless
 .B linux.enable_tlmgr
 is set: in a folder you cannot write it runs
@@ -105,6 +127,18 @@ lists some, in a terminal, and when pacdiff's diff program is installed
 .RB ( DIFFPROG ,
 or else vim, or nvim with EDITOR=nvim).
 .TP
+.BR firmware ", " flatpak
+Right after
+.BR system ,
+before the toolchains, as Topgrade orders them: both may ask for your
+password (polkit), and a later step failing, or quitting at its prompt, does
+not leave them out.
+firmware refreshes fwupd's metadata and lists updates, or installs them with
+.BR firmware.upgrade .
+Flatpak updates your installation, then the system one (with sudo only when
+.B flatpak.use_sudo
+is set).
+.TP
 .B Editors and IDEs
 One step each for android_studio, antigravity, antigravity_ide, atom, cursor,
 emacs, helix, helix_db, the jetbrains_* IDEs (aqua, clion, datagrip,
@@ -118,6 +152,15 @@ with
 as
 .BR \-\-profile ,
 when their help lists it.
+With
+.BR vscode.cleanup_obsolete_extensions ,
+a successful update is followed by removing the extension folders the
+editor's own
+.I extensions/.obsolete
+file marks (in ~/.vscode, ~/.vscode-insiders, ~/.vscode-oss,
+~/.vscodium-insiders, ~/.cursor, ~/.windsurf, ~/.antigravity or
+~/.antigravity-ide), which the editor would otherwise remove at its next
+start.
 The JetBrains IDEs and Android Studio run
 .BR update ,
 which updates their plugins.
@@ -125,7 +168,11 @@ Helix fetches and builds its grammars; HelixDB runs
 .BR "helix update" .
 Emacs runs Doom's
 .B "doom upgrade"
-(which asks first), or else
+(which asks first; with
+.BR \-\-aot
+when
+.B doom.aot
+is set), or else
 .B package\-upgrade\-all
 with your init file.
 The vim step runs the plugin managers Vim's ~/.vimrc and Neovim's init.lua
@@ -146,13 +193,11 @@ JetBrains Toolbox and Zed update themselves and are left out.
 .TP
 .B Package managers, containers and VMs
 One step each for am, app_manager, bin, brew_formula, colima, containers,
-cpak, distrobox, dkp_pacman, falconf, flatpak, gearlever, guix,
+cpak, distrobox, dkp_pacman, falconf, gearlever, guix,
 home_manager, install_release, lure, nix, pacdef, pkgfile, pkgit, snap, soar,
 stew, toolbx, vagrant, waydroid and zerobrew, after the editors, by name.
 Each runs the tool's own update commands.
-Flatpak updates your installation, then the system one (with sudo only when
-.B flatpak.use_sudo
-is set); snap and waydroid use sudo; pkgfile is off until
+snap and waydroid use sudo; pkgfile is off until
 .B pkgfile.enable
 is set.
 Nix upgrades a
@@ -168,8 +213,14 @@ home_manager uses nh when installed
 else home-manager.
 containers pulls every tagged Docker (or
 .BR containers.runtime )
-image again, except
+image again (each name once), except
 .BR containers.ignored_containers .
+An image no registry has (built or loaded here) is left as it is, with a
+note; Docker says the same when a login is needed, so for an image from a
+named registry (ghcr.io, a private host) only a tag it no longer has gets
+the note, and a refused pull fails the step, saying how to log in again.
+Any other failed pull fails the step too, once every image has been
+tried.
 toolbx runs this program's system step inside each Toolbx container (Arch
 containers only).
 vagrant runs lyona-upgrade-all inside each machine of the
@@ -207,6 +258,9 @@ shell updates the zsh, bash, fish and Nushell plugin managers it finds
 (zinit, zim, antidote, Antigen, zgenom, zplug, zi, zr, Oh My Zsh, antibody,
 Oh My Bash, Bash-it, fisher, Oh My Fish, plug.fish, fundle, packer.nu), each
 on its own, and regenerates fish's completions.
+Bash-it updates to
+.B misc.bashit_branch
+(default stable).
 A dry run starts no shell, so it does not check what only the shell's
 startup files say.
 maza uses sudo.
@@ -220,7 +274,7 @@ is given.
 .B The rest
 One step each for adless, antigravity_cli, auto_cpufreq, certbot,
 clam_av_db, claude_code, claude_code_plugins, codex, crowdsec_hub,
-cursor_agent, firmware, hermes_agent, jetpack, lensfun, lerd, lucid_link,
+cursor_agent, hermes_agent, jetpack, lensfun, lerd, lucid_link,
 mandb, ollama, opencode, pi, pre_commit_gc, protonplus, protonup, remotes,
 restarts, rtcl and skills, after those, by name.
 remotes runs
@@ -246,8 +300,6 @@ the installer's copy in /opt/auto-cpufreq), lucid_link and restarts use
 sudo; restarts runs
 .BR "needrestart \-r l" ,
 which only lists what needs a restart.
-firmware refreshes fwupd's metadata and lists updates, or installs them with
-.BR firmware.upgrade .
 mandb runs only with
 .BR mandb.enable ,
 and pre_commit_gc only with
@@ -256,7 +308,13 @@ claude_code, codex, antigravity_cli, hermes_agent, opencode and lerd update
 themselves only from a folder of yours; cursor_agent only from
 ~/.local/bin.
 claude_code_plugins updates the marketplaces, then each of your plugins
-from one; ollama pulls each model it has; skills updates the global skills
+from one; ollama pulls each model it has, starting a temporary
+.B "ollama serve"
+when no server answers (stopped again afterwards; a dry run only says so,
+and a server that OLLAMA_HOST puts on another machine is not started: only
+localhost and loopback or wildcard addresses, however written, count as this
+one);
+skills updates the global skills
 (through
 .BR npx ,
 .BR pnpx ,
@@ -325,7 +383,16 @@ Retry a failed step up to COUNT times before asking.
 Remove old package files after updating.
 .TP
 .BR \-k ", " \-\-keep
-Wait for Enter before exiting.
+At the end, in a terminal, offer
+.BR R eboot,
+.BR P oweroff
+(both with
+.BR systemctl ),
+.BR S hell
+(then the same choice again) or
+.BR Q uit;
+one key, other keys are ignored. What is picked runs even after
+.BR \-n .
 .TP
 .BR \-t ", " \-\-tmux
 Run inside a new tmux session, or a new window when already inside tmux.
@@ -363,6 +430,40 @@ for import.
 Print every command before running it;
 .B \-vv
 also prints the commands that only read.
+.TP
+.BI \-\-log-filter " FILTER"
+Topgrade's tracing directives, comma-separated, after
+.BR misc.log_filters .
+Only their level counts here: debug is
+.BR \-v ,
+trace is
+.BR \-vv .
+.TP
+.B \-\-allow-root
+Run as root without asking, as
+.BR misc.allow_root .
+.TP
+.B \-\-disable-predefined-git-repos
+Do not pull the predefined repositories, as
+.BR "git.pull_predefined = false" .
+.TP
+.BI \-\-gen-completion " SHELL"
+Print the completion script for
+.BR bash ,
+.BR zsh ,
+.BR fish ,
+.B elvish
+or
+.B powershell
+and exit. Lyona installs the bash, zsh and fish ones; for elvish, add
+.B "eval (lyona-upgrade-all --gen-completion elvish | slurp)"
+to rc.elv, and for PowerShell, dot-source the script from your profile.
+.TP
+.B \-\-gen-manpage
+Print this manual page (roff) and exit.
+.TP
+.BR \-V ", " \-\-version
+Print the version and exit.
 .TP
 .B \-\-edit-config
 Open the configuration file in $VISUAL or $EDITOR, creating it first if it does not exist.

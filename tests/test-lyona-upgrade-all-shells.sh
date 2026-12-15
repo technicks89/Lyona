@@ -405,6 +405,13 @@ expect_log "git -C $x/i3 rev-parse --show-toplevel" "git -C $x/i3 remote" \
 assert_contains "$out" "$x/i3 has no remote"
 ! grep -q "not a git repository" "$out" || fail "git rev-parse error output was shown"
 ! grep -q "notaremote" "$log" || fail "git's standard error was taken for a remote"
+# --disable-predefined-git-repos (#594): as pull_predefined = false.
+reset
+tool git "$git_body"
+repo_at "$x/fish" origin
+run --only git_repos --disable-predefined-git-repos --show-skipped
+expect_status 0
+expect_log
 
 # Only an absolute XDG_CONFIG_HOME counts (XDG Base Directory spec).
 reset
@@ -628,12 +635,30 @@ touch "$packer" "$h/.oh-my-bash/tools/upgrade.sh" "$h/.bash_it/bash_it.sh"
 run --only shell
 expect_status 0
 expect_log "nu -c use '$packer'; packer update" "antibody update" \
-	"bash $h/.oh-my-bash/tools/upgrade.sh" "bash -i -c bash-it update stable"
+	"bash $h/.oh-my-bash/tools/upgrade.sh" 'bash -i -c bash-it update "$1" bash stable'
 assert_equals "$h/.oh-my-bash" "$(cat "$h/osh-var")" 'Oh My Bash upgrade.sh got $OSH'
 : >"$log"
 run --only shell -y
 expect_status 0
-assert_contains "$log" 'bash -i -c bash-it update stable --silent'
+assert_contains "$log" 'bash -i -c bash-it update "$1" --silent bash stable'
+# misc.bashit_branch (#594): the branch reaches bash-it as one argument, never
+# as shell code (bash here runs the command line it is given, through sh).
+reset
+tool bash 'shift 2; exec /bin/sh -c "$@"'
+tool bash-it
+mkdir -p "$h/.bash_it"
+touch "$h/.bash_it/bash_it.sh"
+config <<'TOML'
+[misc]
+bashit_branch = "dev; touch pwned"
+TOML
+run --only shell
+expect_status 0
+expect_log 'bash -i -c bash-it update "$1" bash dev; touch pwned' 'bash-it update dev; touch pwned'
+[[ ! -e $h/pwned && ! -e $work/pwned ]] || {
+	printf '%s: misc.bashit_branch ran as shell code\n' "$test_name" >&2
+	exit 1
+}
 
 # fish: the folders fish reports; every manager; completions always.
 reset

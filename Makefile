@@ -308,6 +308,12 @@ UPGRADE_ALL_JOBS ?=
 # whole release many times, and do not test this tool).
 WITH_UPGRADE_ALL ?= auto
 UPGRADE_ALL_MAN = lyona-upgrade-all/lyona-upgrade-all.1
+# Its shell completions (#594), written by the built program at install time
+# (--gen-completion) into each shell's own folder under DATADIR.
+UPGRADE_ALL_BASH_COMPLETION = ${DATADIR}/bash-completion/completions/lyona-upgrade-all
+UPGRADE_ALL_ZSH_COMPLETION = ${DATADIR}/zsh/site-functions/_lyona-upgrade-all
+UPGRADE_ALL_FISH_COMPLETION = ${DATADIR}/fish/vendor_completions.d/lyona-upgrade-all.fish
+UPGRADE_ALL_COMPLETIONS = ${UPGRADE_ALL_BASH_COMPLETION} ${UPGRADE_ALL_ZSH_COMPLETION} ${UPGRADE_ALL_FISH_COMPLETION}
 UPGRADE_ALL_CXXFLAGS ?= ${OPTIMISATIONS} -std=c++20 -Wall -Wextra -pedantic \
 	-Wformat -Wformat-security -fstack-protector-strong -fPIE
 
@@ -447,15 +453,19 @@ install-system:
 	if test -e ${UPGRADE_ALL}; then \
 		install -Dm755 ${UPGRADE_ALL} ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all && \
 		sed "s/VERSION/${VERSION}/g" ${UPGRADE_ALL_MAN} | \
-			install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1; \
+			install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1 && \
+		${UPGRADE_ALL} --gen-completion bash | install -Dm644 /dev/stdin ${DESTDIR}${UPGRADE_ALL_BASH_COMPLETION} && \
+		${UPGRADE_ALL} --gen-completion zsh | install -Dm644 /dev/stdin ${DESTDIR}${UPGRADE_ALL_ZSH_COMPLETION} && \
+		${UPGRADE_ALL} --gen-completion fish | install -Dm644 /dev/stdin ${DESTDIR}${UPGRADE_ALL_FISH_COMPLETION}; \
 	else \
 		echo "==> lyona-upgrade-all was not built (it needs tomlplusplus and cli11); not installed."; \
 		if test -e ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all || test -L ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all; then \
-			rm -f ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1 || exit 1; \
+			rm -f ${DESTDIR}${PREFIX}/bin/lyona-upgrade-all ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1 \
+				$(addprefix ${DESTDIR},${UPGRADE_ALL_COMPLETIONS}) || exit 1; \
 			echo "==> Removed the previous release's lyona-upgrade-all, which this release could not rebuild."; \
 			echo "    Install tomlplusplus and cli11 (sudo pacman -S --needed tomlplusplus cli11); the next update builds it."; \
 		else \
-			rm -f ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1; \
+			rm -f ${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1 $(addprefix ${DESTDIR},${UPGRADE_ALL_COMPLETIONS}); \
 		fi; \
 	fi
 	sed "s|@PREFIX@|${PREFIX}|g" dwm.desktop | \
@@ -815,6 +825,7 @@ uninstall:
 		${DESTDIR}${PREFIX}/bin/${THUMB} \
 		${DESTDIR}${MANPREFIX}/man1/dwm.1 \
 		${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1 \
+		$(addprefix ${DESTDIR},${UPGRADE_ALL_COMPLETIONS}) \
 		${DESTDIR}${XSESSIONSDIR}/dwm.desktop \
 		${DESTDIR}${DATADIR}/applications/lyona-appimage.desktop \
 		${DESTDIR}${SYSUSERS_DIR}/lyona-update.conf \
@@ -1162,8 +1173,17 @@ upgrade-all-if-headers:
 
 ${UPGRADE_ALL_DIR}/%.o: lyona-upgrade-all/src/%.cpp ${UPGRADE_ALL_HDR} config.mk Makefile
 	@mkdir -p ${@D}
-	${CXX} ${CPPFLAGS} -DLYONA_UPGRADE_ALL_VERSION=\"${VERSION}\" \
+	${CXX} ${CPPFLAGS} -DLYONA_UPGRADE_ALL_VERSION=\"${VERSION}\" -I${UPGRADE_ALL_DIR} \
 		${UPGRADE_ALL_CXXFLAGS} -c -o $@ $<
+
+# The man page, as --gen-manpage prints it (#594): built into the program as a
+# raw string literal, so it always matches the program that prints it.
+${UPGRADE_ALL_DIR}/main.o: ${UPGRADE_ALL_DIR}/manpage.inc
+${UPGRADE_ALL_DIR}/manpage.inc: ${UPGRADE_ALL_MAN} config.mk Makefile
+	@mkdir -p ${@D}
+	@! grep -q ')lyonaman' ${UPGRADE_ALL_MAN} || { echo "${UPGRADE_ALL_MAN} contains )lyonaman" >&2; exit 1; }
+	{ printf 'R"lyonaman('; sed "s/VERSION/${VERSION}/g" ${UPGRADE_ALL_MAN}; printf ')lyonaman"\n'; } >$@.tmp
+	mv -f $@.tmp $@
 
 ${UPGRADE_ALL}: ${UPGRADE_ALL_OBJ}
 	${CXX} ${UPGRADE_ALL_CXXFLAGS} -o $@ ${UPGRADE_ALL_OBJ} ${LDFLAGS}
@@ -1763,7 +1783,10 @@ check-install-manifest: all
 		done | { \
 			if test -e ${UPGRADE_ALL}; then cat; else grep -vx 'usr/bin/lyona-upgrade-all'; fi; \
 		}; \
-		! test -e ${UPGRADE_ALL} || printf '%s\n' usr/share/man/man1/lyona-upgrade-all.1; \
+		! test -e ${UPGRADE_ALL} || printf '%s\n' usr/share/man/man1/lyona-upgrade-all.1 \
+			usr/share/bash-completion/completions/lyona-upgrade-all \
+			usr/share/zsh/site-functions/_lyona-upgrade-all \
+			usr/share/fish/vendor_completions.d/lyona-upgrade-all.fish; \
 		for name in ${INSTALL_LIB_NAMES} ${INSTALL_SESSION_SCRIPT_NAMES} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD}; do \
 			printf 'usr/lib/lyona/%s\n' "$$name"; \
 		done; \

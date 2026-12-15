@@ -4,6 +4,7 @@
 #include "executor.hpp"
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -210,7 +211,7 @@ void Executor::forget_sudo() const
 	sudo_noted_ = false;
 }
 
-Exit Executor::run(const Command &command) const
+Exit Executor::run(const Command &command, std::string *error) const
 {
 	std::vector<std::string> argv;
 	if (command.sudo && !sudo_found()) {
@@ -244,17 +245,110 @@ Exit Executor::run(const Command &command) const
 	std::cout.flush();
 
 	InterruptGuard guard;
+	// ERROR: standard error through a pipe, copied to this one as it comes,
+	// its end kept for the step (#596).
+	int error_fds[2] = {-1, -1};
+	if (error && pipe2(error_fds, O_CLOEXEC) != 0) {
+		error_fds[0] = error_fds[1] = -1;
+	}
 	pid_t pid = fork();
 	if (pid < 0) {
 		std::cerr << "lyona-upgrade-all: cannot start " << argv[0] << ": " << std::strerror(errno) << '\n';
+		for (int fd : error_fds)
+			if (fd >= 0)
+				close(fd);
 		return {127, false};
 	}
 	if (pid == 0) {
+		if (error_fds[1] >= 0)
+			dup2(error_fds[1], STDERR_FILENO);
 		for (const auto &[name, value] : command.env)
 			setenv(name.c_str(), value.c_str(), 1);
 		exec_child(argv);
 	}
+	std::string kept;
+	if (error_fds[0] >= 0) {
+		close(error_fds[1]);
+		constexpr size_t kKeep = 8192;
+		char buffer[4096];
+		for (;;) {
+			ssize_t n = read(error_fds[0], buffer, sizeof buffer);
+			if (n < 0 && errno == EINTR)
+				continue;
+			if (n <= 0)
+				break;
+			std::cerr.write(buffer, n);
+			std::cerr.flush();
+			kept.append(buffer, static_cast<size_t>(n));
+			if (kept.size() > kKeep)
+				kept.erase(0, kept.size() - kKeep);
+		}
+		close(error_fds[0]);
+	}
+	if (error)
+		*error = std::move(kept);
 	return wait_child(pid);
+}
+
+std::optional<int> Executor::start_background(const std::vector<std::string> &argv) const
+{
+	if (argv.empty() || run_type_ == RunType::Dry)
+		return std::nullopt;
+	if (shows_commands())
+		std::cout << "starting: " << display(argv) << '\n' << std::flush;
+	pid_t parent = getpid();
+	pid_t pid = fork();
+	if (pid < 0)
+		return std::nullopt;
+	if (pid == 0) {
+		setpgid(0, 0);
+		// Ends with this program, however that ends; also when it ended
+		// before the signal was set up.
+		prctl(PR_SET_PDEATHSIG, SIGTERM);
+		if (getppid() != parent)
+			_exit(0);
+		int null_fd = open("/dev/null", O_RDWR);
+		if (null_fd >= 0) {
+			dup2(null_fd, STDIN_FILENO);
+			if (verbose_ < 1) {
+				dup2(null_fd, STDOUT_FILENO);
+				dup2(null_fd, STDERR_FILENO);
+			}
+		}
+		exec_child(argv);
+	}
+	setpgid(pid, pid);
+	return static_cast<int>(pid);
+}
+
+bool Executor::background_ended(int pid)
+{
+	int status = 0;
+	pid_t done = waitpid(pid, &status, WNOHANG);
+	return done == pid || (done < 0 && errno == ECHILD);
+}
+
+void Executor::stop_background(int pid, int grace_seconds)
+{
+	if (pid <= 0)
+		return;
+	if (background_ended(pid)) {
+		// The leader is gone; anything it left in its group goes too.
+		kill(-pid, SIGTERM);
+		return;
+	}
+	kill(-pid, SIGTERM);
+	for (int waited = 0; waited < grace_seconds * 10; ++waited) {
+		if (background_ended(pid)) {
+			kill(-pid, SIGKILL);
+			return;
+		}
+		usleep(100000);
+	}
+	kill(-pid, SIGKILL);
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+	}
 }
 
 Captured Executor::capture(const std::vector<std::string> &argv, bool with_stderr,
@@ -314,8 +408,9 @@ Captured Executor::capture(const std::vector<std::string> &argv, bool with_stder
 }
 
 Captured Executor::capture_apart(const std::vector<std::string> &argv,
-	const std::vector<std::pair<std::string, std::string>> &env) const
+	const std::vector<std::pair<std::string, std::string>> &env, int timeout_ms) const
 {
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
 	Captured result;
 	result.exit.status = 127;
 	if (argv.empty())
@@ -355,11 +450,25 @@ Captured Executor::capture_apart(const std::vector<std::string> &argv,
 	int open_fds = 2;
 	char buffer[4096];
 	while (open_fds > 0) {
-		if (poll(fds, 2, -1) < 0) {
+		int wait_ms = -1;
+		if (timeout_ms >= 0) {
+			auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+			if (left.count() <= 0) {
+				// Past the deadline: stopped, then reaped below.
+				kill(pid, SIGKILL);
+				result.timed_out = true;
+				break;
+			}
+			wait_ms = static_cast<int>(left.count());
+		}
+		int ready = poll(fds, 2, wait_ms);
+		if (ready < 0) {
 			if (errno == EINTR)
 				continue;
 			break;
 		}
+		if (ready == 0)
+			continue;
 		for (int k = 0; k < 2; ++k) {
 			if (fds[k].fd < 0 || !(fds[k].revents & (POLLIN | POLLHUP | POLLERR)))
 				continue;

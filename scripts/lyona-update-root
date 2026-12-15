@@ -133,6 +133,13 @@ read_install_layout() {
 }
 read_install_layout
 
+# lyona-upgrade-all's shell completions (#594): three files in the shells'
+# own folders under DATADIR, each managed by its exact path only, so a backup
+# or restore never reaches anything else there.
+upgrade_all_bash_completion_rel=${install_datadir#/}/bash-completion/completions/lyona-upgrade-all
+upgrade_all_zsh_completion_rel=${install_datadir#/}/zsh/site-functions/_lyona-upgrade-all
+upgrade_all_fish_completion_rel=${install_datadir#/}/fish/vendor_completions.d/lyona-upgrade-all.fish
+
 # rollback must work from a bare TTY with no polkit agent running, so this
 # accepts sudo's invoking-user variable as well as pkexec's -- never a
 # caller-supplied argument, and never anything read from a shell the
@@ -371,6 +378,9 @@ backup_system_files() {
 		fi
 		printf '%s\n' "${install_manprefix#/}/man1/dwm.1" \
 			"${install_manprefix#/}/man1/lyona-upgrade-all.1" \
+			"$upgrade_all_bash_completion_rel" \
+			"$upgrade_all_zsh_completion_rel" \
+			"$upgrade_all_fish_completion_rel" \
 			"${install_xsessionsdir#/}/dwm.desktop" \
 			"${install_datadir#/}/licenses/lyona" \
 			"$packagekit_dropin_rel" \
@@ -709,6 +719,7 @@ restore-system)
 			"$polkit_dir_rel/com.lyona."*.policy) ;;
 			"$gtk_themes_rel/Lyona-"?*) ;;
 			etc/lyona-release | "$packagekit_dropin_rel") ;;
+			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
 			*) die "the added-paths list of $backup_id names a path outside the managed install locations: $added_path" ;;
 			esac
 			! in_manifest "$added_path" ||
@@ -729,7 +740,10 @@ restore-system)
 		l)
 			case $member_path in
 			"$icons_dir_rel/"?* | "$legacy_icons_dir_rel/"?* | "$gtk_themes_rel/Lyona-"?*) ;;
-			*) die "backup archive contains a symlink outside the cursor themes: $member_path" ;;
+			# A completion the administrator had linked there (#594): put back
+			# as it was, or one such link would block every rollback.
+			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
+			*) die "backup archive contains a symlink outside the cursor themes and completions: $member_path" ;;
 			esac
 			;;
 		*) die "backup archive contains a non-regular member (type '$member_type'): $member_path" ;;
@@ -760,6 +774,7 @@ restore-system)
 		"$polkit_dir_rel/com.lyona."*.policy) ;;
 		"$gtk_themes_rel/Lyona-"?*) ;;
 		etc/lyona-release | "$packagekit_dropin_rel") ;;
+		"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
 		*) die "backup archive contains a path outside the managed install locations: $member_path" ;;
 		esac
 		in_manifest "$member_path" ||
@@ -808,6 +823,21 @@ restore-system)
 		printf 'removed /%s, which the release rolled back had added\n' "$added_path"
 		# Its folder too, once empty: nothing else of lyona's is in it.
 		[[ $added_path != "$packagekit_dropin_rel" ]] || rmdir -- "/${added_path%/*}" 2>/dev/null || :
+	done
+	# A backup taken by a helper from before #594 lists lyona-upgrade-all's
+	# completions neither as kept nor as added: no release before it installed
+	# them, so they are the rolled-back release's, and go with it.
+	for completion_rel in "$upgrade_all_bash_completion_rel" "$upgrade_all_zsh_completion_rel" \
+		"$upgrade_all_fish_completion_rel"; do
+		in_manifest "$completion_rel" && continue
+		listed_added=false
+		for added_path in "${added_paths[@]}"; do
+			[[ $added_path != "$completion_rel" ]] || listed_added=true
+		done
+		[[ $listed_added == false ]] || continue
+		[[ -f /$completion_rel || -L /$completion_rel ]] || continue
+		rm -f -- "/$completion_rel"
+		printf 'removed /%s, which the release rolled back had added\n' "$completion_rel"
 	done
 	# systemd reads a drop-in that was restored or removed only once reloaded.
 	dropin_touched=false
