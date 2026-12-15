@@ -132,7 +132,7 @@ help | *)
 	echo ""
 	echo "Examples:"
 	echo "  webapp create 'Gmail' 'https://gmail.com' 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/gmail.png'"
-	echo "  webapp create 'GitHub' 'https://github.com' 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/github.png' firefox"
+	echo "  webapp create 'GitHub' 'https://github.com' 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/github.png' librewolf"
 	echo "  webapp remove 'Gmail'"
 	;;
 esac

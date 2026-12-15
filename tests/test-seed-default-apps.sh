@@ -32,7 +32,7 @@ export PATH="$work/bin:$PATH"
 mimeapps=$XDG_CONFIG_HOME/mimeapps.list
 
 install_handlers() {
-	for app in celluloid sxiv thunar firefox; do
+	for app in celluloid sxiv thunar librewolf firefox; do
 		printf '#!/bin/sh\nexit 0\n' >"$work/bin/$app"
 		chmod +x "$work/bin/$app"
 	done
@@ -59,15 +59,19 @@ Name=Thunar
 Exec=thunar %U
 MimeType=inode/directory;
 APP
-	# Firefox claims image and video types too; it must get only the web ones.
-	cat >"$XDG_DATA_DIRS/applications/firefox.desktop" <<'APP'
+	# The browsers claim PDF, image and video types too; they must get only the
+	# web ones. LibreWolf (#595) is Lyona's; Firefox is aarch64's, or an older
+	# install's.
+	for browser in LibreWolf Firefox; do
+		cat >"$XDG_DATA_DIRS/applications/${browser,,}.desktop" <<APP
 [Desktop Entry]
 Type=Application
-Name=Firefox
-Exec=firefox %u
+Name=$browser
+Exec=${browser,,} %u
 Categories=Network;WebBrowser;
 MimeType=application/pdf;application/xhtml+xml;image/png;text/html;video/webm;x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/mailto;
 APP
+	done
 }
 
 no_partial_files() {
@@ -120,16 +124,20 @@ for mime in image/png image/jpeg image/gif image/bmp image/tiff; do
 done
 [[ $(xdg-mime query default inode/directory) == thunar.desktop ]] ||
 	fail 'folders are not opened by Thunar'
-# The browser (#240): the web types, and none of the others Firefox claims.
+# The browser (#240): LibreWolf (#595) when it is installed, for the web types
+# and none of the others it claims; never Firefox beside it.
 for mime in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
-	[[ $(xdg-mime query default "$mime") == firefox.desktop ]] ||
-		fail "$mime is not opened by Firefox"
+	[[ $(xdg-mime query default "$mime") == librewolf.desktop ]] ||
+		fail "$mime is not opened by LibreWolf"
 done
 for mime in image/png video/webm application/pdf x-scheme-handler/mailto; do
-	if grep -q "^$mime=firefox.desktop;" "$mimeapps"; then
-		fail "Firefox was made the default for $mime"
+	if grep -q "^$mime=librewolf.desktop;" "$mimeapps"; then
+		fail "LibreWolf was made the default for $mime"
 	fi
 done
+if grep -q 'firefox.desktop' "$mimeapps"; then
+	fail 'Firefox was seeded beside LibreWolf'
+fi
 if grep -q 'image/webp=' "$mimeapps"; then
 	fail 'a format no handler advertises was claimed'
 fi
@@ -161,7 +169,7 @@ mkdir -p "$hermetic/tools" "$hermetic/programs"
 for tool in id python3 mkdir mktemp rm ln; do
 	ln -s "$(command -v "$tool")" "$hermetic/tools/$tool"
 done
-for app in celluloid sxiv thunar firefox; do
+for app in celluloid sxiv thunar librewolf firefox; do
 	cp "$work/bin/$app" "$hermetic/programs/$app"
 done
 run_hermetic() { PATH=$hermetic/tools:$hermetic/programs "$seed"; }
@@ -203,13 +211,27 @@ install_handlers
 
 # ── the browser is optional too ──────────────────────────────────────────
 #
-# An existing-system install whose user's default is another browser does not
-# install Firefox (dwm_other_default_browser).
+# Without LibreWolf (aarch64, where Arch Linux ARM has none), Firefox is the
+# browser. An existing-system install whose user's default is another browser
+# installs neither (dwm_other_default_browser): no browser is claimed.
 
-rm -f "$XDG_DATA_DIRS/applications/firefox.desktop"
-"$seed" >/dev/null || fail 'seeding failed without Firefox'
+# A LibreWolf the user hid (Hidden=true in their own entry) is passed over
+# for Firefox, not a failure.
+printf '[Desktop Entry]\nType=Application\nName=LibreWolf\nHidden=true\n' \
+	>"$XDG_DATA_HOME/applications/librewolf.desktop"
+"$seed" >/dev/null || fail 'seeding failed with LibreWolf hidden'
+grep -q '^x-scheme-handler/https=firefox.desktop;' "$mimeapps" ||
+	fail 'Firefox was not seeded with LibreWolf hidden'
+rm -f "$mimeapps" "$XDG_DATA_HOME/applications/librewolf.desktop"
+rm -f "$XDG_DATA_DIRS/applications/librewolf.desktop"
+"$seed" >/dev/null || fail 'seeding failed without LibreWolf'
+for mime in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
+	grep -q "^$mime=firefox.desktop;" "$mimeapps" || fail "$mime is not opened by Firefox without LibreWolf"
+done
+rm -f "$mimeapps" "$XDG_DATA_DIRS/applications/firefox.desktop"
+"$seed" >/dev/null || fail 'seeding failed without a browser'
 if grep -q 'x-scheme-handler/https=' "$mimeapps"; then
-	fail 'a browser was claimed without Firefox'
+	fail 'a browser was claimed without LibreWolf or Firefox'
 fi
 rm -f "$mimeapps"
 install_handlers

@@ -218,7 +218,7 @@ the dark/light theme you pick in Settings.
 lyona-grub-theme status    # detected bootloader and selected theme
 lyona-grub-theme list      # installed themes
 lyona-grub-theme apply     # select CyberRe (or apply <name>)
-lyona-grub-theme remove    # back to the default GRUB appearance and entries
+lyona-grub-theme remove    # back to the default GRUB appearance, entries and names
 ```
 
 Applying or removing a theme edits `/etc/default/grub` and regenerates

@@ -185,7 +185,7 @@ Edit `~/.config/lyona/hotkeys.toml` — changes take effect on save, no recompil
 terminal = "dwm-terminal"
 
 keys = [
-  { mod="SUPER SHIFT", key="f", desc="Firefox", func="spawn", exec=["firefox"] },
+  { mod="SUPER SHIFT", key="f", desc="LibreWolf", func="spawn", exec=["librewolf"] },
 ]
 ```
 

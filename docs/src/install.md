@@ -488,7 +488,7 @@ the same transaction: `multilib` is enabled first, once you approve it, and the
 transaction syncs it with the other repositories.
 
 - **A package missing from the repositories:** an optional one (`maim`, a GTK
-  theme, `qt6ct`, Firefox and so on) is left out with a warning, and the
+  theme, `qt6ct`, LibreWolf and so on) is left out with a warning, and the
   transaction is retried once without it. Without `maim`, for example, the
   screenshot hotkeys stay disabled.
 - **A required one** (the build tools, X11, the session's runtime and the
@@ -785,7 +785,19 @@ Selecting the theme is a separate step, because it edits the bootloader:
   `GRUB_DISABLE_BOOTNEXT` in `/etc/default/grub`, your setting is kept. If
   you set it after the drop-in was written, the next `apply` removes the
   drop-in. A file at that path that isn't lyona's copy is never replaced.
-- `grub-mkconfig` regenerates `/boot/grub/grub.cfg`.
+- `/etc/default/grub.d/90-lyona-distributor.cfg` sets
+  `GRUB_DISTRIBUTOR="Lyona"`, so the boot entries read "Lyona Linux" instead
+  of "Arch Linux" (GRUB adds the " Linux" itself). If you named them yourself,
+  with a `GRUB_DISTRIBUTOR` other than Arch's default in `/etc/default/grub`
+  or a drop-in of your own (a CachyOS install's "CachyOS", for example), your
+  name is kept, and the next `apply` removes lyona's drop-in if it was already
+  written. `grub-install` also reads `GRUB_DISTRIBUTOR` for the name of the
+  firmware boot entry it registers: if you re-run it by hand, pass
+  `--bootloader-id=` the name your firmware already lists (`--bootloader-id=GRUB`
+  on a stock Arch install), or a second firmware entry is created.
+- `grub-mkconfig` regenerates `/boot/grub/grub.cfg`. If it fails, running
+  `apply` or `remove` again retries it, even when nothing else is left to
+  change.
 
 Every one of those is printed as it happens. Replaced lines are commented out
 rather than deleted, so the previous values stay readable in the file next to
@@ -805,7 +817,7 @@ Manage it afterwards with:
 lyona-grub-theme status    # detected bootloader and selected theme
 lyona-grub-theme list      # installed themes
 lyona-grub-theme apply     # select CyberRe (or apply <name>)
-lyona-grub-theme remove    # back to the default GRUB appearance and entries
+lyona-grub-theme remove    # back to the default GRUB appearance, entries and names
 ```
 
 The theme is vendored from

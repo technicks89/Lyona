@@ -977,6 +977,12 @@ print_install_summary() {
 		else
 			printf '  GRUB firmware entries: "(EFI BootNext)" entries hidden (/etc/default/grub.d/90-lyona-menu.cfg)\n'
 		fi
+		# And the menu titles (#600), unless the user named them.
+		if [[ $("$REPO_DIR/scripts/lyona-grub-theme" status 2>/dev/null | sed -n 's/^grub-distributor: //p') == user ]]; then
+			printf '  GRUB menu name: as GRUB_DISTRIBUTOR sets it (kept)\n'
+		else
+			printf '  GRUB menu name: "Lyona Linux" (/etc/default/grub.d/90-lyona-distributor.cfg)\n'
+		fi
 	else
 		printf '  GRUB theme: files installed; this machine does not boot with GRUB\n'
 	fi

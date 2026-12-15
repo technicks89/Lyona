@@ -85,14 +85,25 @@ missing_provider_packages=$(PATH="$work/bin:$PATH" DWM_TEST_PPD_PROVIDER=0 bash 
 ' _ "$repo/scripts/dwm-packages.sh")
 grep -Fxq power-profiles-daemon <<<"$missing_provider_packages"
 
-# The browser (#240): Firefox, unless the user's default https handler is
-# another browser that is installed.
-recommended_packages=$(dwm_packages arch recommended)
-grep -Fxq firefox <<<"$recommended_packages" ||
+# The browser (#240): LibreWolf (#595), Firefox on aarch64 (Arch Linux ARM has
+# no librewolf), unless the user's default https handler is another browser
+# that is installed. On x86_64 that includes Firefox, Lyona's browser before
+# #595: an existing account keeps it, and no second browser is added.
+# Pinned to x86_64, so the test reads the same on Arch Linux ARM.
+recommended_packages=$(ARCH=x86_64 dwm_packages arch recommended)
+grep -Fxq librewolf <<<"$recommended_packages" ||
 	{
-		printf 'firefox is not in the recommended packages.\n' >&2
+		printf 'librewolf is not in the recommended packages.\n' >&2
 		exit 1
 	}
+! grep -Fxq firefox <<<"$recommended_packages" || {
+	printf 'firefox is still in the x86_64 recommended packages.\n' >&2
+	exit 1
+}
+[[ $(ARCH=aarch64 dwm_packages arch browser) == firefox ]] || {
+	printf 'aarch64 does not keep firefox as its browser.\n' >&2
+	exit 1
+}
 cat >"$work/bin/xdg-mime" <<'EOF'
 #!/bin/sh
 [ "$*" = 'query default x-scheme-handler/https' ] || exit 2
@@ -101,32 +112,45 @@ exit 0
 EOF
 chmod +x "$work/bin/xdg-mime"
 mkdir -p "$work/share/applications"
-printf '[Desktop Entry]\nType=Application\nExec=chromium %%U\n' >"$work/share/applications/chromium.desktop"
-printf '#!/bin/sh\nexit 0\n' >"$work/bin/chromium"
-chmod +x "$work/bin/chromium"
+for browser in chromium firefox librewolf; do
+	printf '[Desktop Entry]\nType=Application\nExec=%s %%U\n' "$browser" >"$work/share/applications/$browser.desktop"
+	printf '#!/bin/sh\nexit 0\n' >"$work/bin/$browser"
+	chmod +x "$work/bin/$browser"
+done
 # A leftover entry whose browser was removed.
 printf '[Desktop Entry]\nType=Application\nExec=/opt/gone/browser %%U\n' >"$work/share/applications/gone.desktop"
-browser_install() { # DEFAULT-BROWSER
+browser_install() { # DEFAULT-BROWSER [ARCH]
 	# shellcheck disable=SC2016 # expanded by the inner shell
-	PATH="$work/bin:$PATH" DWM_TEST_BROWSER="$1" XDG_DATA_HOME="$work/none" XDG_DATA_DIRS="$work/share" bash -c '
+	PATH="$work/bin:$PATH" DWM_TEST_BROWSER="$1" ARCH="${2:-x86_64}" XDG_DATA_HOME="$work/none" XDG_DATA_DIRS="$work/share" bash -c '
 		. "$1"
 		DISTRO_FAMILY=arch
 		install_packages() { printf "INSTALL %s\n" "$*"; }
 		dwm_install_package_profile browser
 	' _ "$repo/scripts/dwm-packages.sh" 2>&1
 }
-for case in '' firefox.desktop removed.desktop gone.desktop; do
+for case in '' librewolf.desktop removed.desktop gone.desktop; do
 	out=$(browser_install "$case")
-	[[ $out == 'INSTALL firefox' ]] || {
-		printf 'Firefox was not installed with the default browser %s: %s\n' "${case:-unset}" "$out" >&2
+	[[ $out == 'INSTALL librewolf' ]] || {
+		printf 'LibreWolf was not installed with the default browser %s: %s\n' "${case:-unset}" "$out" >&2
 		exit 1
 	}
 done
-out=$(browser_install chromium.desktop)
-[[ $out == 'Keeping the default browser (chromium.desktop); skipping firefox.' ]] || {
-	printf 'Firefox was installed beside the default browser chromium: %s\n' "$out" >&2
-	exit 1
-}
+for case in chromium firefox; do
+	out=$(browser_install "$case.desktop")
+	[[ $out == "Keeping the default browser ($case.desktop); skipping librewolf." ]] || {
+		printf 'LibreWolf was installed beside the default browser %s: %s\n' "$case" "$out" >&2
+		exit 1
+	}
+done
+# On aarch64 Firefox is Lyona's own browser: installed, also when it is
+# already the default.
+for case in '' firefox.desktop; do
+	out=$(browser_install "$case" aarch64)
+	[[ $out == 'INSTALL firefox' ]] || {
+		printf 'Firefox was not installed on aarch64 with the default browser %s: %s\n' "${case:-unset}" "$out" >&2
+		exit 1
+	}
+done
 
 # Several profiles must resolve to a single transaction, with no package
 # repeated across them.
@@ -414,7 +438,7 @@ aarch64_gated=(
 	nvidia-open nvidia-open-dkms nvidia-utils
 	nvidia-580xx-dkms nvidia-580xx-utils nvidia-470xx-dkms nvidia-470xx-utils
 	steam gamescope gamemode lib32-gamemode mangohud lib32-mangohud goverlay
-	ghostty
+	ghostty librewolf
 )
 mapfile -t all_profiles < <(
 	sed -n '/^dwm_packages() {$/,/^}$/s/^\t\(arch:[a-z0-9-]*\))$/\1/p' \

@@ -49,26 +49,33 @@ def entry(desktop, command, prefixes, required=True):
     if path is None or shutil.which(command) is None:
         if required:
             sys.exit(f'Missing default application: {desktop} ({command})')
-        return
+        return False
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     parser.read(path)
     app = parser['Desktop Entry']
     if app.get('Hidden', 'false').lower() == 'true' or app.get('Type') != 'Application':
-        sys.exit(f'Unusable default application: {desktop}')
+        if required:
+            sys.exit(f'Unusable default application: {desktop}')
+        return False
     mimes = [m for m in app.get('MimeType', '').split(';') if m.startswith(prefixes)]
     if not mimes:
-        sys.exit(f'No supported MIME types advertised by {desktop}')
+        if required:
+            sys.exit(f'No supported MIME types advertised by {desktop}')
+        return False
     for mime in mimes:
         print(f'{mime}={desktop};')
+    return True
 
 entry('io.github.celluloid_player.Celluloid.desktop', 'celluloid', ('audio/', 'video/', 'application/'))
 entry('sxiv.desktop', 'sxiv', ('image/',))
 entry('thunar.desktop', 'thunar', ('inode/directory',), required=False)
-# The browser (#240), for the web types only: Firefox also claims image, audio
-# and video types, which stay with the handlers above.
-entry('firefox.desktop', 'firefox',
-      ('x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', 'application/xhtml+xml'),
-      required=False)
+# The browser (#240), for the web types only: LibreWolf and Firefox also claim
+# other types (PDF, images, audio, video), which stay with their handlers.
+# LibreWolf (#595), else Firefox (aarch64, or an install from before #595),
+# never both.
+web = ('x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', 'application/xhtml+xml')
+entry('librewolf.desktop', 'librewolf', web, required=False) or \
+    entry('firefox.desktop', 'firefox', web, required=False)
 PY
 )
 

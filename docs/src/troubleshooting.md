@@ -131,7 +131,8 @@ tmux is an optional terminal workspace, not a graphical terminal emulator. Set
 
 - Run `dwm-default-apps status` to inspect the current default browser
 - Run `dwm-default-apps browsers` to list installed browser desktop files
-- Set one with `dwm-default-apps set-browser firefox.desktop`
+- Set one of those with `dwm-default-apps set-browser <desktop-id>`, for
+  example `librewolf.desktop` (`firefox.desktop` on aarch64)
 - Open Settings -> Defaults to inspect provider details, candidates, and the
   Restore Previous action
 - Ensure `xdg-utils` is installed so `xdg-settings`, `xdg-mime`, and `xdg-open`
