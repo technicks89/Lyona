@@ -139,6 +139,8 @@ while [ "$i" -lt 100 ]; do
 	sleep 0.05
 done
 DISPLAY=$display xprop -root >/dev/null
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+lyona_xvfb_match_screen "$display"
 
 DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 	XDG_RUNTIME_DIR=$runtime "$repo/dwm" >"$work/dwm.log" 2>&1 &

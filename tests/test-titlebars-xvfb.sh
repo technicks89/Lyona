@@ -206,6 +206,8 @@ while [ "$i" -lt 100 ] && ! xprop -root >/dev/null 2>&1; do
 	i=$((i + 1))
 	sleep 0.05
 done
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+"$repo/tests/xvfb-match-screen" "$display"
 xrandr --setmonitor LEFT 1024/270x768/200+0+0 screen >/dev/null
 xrandr --setmonitor RIGHT 1024/270x768/200+1024+0 none >/dev/null
 xdotool mousemove 500 400

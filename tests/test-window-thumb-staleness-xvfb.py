@@ -66,6 +66,7 @@ with tempfile.TemporaryDirectory(prefix='thumb-staleness-', dir=str(temp_root)) 
         pass_fds=(write_fd,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.close(write_fd)
     display = lyona_xvfb.read_display(read_fd)  # to its newline (#393)
+    lyona_xvfb.match_screen(display, xvfb)  # XLibre reports a 1280x1024 output (#599)
     env = {**os.environ, 'DISPLAY': display, 'HOME': str(base),
            'XDG_CONFIG_HOME': str(config), 'XDG_RUNTIME_DIR': str(runtime)}
     procs = [xvfb]

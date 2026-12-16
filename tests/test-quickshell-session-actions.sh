@@ -349,6 +349,8 @@ SH
 		}
 		sleep 0.02
 	done
+	# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+	lyona_xvfb_match_screen "$runtime_display"
 
 	# dwm runs its session scripts and theme-apply.sh from the developer
 	# override, the stubs above (Sync Sprint 12 S12-13).

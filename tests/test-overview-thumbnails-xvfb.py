@@ -168,6 +168,7 @@ with tempfile.TemporaryDirectory(prefix='overview-thumbs-', dir=str(temp_root)) 
         pass_fds=(write_fd,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.close(write_fd)
     display = lyona_xvfb.read_display(read_fd)  # to its newline (#393)
+    lyona_xvfb.match_screen(display, xvfb)  # XLibre reports a 1280x1024 output (#599)
     path_with_helper = '%s:%s' % (wrapper_dir, os.environ['PATH'])
     env = {
         **os.environ,

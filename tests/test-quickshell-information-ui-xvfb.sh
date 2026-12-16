@@ -47,6 +47,8 @@ case $display_number in
 	exit 1
 	;;
 esac
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+"$repo/tests/xvfb-match-screen" ":$display_number"
 
 # Sync Sprint 2 S2-06 (docs/sprints/completed/SYNC-SPRINT-2-SYSTEM-INFORMATION.md, upstream
 # cc96efd/#287): a pure information-view fixture (bounded 256-row mount

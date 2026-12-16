@@ -63,6 +63,8 @@ until DISPLAY=$display xprop -root >/dev/null 2>&1; do
 	[ "$i" -lt 100 ] || fail 'Xvfb did not start'
 	sleep 0.05
 done
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+lyona_xvfb_match_screen "$display"
 
 # The installed layout, and a user who never ran install-user: no
 # ~/.local/share/lyona at all.

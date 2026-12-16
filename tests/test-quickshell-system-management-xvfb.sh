@@ -27,6 +27,7 @@ if [ "$(id -u)" -eq 0 ] && [ "${DWM_SYSTEM_MANAGEMENT_XVFB_UNPRIVILEGED:-0}" != 
 		"$root_runner_work/state" "$fixture_repo/tests"
 	cp -a "$repo/config" "$repo/scripts" "$fixture_repo/"
 	cp "$repo/tests/lib.sh" "$fixture_repo/tests/lib.sh"
+	cp -p "$repo/tests/xvfb-match-screen" "$fixture_repo/tests/xvfb-match-screen"
 	mkdir -p "$fixture_repo/assets"
 	cp -a "$repo/assets/logo" "$fixture_repo/assets/logo"
 	cp "$repo/dwm" "$fixture_repo/dwm"
@@ -374,6 +375,8 @@ while [ "$i" -lt 100 ]; do
 	sleep 0.05
 done
 DISPLAY=$display xprop -root >/dev/null
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+lyona_xvfb_match_screen "$display"
 
 DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 	XDG_RUNTIME_DIR=$runtime DWM_AUTOSTART_NO_INPUT_WATCH=1 \

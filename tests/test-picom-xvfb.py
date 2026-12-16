@@ -96,7 +96,9 @@ def main():
             # To its newline: Xvfb writes it separately, and a pipe closed
             # before then makes Xvfb exit (#393).
             display = lyona_xvfb.read_display(read_fd, 10)
+            # Before the match: a failed match's cleanup stops this display's Picom.
             env["DISPLAY"] = display
+            lyona_xvfb.match_screen(display)  # XLibre reports a 1280x1024 output (#599)
 
             def helper(*args, success=True):
                 result = subprocess.run(
