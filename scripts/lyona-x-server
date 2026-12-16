@@ -87,11 +87,13 @@ Environment:
 EOF
 }
 
+# The commands it runs do not inherit the switch lock (fd 9): one that
+# outlived the helper would keep every later switch out.
 run_root() {
 	if [[ $EUID -eq 0 ]]; then
-		"$@"
+		"$@" 9<&-
 	else
-		sudo "$@"
+		sudo "$@" 9<&-
 	fi
 }
 
@@ -258,20 +260,42 @@ list_keys() { # [KEY]
 }
 
 # The keys this run added to pacman's keyring, deleted again when the switch
-# does not go ahead, so a refused or failed switch leaves no key behind.
+# does not go ahead, so a refused or failed switch leaves no key behind. A key
+# that cannot be deleted stays on the list, and is named with the command that
+# deletes it.
 new_keys=()
 forget_new_keys() {
 	local key
+	local -a kept=()
 	for key in "${new_keys[@]}"; do
-		run_root pacman-key --delete "$key" >/dev/null 2>&1 ||
-			warn "Could not delete the key $key from pacman's keyring; delete it with: sudo pacman-key --delete $key"
+		delete_key "$key" || kept+=("$key")
 	done
-	new_keys=()
+	new_keys=("${kept[@]}")
+}
+
+delete_key() { # FINGERPRINT
+	run_root pacman-key --delete "$1" >/dev/null 2>&1 && return 0
+	warn "Could not delete the key $1 from pacman's keyring; delete it with: sudo pacman-key --delete $1"
+	return 1
+}
+
+# The primary keys in a key file, read without importing it.
+file_fingerprints() { # FILE
+	local home status=0
+	home=$(mktemp -d) || return 1
+	gpg --homedir "$home" --batch --no-permission-warning --with-colons \
+		--show-keys "$1" 2>/dev/null | primary_fingerprints || status=$?
+	rm -rf -- "$home"
+	return "$status"
 }
 
 gpg_dir=
 import_key() {
 	local listing before after key primaries received_fp tmp
+	# The keys the import can add: the pinned one, and every key in a
+	# downloaded file. Known before the import, so a failed listing after it
+	# still deletes them all.
+	local -a candidates=()
 
 	info "Importing the XLibre package signing key..."
 	gpg_dir=$(pacman-conf GPGDir 2>/dev/null) || gpg_dir=/etc/pacman.d/gnupg
@@ -286,43 +310,53 @@ import_key() {
 		# The keyserver by full fingerprint; XLibre's own copy over HTTPS when
 		# the keyserver cannot be reached. Either way the fingerprint is
 		# checked below, before anything trusts the key.
+		candidates=("$KEY_FINGERPRINT")
 		if ! run_root pacman-key --recv-keys "$KEY_FINGERPRINT" --keyserver "$KEYSERVER"; then
 			warn "Could not receive the key from $KEYSERVER; trying $KEY_URL."
 			tmp=$(mktemp) || return 1
-			if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp" "$KEY_URL" ||
-				! run_root pacman-key --add "$tmp"; then
+			if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp" "$KEY_URL"; then
 				rm -f "$tmp"
 				err "Could not receive the XLibre signing key $KEY_FINGERPRINT."
+				return 1
+			fi
+			mapfile -t -O 1 candidates < <(file_fingerprints "$tmp" | grep -Fvx -e "$KEY_FINGERPRINT" || true)
+			if ! run_root pacman-key --add "$tmp"; then
+				rm -f "$tmp"
+				err "Could not import the XLibre signing key $KEY_FINGERPRINT."
 				# --add can have added some of the file's keys.
-				new_keys=("$KEY_FINGERPRINT")
-				if listing=$(list_keys); then
-					mapfile -t new_keys < <(primary_fingerprints <<<"$listing" | grep -Fvx -f <(printf '%s\n' "$before") || true)
-				fi
+				mapfile -t new_keys < <(printf '%s\n' "${candidates[@]}" | grep -Fvx -f <(printf '%s\n' "$before") || true)
 				forget_new_keys
 				return 1
 			fi
 			rm -f "$tmp"
 		fi
 		# What the import added: the pinned key, and anything else the file
-		# held, which is not kept.
-		listing=$(list_keys) || {
+		# held, which is not kept. Without a listing, every key it could have
+		# added.
+		if listing=$(list_keys); then
+			after=$(primary_fingerprints <<<"$listing")
+			mapfile -t new_keys < <({
+				printf '%s\n' "$after"
+				printf '%s\n' "${candidates[@]}"
+			} | sort -u | grep -Fvx -f <(printf '%s\n' "$before") || true)
+		else
 			err "Could not list the package signing keys after import."
-			new_keys=("$KEY_FINGERPRINT")
+			mapfile -t new_keys < <(printf '%s\n' "${candidates[@]}" | grep -Fvx -f <(printf '%s\n' "$before") || true)
 			forget_new_keys
 			return 1
-		}
-		after=$(primary_fingerprints <<<"$listing")
-		mapfile -t new_keys < <(grep -Fvx -f <(printf '%s\n' "$before") <<<"$after" || true)
-		for key in "${new_keys[@]}"; do
-			[[ $key != "$KEY_FINGERPRINT" ]] || continue
-			warn "The download also held the key $key, which is not XLibre's; deleting it."
-			run_root pacman-key --delete "$key" >/dev/null 2>&1 || true
-		done
-		if grep -Fxq "$KEY_FINGERPRINT" <<<"$after"; then
-			new_keys=("$KEY_FINGERPRINT")
-		else
-			new_keys=()
 		fi
+		local -a kept=()
+		for key in "${new_keys[@]}"; do
+			[[ -n $key ]] || continue
+			if [[ $key == "$KEY_FINGERPRINT" ]]; then
+				grep -Fxq "$key" <<<"$after" && kept+=("$key")
+				continue
+			fi
+			grep -Fxq "$key" <<<"$after" || continue
+			warn "The download also held the key $key, which is not XLibre's; deleting it."
+			delete_key "$key" || kept+=("$key")
+		done
+		new_keys=("${kept[@]}")
 	fi
 	# Exactly one primary key, whose fingerprint is the pinned one, in gpg's
 	# machine-readable listing.
@@ -444,7 +478,8 @@ restore_pacman_conf() {
 # yes; the transaction itself is still confirmed, unless noninteractive). It
 # upgrades the system with them (-Syu): add-repo synced the databases, and
 # installing from a synced database without upgrading is a partial upgrade.
-# The packages installed in place of dependencies stay dependencies.
+# The packages installed in place of dependencies stay dependencies. Fails
+# with 1 when the transaction fails, 2 when only the marking does.
 swap_packages() { # DEPENDENCY-NAMES -- TO...
 	local -a deps=() args=(-Syu --ask=4)
 	while (($# > 0)) && [[ $1 != -- ]]; do
@@ -453,15 +488,23 @@ swap_packages() { # DEPENDENCY-NAMES -- TO...
 	done
 	shift
 	[[ $noninteractive == 1 ]] && args+=(--noconfirm)
-	run_root pacman "${args[@]}" "$@" || return 1
-	if ((${#deps[@]} > 0)); then
-		run_root pacman -D --asdeps "${deps[@]}" >/dev/null ||
-			warn "Could not mark ${deps[*]} as dependencies; pacman -Qdt will not list them."
+	if (($# > 0)); then
+		run_root pacman "${args[@]}" "$@" || return 1
 	fi
+	mark_deps "${deps[@]}" || return 2
+}
+
+# Marks PACKAGE... as installed as dependencies.
+mark_deps() { # PACKAGE...
+	(($# > 0)) || return 0
+	run_root pacman -D --asdeps "$@" >/dev/null && return 0
+	err "Could not mark $* as installed as dependencies."
+	return 1
 }
 
 use_server() { # TARGET [--force]
 	local target=$1 force=false from to added=1 status before xorg_name xlibre_name reason want resumed=false
+	local meta_reason=''
 	local -a lines targets=() deps=() removals=()
 	local -A pairs=()
 	shift
@@ -494,6 +537,8 @@ use_server() { # TARGET [--force]
 			warn "Switching with the proprietary NVIDIA driver ($nvidia) installed (--force): untested by Lyona."
 			warn "If X does not start, log in on a console (Ctrl+Alt+F2) and run: sudo lyona-x-server use xorg"
 		fi
+		# After every check that can refuse the switch, before its first change.
+		lock_switch || return 1
 		status=0
 		add_repo || status=$?
 		case $status in
@@ -506,6 +551,7 @@ use_server() { # TARGET [--force]
 			err "pacman not found; lyona-x-server runs on Arch Linux only."
 			return 1
 		}
+		lock_switch || return 1
 	fi
 
 	if ! show_plan "$target"; then
@@ -516,7 +562,11 @@ use_server() { # TARGET [--force]
 	for line in "${lines[@]}"; do
 		read -r from to <<<"$line"
 		case $to in
-		+) removals+=("$from") ;;
+		+)
+			removals+=("$from")
+			meta_reason=explicit
+			pacman -Qqd -- "$from" >/dev/null 2>&1 && meta_reason=dep
+			;;
 		-) ;;
 		*)
 			targets+=("$to")
@@ -539,6 +589,17 @@ use_server() { # TARGET [--force]
 		resumed=true
 		info "Completing the X server switch that did not finish (from $switch_file)."
 		while read -r line xorg_name xlibre_name reason; do
+			# xlibre-meta, which the cut-off switch to Xorg removed: back on
+			# XLibre, it is installed again.
+			if [[ $line == meta ]]; then
+				reason=$xlibre_name
+				[[ -n $meta_reason ]] || meta_reason=$reason
+				if [[ $target == xlibre ]] && ! pacman -Qq -- xlibre-meta >/dev/null 2>&1; then
+					targets+=(xlibre-meta)
+					[[ $reason != dep ]] || deps+=(xlibre-meta)
+				fi
+				continue
+			fi
 			[[ $line == package && -n $xlibre_name ]] || continue
 			pairs[$xorg_name]="$xlibre_name $reason"
 			want=$xorg_name
@@ -548,12 +609,19 @@ use_server() { # TARGET [--force]
 			targets+=("$want")
 		done <"$switch_file"
 	fi
-	# The targets that replace dependencies stay dependencies.
+	# What replaces a dependency stays a dependency: the targets, and, after a
+	# cut-off switch, the replacements it did install (as explicit, since the
+	# marking comes after the transaction).
 	for xorg_name in "${!pairs[@]}"; do
 		read -r xlibre_name reason <<<"${pairs[$xorg_name]}"
 		want=$xorg_name
 		[[ $target == xorg ]] || want=$xlibre_name
-		[[ $reason == dep && " ${targets[*]} " == *" $want "* ]] && deps+=("$want")
+		[[ $reason == dep ]] || continue
+		if [[ " ${targets[*]} " == *" $want "* ]] ||
+			{ [[ $resumed == true ]] && pacman -Qq -- "$want" >/dev/null 2>&1 &&
+				! pacman -Qqd -- "$want" >/dev/null 2>&1; }; then
+			deps+=("$want")
+		fi
 	done
 
 	# The chosen server itself, when neither server's is installed: a switch
@@ -567,26 +635,39 @@ use_server() { # TARGET [--force]
 		targets+=("$server_package")
 	fi
 
-	if ((${#targets[@]} > 0)); then
+	if ((${#targets[@]} > 0 || ${#deps[@]} > 0)); then
+		# Recorded first: xlibre-meta's removal is part of the switch.
+		before=$(installed_family)
+		save_switch "$target" pairs "$meta_reason" || {
+			[[ $added != 0 ]] || undo_repo
+			return 1
+		}
 		# xlibre-meta depends on the packages being replaced: it goes first.
 		if ((${#removals[@]} > 0)); then
 			local -a remove_args=(-R)
 			[[ $noninteractive == 1 ]] && remove_args+=(--noconfirm)
 			run_root pacman "${remove_args[@]}" "${removals[@]}" || {
 				err "Could not remove ${removals[*]}; nothing was switched."
+				[[ $resumed == true ]] || clear_switch
 				return 1
 			}
 		fi
-		before=$(installed_family)
-		save_switch "$target" pairs || {
-			[[ $added != 0 ]] || undo_repo
+		status=0
+		swap_packages "${deps[@]}" -- "${targets[@]}" || status=$?
+		case $status in
+		0) ;;
+		2)
+			err "$(server_label "$target")'s packages are installed, but their dependency status is not restored."
+			err "The switch stays recorded; run it again to finish: sudo lyona-x-server use $target"
 			return 1
-		}
-		if ! swap_packages "${deps[@]}" -- "${targets[@]}"; then
+			;;
+		*)
 			swap_failed "$target" "$added" "$before" "$resumed"
 			return 1
-		fi
-		ok "$(server_label "$target") is installed. Log out and back in (or reboot) to start it."
+			;;
+		esac
+		((${#targets[@]} == 0)) ||
+			ok "$(server_label "$target") is installed. Log out and back in (or reboot) to start it."
 	fi
 	clear_switch
 
@@ -637,27 +718,55 @@ swap_failed() { # TARGET ADDED BEFORE RESUMED (installed_family before the swap)
 	err "The package switch stopped part-way: the installed X server is now \"$now\" ($(installed_family | tr '\n' ' '))."
 	err "Finish it with: sudo lyona-x-server use $target"
 	err "or go back with: sudo lyona-x-server use $previous"
+	[[ $(repo_state) != lyona ]] ||
+		warn "The XLibre repository and its signing key stay configured, since both need them."
 }
 
 # Records the switch to TARGET about to start: "target TARGET", then
 # "package XORG-NAME XLIBRE-NAME dep|explicit" per package swapped, from the
-# associative array named PAIRS (XORG-NAME -> "XLIBRE-NAME dep|explicit").
-save_switch() { # TARGET PAIRS
+# associative array named PAIRS (XORG-NAME -> "XLIBRE-NAME dep|explicit"), and
+# "meta xlibre-meta dep|explicit" when the switch removes xlibre-meta.
+save_switch() { # TARGET PAIRS [META-REASON]
 	local -n save_pairs=$2
 	local name tmp
 	tmp=$(mktemp) || return 1
-	{
+	# Written whole to a file beside the record, then renamed over it: a
+	# failed write leaves the record that was there.
+	if ! {
 		printf 'target %s\n' "$1"
+		[[ -z ${3:-} ]] || printf 'meta xlibre-meta %s\n' "$3"
 		for name in "${!save_pairs[@]}"; do
 			printf 'package %s %s\n' "$name" "${save_pairs[$name]}"
 		done | sort
-	} >"$tmp"
-	run_root install -D -m 0644 "$tmp" "$switch_file" || {
+	} >"$tmp" ||
+		! run_root install -D -m 0644 "$tmp" "$switch_file.new" ||
+		! run_root mv -fT -- "$switch_file.new" "$switch_file"; then
 		rm -f "$tmp"
+		run_root rm -f -- "$switch_file.new" 2>/dev/null || true
 		err "Could not record the switch in $switch_file; nothing was switched."
 		return 1
-	}
+	fi
 	rm -f "$tmp"
+}
+
+# One switch at a time, from its plan to its cleanup: another one could
+# replace or delete the record of a switch in progress. pacman's own lock
+# covers only its transactions. The lock file is opened for reading, which is
+# all flock needs, so this works whether or not the helper itself runs as
+# root.
+lock_switch() {
+	local lock=$switch_file.lock
+	if [[ ! -e $lock ]]; then
+		run_root install -D -m 0644 /dev/null "$lock" || {
+			err "Could not create $lock."
+			return 1
+		}
+	fi
+	exec 9<"$lock" || return 1
+	flock -n 9 || {
+		err "Another lyona-x-server switch is running; wait for it to finish."
+		return 1
+	}
 }
 
 clear_switch() {

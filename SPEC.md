@@ -352,10 +352,13 @@ counterpart. A package keeps its dependency status after the switch. A
 driver with no counterpart must stop the switch before any package changes.
 A transaction that fails before pacman removes anything must leave the
 previous server. A switch that is refused or fails that way must remove the
-repository section and the keys it added. The switch must be recorded before
-its transaction, so that one cut off part-way can be finished or undone whole,
-dependency status included, by running the switch again in either direction,
-which `status` points to. The repository stays for that. With a proprietary
+repository section and the keys it added. The switch, `xlibre-meta`'s removal
+included, must be recorded before it starts, written whole or not at all, so
+that one cut off part-way can be finished or undone whole, dependency status
+included (for packages the cut-off transaction installed too), by running the
+switch again in either direction, which `status` points to. The record is
+deleted only once that succeeds, and the repository and key stay for it. One
+switch runs at a time. With a proprietary
 NVIDIA driver installed, the switch to XLibre must be refused unless forced.
 Switching back to Xorg must remove the repository section lyona wrote, and
 only that one. It keeps the key, which stays trusted until the user deletes

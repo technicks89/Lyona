@@ -29,7 +29,8 @@ EOF
 # The state: installed (NAME dep|explicit per line), xorg.sync and
 # xlibre.sync (the repositories' packages), keyring (FINGERPRINT per line),
 # and flags: fail-swap, fail-partway, fail-sync, no-keyserver, wrong-key,
-# no-lsign, extra-key, two-primaries, fail-backup, fail-restore.
+# no-lsign, extra-key, two-primaries, fail-backup, fail-restore, fail-record,
+# no-delete-extra, list-fails-after, fail-asdeps.
 cat >"$bin/pacman" <<'EOF'
 #!/bin/bash
 state=${LYONA_TEST_STATE:?}
@@ -91,6 +92,7 @@ case $1 in
 	for target; do remove "$target"; done
 	;;
 -D)
+	[[ ! -e $state/fail-asdeps ]] || exit 1
 	shift 2
 	for target; do
 		remove "$target"
@@ -118,6 +120,7 @@ case $1 in
 	;;
 --lsign-key) [[ ! -e $state/no-lsign ]] ;;
 --delete)
+	[[ ! -e $state/no-delete-extra || $2 != BBBB* ]] || exit 1
 	grep -v -x -e "$2" "$state/keyring" >"$state/keyring.new" || true
 	mv "$state/keyring.new" "$state/keyring"
 	;;
@@ -127,8 +130,17 @@ EOF
 cat >"$bin/gpg" <<'EOF'
 #!/bin/bash
 state=${LYONA_TEST_STATE:?}
+key() { printf 'pub:-:255:22:%s:1781921437::::\nfpr:::::::::%s:\n' "${1: -16}" "$1"; }
+# A downloaded key file, read without importing it.
+if [[ " $* " == *' --show-keys '* ]]; then
+	if [[ -e $state/wrong-key ]]; then key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA; else key 0C92313001CFCA27627B9098B97F7C613F359424; fi
+	[[ ! -e $state/extra-key ]] || key BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+	exit 0
+fi
 want=${*: -1}
 [[ $want == --list-keys ]] && want=
+# The whole keyring cannot be listed once a key is in it.
+[[ -n $want || ! -e $state/list-fails-after || ! -s $state/keyring ]] || exit 2
 while read -r fpr; do
 	[[ -n $fpr ]] || continue
 	[[ -z $want || ${fpr^^} == "${want^^}" || -e $state/wrong-key ]] || continue
@@ -139,12 +151,15 @@ while read -r fpr; do
 done <"$state/keyring"
 EOF
 
-# install, failing on request for the pacman.conf backup (fail-backup) or for
-# restoring it (fail-restore).
+# install, failing on request for the pacman.conf backup (fail-backup), for
+# restoring it (fail-restore), or for the switch record (fail-record).
 cat >"$bin/install" <<'EOF'
 #!/bin/bash
 state=${LYONA_TEST_STATE:?}
-case ${*: -1} in *.lyona-backup-*) [[ ! -e $state/fail-backup ]] || exit 1 ;; esac
+case ${*: -1} in
+*.lyona-backup-*) [[ ! -e $state/fail-backup ]] || exit 1 ;;
+*/x-server-switch.new) [[ ! -e $state/fail-record ]] || exit 1 ;;
+esac
 case ${*: -2:1} in *.lyona-backup-*) [[ ! -e $state/fail-restore ]] || exit 1 ;; esac
 exec /usr/bin/install "$@"
 EOF
@@ -301,6 +316,7 @@ for driver in nvidia-utils nvidia-580xx-utils nvidia-470xx-utils; do
 	fi
 	assert_contains "$state/out" "($driver) is installed"
 	assert_contains "$state/out" 'use xlibre --force'
+	[[ ! -e $state/lib ]] || fail "the refusal with $driver created the switch state"
 	cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail "the refusal with $driver changed pacman.conf"
 	[[ ! -s $state/keyring ]] || fail "the refusal with $driver imported the key"
 	no_backup "the refusal with $driver"
@@ -384,6 +400,83 @@ installed_has 'xlibre-xserver-xvfb dep' || fail 'finishing did not keep Xvfb a d
 ! grep -q '^xorg-server' "$state/installed" || fail 'finishing left Xorg packages'
 [[ ! -e $state/lib/x-server-switch ]] || fail 'the finished switch left its record'
 
+# Cut off after XLibre's Xvfb was installed (as explicit: the marking comes
+# after the transaction): finishing gives it back its dependency status, also
+# with nothing left to install.
+new_case swap-partway-installed
+touch "$state/fail-partway"
+run use xlibre || true
+rm "$state/fail-partway"
+grep -v '^xorg-server-xvfb ' "$state/installed" >"$state/installed.new"
+mv "$state/installed.new" "$state/installed"
+echo 'xlibre-xserver-xvfb explicit' >>"$state/installed"
+run use xlibre || fail "use xlibre did not finish: $(cat "$state/out")"
+installed_has 'xlibre-xserver-xvfb dep' || fail "an installed replacement did not get its dependency status back: $(cat "$state/installed")"
+[[ ! -e $state/lib/x-server-switch ]] || fail 'the finished switch left its record'
+
+# The dependency marking fails: said, and the record kept until a rerun
+# finishes it.
+new_case asdeps-fails
+touch "$state/fail-asdeps"
+if run use xlibre; then
+	fail 'use xlibre reported success though the dependency marking failed'
+fi
+assert_contains "$state/out" 'dependency status is not restored'
+assert_line "$state/lib/x-server-switch" 'target xlibre'
+rm "$state/fail-asdeps"
+run use xlibre || fail "the rerun did not finish the marking: $(cat "$state/out")"
+installed_has 'xlibre-xserver-xvfb dep' || fail 'the rerun did not mark Xvfb a dependency'
+[[ ! -e $state/lib/x-server-switch ]] || fail 'the finished switch left its record'
+
+# A record that cannot be rewritten: the one there stays whole.
+new_case record-kept
+touch "$state/fail-partway"
+run use xlibre || true
+rm "$state/fail-partway"
+cp "$state/lib/x-server-switch" "$state/record-before"
+touch "$state/fail-record"
+if run use xorg; then
+	fail 'use xorg went ahead without recording the switch'
+fi
+cmp -s "$state/lib/x-server-switch" "$state/record-before" || fail 'a failed write damaged the switch record'
+
+# One switch at a time.
+new_case locked
+mkdir -p "$state/lib"
+: >"$state/lib/x-server-switch.lock"
+flock "$state/lib/x-server-switch.lock" sleep 30 &
+holder=$!
+for _ in $(seq 50); do
+	! flock -n "$state/lib/x-server-switch.lock" true 2>/dev/null || {
+		sleep 0.1
+		continue
+	}
+	break
+done
+if run use xlibre; then
+	fail 'use xlibre ran beside another switch'
+fi
+kill "$holder" 2>/dev/null || true
+wait "$holder" 2>/dev/null || true
+assert_contains "$state/out" 'Another lyona-x-server switch is running'
+cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'a locked-out switch changed pacman.conf'
+
+# A switch to Xorg that removed xlibre-meta and then failed: recorded, and
+# back on XLibre it is installed again.
+new_case meta-recorded
+run use xlibre || fail 'use xlibre failed for the meta-record case'
+echo 'xlibre-meta explicit' >>"$state/installed"
+touch "$state/fail-swap"
+if run use xorg; then
+	fail 'use xorg succeeded though pacman failed'
+fi
+! installed_has 'xlibre-meta explicit' || fail 'xlibre-meta was not removed first'
+assert_line "$state/lib/x-server-switch" 'meta xlibre-meta explicit'
+rm "$state/fail-swap"
+run use xlibre || fail "use xlibre did not finish after the failed switch: $(cat "$state/out")"
+installed_has 'xlibre-meta explicit' || fail "xlibre-meta did not come back: $(cat "$state/installed")"
+[[ ! -e $state/lib/x-server-switch ]] || fail 'the finished switch left its record'
+
 # ── the key: the fingerprint is checked, a mismatch is not trusted ───────
 
 new_case wrong-key
@@ -420,6 +513,32 @@ touch "$state/no-keyserver" "$state/extra-key"
 run use xlibre || fail "use xlibre failed with an extra key in the download: $(cat "$state/out")"
 [[ $(cat "$state/keyring") == "$fingerprint" ]] || fail "the extra key was kept: $(cat "$state/keyring")"
 assert_contains "$state/out" 'which is not XLibre'"'"'s; deleting it'
+# Its deletion fails: said, with the command, and not claimed as done.
+new_case extra-key-kept
+touch "$state/no-keyserver" "$state/extra-key" "$state/no-delete-extra"
+run use xlibre || fail "use xlibre failed when an extra key could not be deleted: $(cat "$state/out")"
+assert_contains "$state/out" 'Could not delete the key BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
+assert_contains "$state/out" 'sudo pacman-key --delete BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
+# The switch is then refused: the extra key is tried again, beside XLibre's.
+new_case extra-key-refused
+touch "$state/no-keyserver" "$state/extra-key" "$state/no-delete-extra"
+echo 'xf86-video-legacy explicit' >>"$state/installed"
+if run use xlibre; then
+	fail 'use xlibre went ahead with a driver XLibre has no counterpart for'
+fi
+[[ $(grep -c '^pacman-key --delete BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB$' "$state/calls.log") == 2 ]] ||
+	fail "the extra key was not tried again when the switch was refused: $(grep -- '--delete' "$state/calls.log")"
+! grep -Fxq "$fingerprint" "$state/keyring" || fail 'the refused switch left XLibre'"'"'s key'
+# The keyring cannot be listed after the import: every key the download held
+# is deleted, read from the file before it was imported.
+new_case list-fails-after
+touch "$state/no-keyserver" "$state/extra-key" "$state/list-fails-after"
+if run use xlibre; then
+	fail 'use xlibre went ahead though the keyring could not be listed after import'
+fi
+assert_contains "$state/out" 'Could not list the package signing keys after import'
+[[ ! -s $state/keyring ]] || fail "keys were left after a failed listing: $(cat "$state/keyring")"
+cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'a failed listing still added the repository'
 # Neither: refused, nothing changed.
 new_case no-key-at-all
 touch "$state/no-keyserver" "$state/no-curl"
@@ -438,11 +557,10 @@ fi
 # The switch cannot be recorded (a full or read-only /var): it does not go
 # ahead, and takes back the repository and key it added.
 new_case no-record
-state_dir="$state/pacman.conf/lib"
+touch "$state/fail-record"
 if run use xlibre; then
 	fail 'use xlibre went ahead without recording the switch'
 fi
-state_dir=
 assert_contains "$state/out" 'Could not record the switch'
 cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'the repository was left when the switch could not be recorded'
 [[ ! -s $state/keyring ]] || fail 'the key was left when the switch could not be recorded'
@@ -522,6 +640,7 @@ if run use xlibre; then
 	fail 'use xlibre went ahead on aarch64'
 fi
 assert_contains "$state/out" 'XLibre publishes no aarch64 packages'
+[[ ! -e $state/lib ]] || fail 'a refusal on aarch64 created the switch state (and so needed root)'
 if run add-repo; then
 	fail 'add-repo went ahead on aarch64'
 fi

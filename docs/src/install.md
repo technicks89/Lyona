@@ -754,13 +754,17 @@ cases lyona takes back what it set up for the switch: the repository section,
 and the signing key when this switch imported it.
 
 Before the transaction, lyona records what it replaces in
-`/var/lib/lyona/x-server-switch`. A transaction cut off part-way (power lost,
-a full disk) can leave packages of both servers, or neither. On the console,
-`lyona-x-server status` then reports the unfinished switch. Run
-`sudo lyona-x-server use xlibre` to finish it, or `sudo lyona-x-server use xorg`
-to go back. Either one installs every recorded package on the side you choose,
-with its dependency status, and deletes the record once it succeeds. The
-repository stays configured until then, since both need it.
+`/var/lib/lyona/x-server-switch`, `xlibre-meta` included when the switch
+removes it. A transaction cut off part-way (power lost, a full disk) can leave
+packages of both servers, or neither. On the console, `lyona-x-server status`
+then reports the unfinished switch. Run `sudo lyona-x-server use xlibre` to
+finish it, or `sudo lyona-x-server use xorg` to go back. Either one installs
+every recorded package missing on the side you choose and restores each one's
+dependency status, also for packages the cut-off transaction did install. It
+deletes the record once all of that succeeds; if only the dependency marking
+fails, the record stays for another run. The repository and its signing key
+stay configured until then, since both need them. Only one switch runs at a
+time: a second one, started meanwhile, stops with a message.
 
 Log out and back in, or reboot, after a switch: the running server is the old
 one until it restarts.
