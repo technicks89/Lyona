@@ -338,9 +338,16 @@ later package is signature-checked, backs up `pacman.conf` before editing it,
 and restores that backup if any step fails. Apart from XLibre's (below), it
 must not enable any other third-party repository.
 
-The X server is Arch's Xorg by default. On x86_64 Arch, the user may choose
-XLibre instead, through `scripts/lyona-x-server` or the installer's
-`--x-server xlibre`, which are always explicit (#599). Choosing it adds
+On x86_64 Arch, a new install's X server is XLibre (#599), and Xorg with a
+proprietary NVIDIA driver; `lyona-x-server default` names it. The image's
+summary, the installer's `--x-server xorg|xlibre` and `scripts/lyona-x-server`
+choose either explicitly. When the installer's XLibre is only the default
+and its repository or key cannot be set up, the install must fall back to
+Xorg and say so, unless part of XLibre was installed, which it must keep and
+say how to finish or undo; `--x-server xlibre` that fails stops the install.
+The image falls back to Xorg whether XLibre was its default or chosen, since
+its disk is already installed by then, and lists that on its closing screen.
+Using XLibre adds
 XLibre's `[xlibre-stable]` repository at the end of `pacman.conf`, after
 backing it up. The signing key must be checked against its pinned full
 fingerprint, in gpg's machine-readable listing, before it is locally signed.
@@ -364,8 +371,9 @@ Switching back to Xorg must remove the repository section lyona wrote, and
 only that one. It keeps the key, which stays trusted until the user deletes
 it, and says how. Without an explicit choice, the installer and updates keep
 the installed server, XLibre being installed when its server package is, and
-the package map names that server's packages. aarch64
-stays on Xorg, since XLibre publishes no aarch64 packages.
+the package map names that server's packages; only a system with no X server
+gets the default. aarch64 stays on Xorg, since XLibre publishes no aarch64
+packages.
 
 The `linux-cachyos` kernel is a separate opt-in on top of that approval. When
 it is installed, the installer must make it bootable through the bootloader

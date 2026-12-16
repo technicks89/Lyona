@@ -105,10 +105,12 @@ Options:
                          for it. Implies --enable-cachyos-repos.
   --skip-grub-theme      Install the GRUB theme files but leave the bootloader
                          configuration untouched.
-  --x-server xorg|xlibre The X server: Arch's Xorg (the default), or XLibre,
-                         a fork of it, from its own signed repository
-                         (x86_64 only). Without the option the installed one
-                         is kept. lyona-x-server switches either way later.
+  --x-server xorg|xlibre The X server: XLibre, a fork of Xorg, from its own
+                         signed repository (x86_64 only), or Arch's Xorg.
+                         Without the option the installed one is kept; a
+                         system with none gets XLibre on x86_64 (Xorg with a
+                         proprietary NVIDIA driver, and on aarch64).
+                         lyona-x-server switches either way later.
   --x-server-force       With --x-server xlibre, switch even with a
                          proprietary NVIDIA driver installed (untested).
   --switch-to-networkmanager
@@ -362,12 +364,26 @@ if [[ $X_SERVER_FORCE == true && $X_SERVER != xlibre ]]; then
 	exit 1
 fi
 # The package map names the chosen server's packages, in the summary too.
-# Without a choice, the installed server's, looked up once here rather than
-# by every profile that names one.
+# Without a choice, lyona-x-server's default, looked up once here rather than
+# by every profile that names one: the installed server, else XLibre on
+# x86_64 (Xorg with a proprietary NVIDIA driver). XLibre as that default,
+# with no server installed yet, is set up by setup_x_server like a choice,
+# but its failure falls back to Xorg instead of stopping the install.
+X_SERVER_DEFAULT=false
+# Xorg as the default of a system with no X server: the proprietary NVIDIA
+# driver's, which the summary says.
+X_SERVER_NVIDIA=false
 if [[ -n $X_SERVER ]]; then
 	export LYONA_X_SERVER=$X_SERVER
-elif is_arch_family && [[ $ARCH == x86_64 ]] && pacman -Qq xlibre-xserver >/dev/null 2>&1; then
-	export LYONA_X_SERVER=xlibre
+elif is_arch_family && [[ $ARCH == x86_64 ]]; then
+	LYONA_X_SERVER=$("$REPO_DIR/scripts/lyona-x-server" default 2>/dev/null) || LYONA_X_SERVER=xorg
+	[[ $LYONA_X_SERVER == xlibre ]] || LYONA_X_SERVER=xorg
+	export LYONA_X_SERVER
+	if [[ $LYONA_X_SERVER == xlibre ]] && ! pacman -Qq xlibre-xserver >/dev/null 2>&1; then
+		X_SERVER_DEFAULT=true
+	elif [[ $LYONA_X_SERVER == xorg && $("$REPO_DIR/scripts/lyona-x-server" status 2>/dev/null) == *'x-server: none'* ]]; then
+		X_SERVER_NVIDIA=true
+	fi
 else
 	export LYONA_X_SERVER=xorg
 fi
@@ -820,9 +836,8 @@ installed_x_server() {
 }
 
 # The X server the install leaves: what --x-server asked for, else the one
-# installed, Xorg on a new system. The same rule as the package map, which
-# reads LYONA_X_SERVER: XLibre is installed when its server, xlibre-xserver,
-# is (an XLibre Xvfb alone does not make it the server).
+# installed, XLibre on a new x86_64 system (lyona-x-server default). The
+# package map reads the same LYONA_X_SERVER.
 x_server_planned() {
 	printf '%s\n' "${LYONA_X_SERVER:-xorg}"
 }
@@ -834,7 +849,11 @@ x_server_planned() {
 setup_x_server() {
 	local -a args
 	local noninteractive=0
-	[[ -n $X_SERVER ]] || return 0
+	if [[ -z $X_SERVER ]]; then
+		[[ $X_SERVER_DEFAULT == true ]] || return 0
+		setup_default_x_server
+		return 0
+	fi
 	# Only a system with XLibre's packages has anything to switch back.
 	if [[ $X_SERVER == xorg && $(installed_x_server) != xlibre && $(installed_x_server) != mixed ]]; then
 		return 0
@@ -847,6 +866,27 @@ setup_x_server() {
 		err "The X server could not be switched to $X_SERVER; nothing of lyona's was installed."
 		exit 1
 	fi
+}
+
+# XLibre as the default of a system with no X server: set up as a choice is,
+# but a failure (its repository or key unreachable, say) installs Xorg
+# instead, and says how to switch later. lyona-x-server takes back what it
+# added. If any of XLibre's packages did get installed (a transaction cut off
+# part-way), Xorg's would conflict with them: the install goes on with
+# XLibre, whose packages it installs, and says how to finish or undo.
+setup_default_x_server() {
+	local noninteractive=0
+	[[ $NON_INTERACTIVE != true ]] || noninteractive=1
+	info "Setting up XLibre, the default X server (Xorg instead: --x-server xorg)..."
+	if LYONA_X_SERVER_NONINTERACTIVE=$noninteractive "$REPO_DIR/scripts/lyona-x-server" use xlibre; then
+		return 0
+	fi
+	if [[ $("$REPO_DIR/scripts/lyona-x-server" status 2>/dev/null) != *'x-server: none'* ]]; then
+		warn "XLibre's setup did not finish; the install goes on with XLibre. Finish it with: sudo lyona-x-server use xlibre (or go back: sudo lyona-x-server use xorg)"
+		return 0
+	fi
+	export LYONA_X_SERVER=xorg
+	warn "XLibre could not be set up; installing Xorg instead. To switch later: sudo lyona-x-server use xlibre"
 }
 
 setup_cachyos() {
@@ -1100,7 +1140,9 @@ print_install_summary() {
 	fi
 	if is_arch_family && [[ $ARCH == x86_64 ]]; then
 		if [[ $(x_server_planned) == xlibre ]]; then
-			printf '  X server: XLibre, from its own signed repository [xlibre-stable] (switch back: sudo lyona-x-server use xorg)\n'
+			printf '  X server: XLibre, from its own signed repository [xlibre-stable] (Xorg: --x-server xorg, or sudo lyona-x-server use xorg later)\n'
+		elif [[ $X_SERVER_NVIDIA == true ]]; then
+			printf '  X server: Xorg, with the proprietary NVIDIA driver (XLibre, untested with it: --x-server xlibre --x-server-force)\n'
 		else
 			printf '  X server: Xorg (XLibre: --x-server xlibre, or lyona-x-server use xlibre later)\n'
 		fi

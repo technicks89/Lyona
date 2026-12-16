@@ -36,6 +36,15 @@ its own, explicitly worded polkit action.
 
 ## Hardening Notes
 
+- **2026-12-15** — XLibre is the X server of a new x86_64 install (#599), so
+  such an install trusts the XLibre for Arch Linux maintainers' key from the
+  start, with the same pinned fingerprint and checks as the opt-in below. The
+  image adds the repository and key to the new system before its GPU drivers,
+  so XLibre's own driver packages (`xlibre-video-amdgpu`) come from it; Mesa,
+  Vulkan and NVIDIA's packages still come from Arch. Choosing Xorg at the summary, or
+  `--x-server xorg`, adds neither; a proprietary NVIDIA driver, and aarch64,
+  get Xorg. A system that already has an X server, and every update, keeps
+  it: no update adds the repository or the key.
 - **2026-12-15** — XLibre as an opt-in X server (#599): choosing it makes
   pacman trust a second third-party signer, the XLibre for Arch Linux
   maintainers' key, for a server that runs as root under `Xorg.wrap` when a

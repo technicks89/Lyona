@@ -338,6 +338,32 @@ ask_nvidia_case 1 'proprietary 580xx legacy driver (from CachyOS, or built from 
 ask_nvidia_case 0 'nouveau (no packaged NVIDIA driver supports this GPU)' \
 	'nvidia (proprietary, recommended)' 06c0
 
+# The X server (#599): XLibre on x86_64 without asking, Xorg when chosen under
+# "Change an answer...", with the proprietary NVIDIA driver, and on aarch64,
+# whatever was chosen; the summary says which.
+x_server_case() { # WANT-SERVER WANT-SUMMARY MACHINE NVIDIA-OPT-IN [GUM-CHOICE: asked]
+	local want=$1 summary=$2 machine=$3 nvidia=$4 asked=${5+yes} choice=${5:-} got
+	got=$(FAKE_GUM_CHOICE="$choice" PATH="$work/nvidia-bin:$PATH" ARCH="$machine" \
+		LYONA_INSTALL_LIB=1 LYONA_UI_LIB="$repo/archiso/airootfs/root/lyona-ui.sh" \
+		LYONA_NVIDIA_LIB="$nvidia_lib" \
+		bash -c '. "$1"; NVIDIA_OPT_IN=$2; [[ -z $3 ]] || ask_x_server; printf "%s|%s" "$(x_server)" "$(x_server_summary)"' \
+		sh "$repo/archiso/airootfs/root/lyona-install.sh" "$nvidia" "$asked")
+	[[ $got == "$want|$summary" ]] ||
+		fail "the X server on $machine (NVIDIA opt-in $nvidia, answer '$choice') gave '$got', expected '$want|$summary'"
+}
+x_server_case xlibre 'XLibre (recommended)' x86_64 0
+x_server_case xorg Xorg x86_64 0 Xorg
+x_server_case xlibre 'XLibre (recommended)' x86_64 0 'XLibre (recommended)'
+# A dismissed prompt keeps the answer there was.
+x_server_case xlibre 'XLibre (recommended)' x86_64 0 ''
+x_server_case xorg 'Xorg (with the proprietary NVIDIA driver)' x86_64 1
+x_server_case xorg 'Xorg (with the proprietary NVIDIA driver)' x86_64 1 OK
+x_server_case xorg 'Xorg (XLibre has no aarch64 packages)' aarch64 0
+# The answer reaches the postinstall.
+# shellcheck disable=SC2016 # the literal text in the wizard
+grep -Fq 'LYONA_X_SERVER=$(x_server)' "$repo/archiso/airootfs/root/lyona-install.sh" ||
+	fail 'the wizard does not pass the X server to the postinstall'
+
 awk '
 	/^\[multilib\]$/ { found = 1; next }
 	found && /^Include = \/etc\/pacman.d\/mirrorlist$/ { ok = 1 }

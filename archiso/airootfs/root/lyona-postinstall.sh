@@ -485,6 +485,23 @@ install_legacy_nvidia_driver() {
 	return 0
 }
 
+# XLibre, the wizard's X server unless Xorg was chosen (#599): its signed
+# repository and key, added to the new system before the GPU drivers, which
+# then come from it (the package map names XLibre's drivers). The helper runs
+# from a copy in the new system's /root, removed after; install.sh installs
+# its own. A no-op with Xorg.
+setup_x_server_repo() {
+	local helper=/root/lyona-x-server status=0
+	if [[ ${LYONA_X_SERVER:-xorg} != xlibre ]]; then
+		printf 'lyona-postinstall: the X server is Xorg.\n'
+		return 0
+	fi
+	install -Dm755 "$REPO_SRC/scripts/lyona-x-server" "$TARGET$helper" || return 1
+	arch-chroot "$TARGET" env LYONA_X_SERVER_NONINTERACTIVE=1 "$helper" add-repo || status=$?
+	rm -f -- "$TARGET$helper"
+	return "$status"
+}
+
 install_gpu_drivers() {
 	if ! command -v lspci >/dev/null 2>&1; then
 		printf 'lyona-postinstall: lspci not found; skipping GPU driver detection.\n'
@@ -702,7 +719,7 @@ export -f note_warning dwm_packages dwm_x86_64_only dwm_aarch64_only add_cachyos
 	check_mirror_dns trust_alarm_keyring keep_vmlinuz_linux add_firmware_boot_entry use_display_console \
 	install_snapdragon_support \
 	installed_kernels lyona_nvidia_branch nvidia_gpu_branch install_nvidia_driver \
-	install_legacy_nvidia_driver install_gpu_drivers set_wifi_country \
+	install_legacy_nvidia_driver setup_x_server_repo install_gpu_drivers set_wifi_country \
 	install_boot_splash splash_in_initramfs \
 	install_networkmanager setup_swap_if_needed install_qemu_guest_utils install_yay
 
@@ -744,11 +761,11 @@ fi
 # Every run_logged step below, the yay and install.sh ones too (Sync Sprint 16
 # R16-29). lyona-upgrade-all, Topgrade's replacement (#569), comes with
 # install.sh's build, so it has no step of its own.
-set_total_steps 12
+set_total_steps 13
 # aarch64 adds five, the indented run_logged calls below: the kernel copy GRUB
 # boots, Arch Linux ARM's keys, the firmware boot entry, the console on the
 # display, and the Snapdragon X laptop's device tree (a no-op elsewhere).
-[[ $MACHINE_ARCH != aarch64 ]] || set_total_steps 17
+[[ $MACHINE_ARCH != aarch64 ]] || set_total_steps 18
 # From the first step (#266): what a failure before install.sh leaves.
 LYONA_RECOVER_HINT="The base Arch system is installed on $TARGET; lyona's own steps did not finish. Choose Retry to run them again."
 # The CachyOS step first: the new system's pacman.conf already lists the CachyOS
@@ -773,6 +790,22 @@ if [[ $MACHINE_ARCH == aarch64 ]]; then
 	if ! run_logged "Setting up a Snapdragon X laptop..." install_snapdragon_support; then
 		note_warning "The Snapdragon X laptop's device tree or firmware was not set up; it may not boot or lack sound and graphics." >/dev/null
 	fi
+fi
+# The wizard's answer; run on its own, the same default: XLibre, and Xorg
+# with the proprietary NVIDIA driver and on aarch64. If XLibre's repository
+# cannot be added: Xorg, said, so install.sh does not try again.
+case $MACHINE_ARCH:${LYONA_X_SERVER:-} in
+x86_64:xlibre | x86_64:xorg) ;;
+x86_64:)
+	LYONA_X_SERVER=xlibre
+	[[ ${LYONA_NVIDIA_DRIVER:-} != 1 ]] || LYONA_X_SERVER=xorg
+	;;
+*) LYONA_X_SERVER=xorg ;;
+esac
+export LYONA_X_SERVER
+if ! run_logged "Setting up the X server..." setup_x_server_repo; then
+	LYONA_X_SERVER=xorg
+	note_warning "XLibre's repository could not be added; the new system uses Xorg. To switch later: sudo lyona-x-server use xlibre" >/dev/null
 fi
 run_logged "Installing GPU drivers..." install_gpu_drivers
 run_logged "Configuring NetworkManager..." install_networkmanager
@@ -838,13 +871,18 @@ if [[ -r /etc/lyona-iso-release ]]; then
 fi
 install -Dm644 /etc/lyona-iso-release "$TARGET/etc/lyona-iso-release" 2>/dev/null || true
 
+# The X server chosen above, by name: install.sh's own default would switch a
+# system that fell back to Xorg. aarch64 has no choice to pass.
+x_server_arg=
+[[ $MACHINE_ARCH != x86_64 ]] || x_server_arg=" --x-server $LYONA_X_SERVER"
+
 # install.sh's own warnings, from what it adds to the log.
 log_mark=$(wc -l <"$LOG_FILE" 2>/dev/null || printf '0')
 # It downloads the whole desktop: shown beside the elapsed time (#291).
 LYONA_STEP_EXPECT="usually 5-30 minutes"
 run_logged "Running install.sh --profile full as $target_user..." \
 	arch-chroot "$TARGET" su - "$target_user" -c \
-	"cd \"\$HOME/$checkout_rel\" && env LYONA_SOURCE=iso LYONA_COMMIT=$iso_commit ./install.sh --non-interactive --profile full --skip-yay"
+	"cd \"\$HOME/$checkout_rel\" && env LYONA_SOURCE=iso LYONA_COMMIT=$iso_commit ./install.sh --non-interactive --profile full --skip-yay$x_server_arg"
 
 rm -f -- "$install_sudoers" "$install_sudoers_tmpfiles"
 # The first keys, shown once at the first login (#295): the session's autostart
