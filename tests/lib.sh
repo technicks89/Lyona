@@ -239,6 +239,9 @@ if [ -z "${LYONA_TEST_ISOLATED:-}" ]; then
 		unset DISPLAY XAUTHORITY
 	fi
 	unset WAYLAND_DISPLAY
+	# Over SSH as on the desktop: lyona-update skips pkexec and its runtime
+	# check over SSH (#609). A test that wants SSH sets these for what it runs.
+	unset SSH_CONNECTION SSH_CLIENT SSH_TTY
 	# C.UTF-8, not the caller's locale (see the Makefile).
 	unset LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION LANGUAGE
 	LANG=C.UTF-8

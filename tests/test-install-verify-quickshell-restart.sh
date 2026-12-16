@@ -148,10 +148,11 @@ sed -n -e '/^runtime_quickshell() {$/,/^}$/p' -e '/^runtime_verify() {$/,/^}$/p'
 	"$caller/bin/lyona-install-verify.sh" >"$probe"
 grep -q '^runtime_verify() {$' "$probe" || fail 'runtime_verify was not found'
 
-# The new shells start as the instance the check runs in: display :7, session c1.
+# The new shells start as the instance the check runs in: display :7, session c1
+# (RUNTIME_DISPLAY, set empty, runs it with none).
 runtime_check() { # STARTS
 	# shellcheck disable=SC2016 # expanded by the inner shell
-	env PATH="$work/stub-bin:$PATH" DISPLAY=:7 XDG_SESSION_ID=c1 STUB_STATE="$state" \
+	env PATH="$work/stub-bin:$PATH" DISPLAY="${RUNTIME_DISPLAY-:7}" XDG_SESSION_ID=c1 STUB_STATE="$state" \
 		STUB_QS="$work/qs/quickshell" STUB_STARTS="$1" DWM_DEV_SYNC_SKIP_RUNTIME=0 sh -c '
 		set -eu
 		. "$1"
@@ -229,5 +230,30 @@ grep -Fq 'could not list the running Quickshell' "$output" ||
 	fail "the failed listing was not reported: $(cat "$output")"
 [ "$(grep -c . "$state/pids")" = 1 ] || fail 'the check restarted a shell it could not list'
 stop_all
+
+# #609: over SSH the check defers: it neither restarts the desktop's shell nor
+# waits for a tray of its own login, which over SSH it never has, and a good
+# update no longer ends in "tray IPC did not become ready". With a DISPLAY
+# (forwarded, or the desktop's set by hand) and without one, as from a plain
+# `ssh host`, it says how to finish.
+for ssh_display in :7 ''; do
+	start_instance :7 c1
+	desktop_shell=$instance_pid
+	SSH_CONNECTION='192.0.2.2 50000 192.0.2.1 22'
+	RUNTIME_DISPLAY=$ssh_display
+	export SSH_CONNECTION RUNTIME_DISPLAY
+	runtime_check 1 >"$output" 2>&1 || fail "the check over SSH (DISPLAY '$ssh_display') failed: $(cat "$output")"
+	unset SSH_CONNECTION RUNTIME_DISPLAY
+	grep -Fqx 'Runtime validation deferred: run over SSH, outside the desktop session.' "$output" ||
+		fail "the check over SSH (DISPLAY '$ssh_display') did not say it was deferred: $(cat "$output")"
+	grep -Fq 'SESSION RESTART REQUIRED' "$output" ||
+		fail "the check over SSH (DISPLAY '$ssh_display') did not say how to finish: $(cat "$output")"
+	! grep -Fq 'Runtime error' "$output" ||
+		fail "the check over SSH (DISPLAY '$ssh_display') reported an error: $(cat "$output")"
+	[ ! -s "$state/asked" ] || fail "the check over SSH (DISPLAY '$ssh_display') probed a shell"
+	[ "$(cat "$state/pids")" = "$desktop_shell" ] ||
+		fail "the check over SSH (DISPLAY '$ssh_display') restarted the desktop's shell"
+	stop_all
+done
 
 printf 'The runtime check waits for the restarted Quickshell: PASS\n'

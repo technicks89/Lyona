@@ -529,10 +529,6 @@ runtime_verify() {
 		printf 'Runtime validation skipped by DWM_DEV_SYNC_SKIP_RUNTIME=1.\n'
 		return 0
 	fi
-	if [ -z "${DISPLAY:-}" ]; then
-		printf 'Runtime validation deferred: DISPLAY is unavailable.\n'
-		return 0
-	fi
 
 	dwm_pid=$(pgrep -xo dwm 2>/dev/null || true)
 	dwm_restart_required=0
@@ -542,6 +538,22 @@ runtime_verify() {
 		if ! cmp -s "/proc/$dwm_pid/exe" "$binary_target"; then
 			dwm_restart_required=1
 		fi
+	fi
+
+	# Over SSH (#609) the caller is a login session of its own, and its DISPLAY,
+	# if any, is a forwarded one or the desktop's borrowed by hand. The
+	# desktop's Quickshell is another session's to the checks below, so the
+	# tray wait found none and a good update ended in an error. Nothing is
+	# restarted from here: the desktop takes the update at its next login.
+	if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]; then
+		printf 'Runtime validation deferred: run over SSH, outside the desktop session.\n'
+		printf '\nSESSION RESTART REQUIRED: log out of the desktop and back in, or reboot, to start this release.\n'
+		return 0
+	fi
+
+	if [ -z "${DISPLAY:-}" ]; then
+		printf 'Runtime validation deferred: DISPLAY is unavailable.\n'
+		return 0
 	fi
 
 	restart_quickshell_now=$allow_session_restart
