@@ -15,13 +15,17 @@ qml_packages=$(bash -c '. "$1"; dwm_packages arch qml-validation' sh \
 printf '%s\n' "$qml_packages" | grep -Fx quickshell >/dev/null
 printf '%s\n' "$qml_packages" | grep -Fx qt6-declarative >/dev/null
 # CI takes its package sets from these profiles rather than lists of its own:
-# the hosted desktop-smoke job installs ci-smoke (which starts Quickshell), and
+# the hosted desktop-smoke jobs, on Xorg and on XLibre (#599), install
+# ci-smoke (which starts Quickshell), and
 # the full suite, which runs the QML validation, installs ci-full (which
 # includes qml-validation; tests/test-ci-parity.sh pins that composition).
 ci_smoke_packages=$(bash -c '. "$1"; dwm_packages arch ci-smoke' sh \
 	"$repo/scripts/dwm-packages.sh")
 printf '%s\n' "$ci_smoke_packages" | grep -Fx quickshell >/dev/null
-[ "$(grep -Fc 'dwm_packages arch ci-smoke' "$repo/.github/workflows/c-cpp.yml")" -eq 1 ]
+[ "$(grep -Fc 'dwm_packages arch ci-smoke' "$repo/.github/workflows/c-cpp.yml")" -eq 2 ] || {
+	printf '%s\n' 'c-cpp.yml: each desktop-smoke job (Xorg and XLibre) must install the ci-smoke profile, once.' >&2
+	exit 1
+}
 [ "$(grep -Fc 'dwm_packages arch ci-full' "$repo/.github/workflows/full-suite.yml")" -eq 1 ]
 ci_full_packages=$(bash -c '. "$1"; dwm_packages arch ci-full' sh "$repo/scripts/dwm-packages.sh")
 printf '%s\n' "$ci_full_packages" | grep -Fx qt6-declarative >/dev/null

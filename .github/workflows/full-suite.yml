@@ -18,6 +18,13 @@ on:
         description: "Also run on aarch64 (Arch Linux ARM; experimental)"
         type: boolean
         default: true
+      x_server:
+        description: "X server for the x86_64 run (xlibre: XLibre's, from its repository; #599)"
+        type: choice
+        options:
+          - xorg
+          - xlibre
+        default: xorg
 
 permissions:
   contents: read
@@ -69,7 +76,17 @@ jobs:
           # Keep workflow input out of the shell grammar: one make target name.
           [[ $TARGET =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "invalid target: $TARGET" >&2; exit 2; }
 
+      - name: Add the XLibre repository
+        if: inputs.x_server == 'xlibre'
+        run: |
+          # The image has no local master key, which signing XLibre's key
+          # locally needs; an installed system always has one.
+          pacman-key --init
+          LYONA_X_SERVER_NONINTERACTIVE=1 scripts/lyona-x-server add-repo
+
       - name: Install full validation dependencies
+        env:
+          LYONA_X_SERVER: ${{ inputs.x_server }}
         run: |
           source scripts/dwm-packages.sh
           mapfile -t packages < <(dwm_packages arch ci-full | awk 'NF' | sort -u)

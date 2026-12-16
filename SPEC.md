@@ -335,8 +335,37 @@ interactive runs require a direct confirmation, non-interactive runs require
 matching the detected ISA level (`znver4`, `x86-64-v4`, `x86-64-v3`, or the
 baseline repository), installs the CachyOS keyring and mirrorlists so every
 later package is signature-checked, backs up `pacman.conf` before editing it,
-and restores that backup if any step fails. It must not enable any other
-third-party repository.
+and restores that backup if any step fails. Apart from XLibre's (below), it
+must not enable any other third-party repository.
+
+The X server is Arch's Xorg by default. On x86_64 Arch, the user may choose
+XLibre instead, through `scripts/lyona-x-server` or the installer's
+`--x-server xlibre`, which are always explicit (#599). Choosing it adds
+XLibre's `[xlibre-stable]` repository at the end of `pacman.conf`, after
+backing it up. The signing key must be checked against its pinned full
+fingerprint, in gpg's machine-readable listing, before it is locally signed.
+A switch, in either direction, must replace every installed package of the
+server's family in one `pacman -Syu` transaction: the server, its common
+files, Xvfb, Xephyr, Xnest, the headers, and each `xf86-input-*` or
+`xf86-video-*` driver with its `xlibre-input-*` or `xlibre-video-*`
+counterpart. A package keeps its dependency status after the switch. A
+driver with no counterpart must stop the switch before any package changes.
+A transaction that fails before pacman removes anything must leave the
+previous server. A switch that is refused or fails that way must remove the
+repository section and the keys it added. The switch, `xlibre-meta`'s removal
+included, must be recorded before it starts, written whole or not at all, so
+that one cut off part-way can be finished or undone whole, dependency status
+included (for packages the cut-off transaction installed too), by running the
+switch again in either direction, which `status` points to. The record is
+deleted only once that succeeds, and the repository and key stay for it. One
+switch runs at a time. With a proprietary
+NVIDIA driver installed, the switch to XLibre must be refused unless forced.
+Switching back to Xorg must remove the repository section lyona wrote, and
+only that one. It keeps the key, which stays trusted until the user deletes
+it, and says how. Without an explicit choice, the installer and updates keep
+the installed server, XLibre being installed when its server package is, and
+the package map names that server's packages. aarch64
+stays on Xorg, since XLibre publishes no aarch64 packages.
 
 The `linux-cachyos` kernel is a separate opt-in on top of that approval. When
 it is installed, the installer must make it bootable through the bootloader

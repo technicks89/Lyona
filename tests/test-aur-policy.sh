@@ -13,6 +13,10 @@ set -euo pipefail
 
 # shellcheck source=tests/lib.sh
 . "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
+# The package map's Xorg names, which are Arch's (#599): on a machine that
+# runs XLibre the map names XLibre's packages, from XLibre's own repository.
+LYONA_X_SERVER=xorg
+export LYONA_X_SERVER
 make_workspace
 
 aur_helper=$repo/scripts/dwm-aur.sh

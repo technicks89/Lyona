@@ -711,6 +711,90 @@ lyona-cachyos raise-level            # from the baseline repository to your CPU'
 lyona-cachyos install-kernel         # --with-headers to include kernel headers
 ```
 
+### X server: Xorg or XLibre
+
+Lyona runs on Arch's Xorg server by default. On x86_64 you can switch to
+[XLibre](https://github.com/X11Libre/xserver), a fork of the Xorg server that
+is still in active development, and switch back at any time. Only the server
+and its driver modules change: dwm, Picom, Quickshell, `startx`, LightDM and
+the `xorg-x*` tools stay as they are.
+
+XLibre isn't in Arch's repositories. Switching adds XLibre's own repository,
+`[xlibre-stable]` (`https://packages.xlibre.net/arch/stable/$arch`), to the end
+of `/etc/pacman.conf`, after backing the file up. Its packages are signed by
+the XLibre for Arch Linux maintainers' key, which lyona checks against the
+full fingerprint `0C92 3130 01CF CA27 627B 9098 B97F 7C61 3F35 9424` before
+it signs the key locally.
+
+```bash
+lyona-x-server status            # x-server: xorg|xlibre, and the repository
+lyona-x-server plan xlibre       # what a switch would replace; changes nothing
+sudo lyona-x-server use xlibre   # switch to XLibre
+sudo lyona-x-server use xorg     # switch back to Xorg
+```
+
+Or at install time: `./install.sh --x-server xlibre`. Without `--x-server`,
+the installer and updates keep whichever server is installed. Installs from
+the image start on Xorg; switch afterwards.
+
+A switch replaces every installed package of the server at once, in one
+`pacman -Syu` transaction that also upgrades the system:
+
+- the server (`xorg-server` and `xlibre-xserver`) and its common files;
+- Xvfb, Xephyr and Xnest, when they are installed;
+- each `xf86-input-*` and `xf86-video-*` driver, swapped for the matching
+  `xlibre-input-*` or `xlibre-video-*` one.
+
+XLibre's drivers are built for its own driver interface, so an installed
+driver XLibre has no version of (one from the AUR, say) stops the switch
+before any package changes. Remove it first, or stay on Xorg. pacman downloads
+and checks every package before it removes one, so a switch that fails there
+(a download, a signature, a conflict) leaves the server you had. In both
+cases lyona takes back what it set up for the switch: the repository section,
+and the signing key when this switch imported it.
+
+Before the transaction, lyona records what it replaces in
+`/var/lib/lyona/x-server-switch`, `xlibre-meta` included when the switch
+removes it. A transaction cut off part-way (power lost, a full disk) can leave
+packages of both servers, or neither. On the console, `lyona-x-server status`
+then reports the unfinished switch. Run `sudo lyona-x-server use xlibre` to
+finish it, or `sudo lyona-x-server use xorg` to go back. Either one installs
+every recorded package missing on the side you choose and restores each one's
+dependency status, also for packages the cut-off transaction did install. It
+deletes the record once all of that succeeds; if only the dependency marking
+fails, the record stays for another run. The repository and its signing key
+stay configured until then, since both need them. Only one switch runs at a
+time: a second one, started meanwhile, stops with a message.
+
+Log out and back in, or reboot, after a switch: the running server is the old
+one until it restarts.
+
+**If XLibre doesn't start,** press Ctrl+Alt+F2, log in on the console and run
+`sudo lyona-x-server use xorg`. It needs the network: the switch is a
+`pacman -Syu`, which syncs the repositories first, so it fails offline even
+when pacman's cache holds the Xorg packages. Switching back removes the `[xlibre-stable]`
+section lyona wrote (a section you wrote yourself is left alone). The signing
+key stays in pacman's keyring, still trusted: pacman would accept a package it
+signed, from a file or another repository, until you delete the key with
+`sudo pacman-key --delete 0C92313001CFCA27627B9098B97F7C613F359424`. A later
+switch reuses it.
+
+**The proprietary NVIDIA driver:** XLibre names support for the legacy 340,
+390 and 470 branches only, and lyona hasn't tested any of them on XLibre. With
+`nvidia-utils` or a legacy `nvidia-*xx-utils` installed, `use xlibre` refuses
+unless you add `--force` (`--x-server-force` for the installer).
+
+**Not on aarch64:** XLibre publishes no aarch64 packages, so ARM systems stay
+on Xorg.
+
+**Known issue:** XLibre's Xvfb (25.1.11) reports a 1280x1024 RandR output
+whatever screen size it is started with. This affects headless test displays,
+not a desktop on real monitors. So far only the desktop smoke test
+(`tests/test-desktop-smoke-xvfb.sh`) corrects the output size after it starts
+Xvfb, with `lyona_xvfb_match_screen` from `tests/lib.sh`. The other Xvfb tests,
+`test-workspace-split-xvfb.sh` among them, don't yet, so a full-suite run on
+XLibre can still fail on the mismatch.
+
 Upgrades preserve an existing `hotkeys.toml`. A `terminal` variable that is
 still `"alacritty"`, the default before 2026.12, becomes `"dwm-terminal"`
 (see below); a terminal you chose yourself is kept.
