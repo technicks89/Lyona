@@ -10,3 +10,19 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: ci
+  # The docs site (Astro), built by docs.yaml. Its dependencies never reach
+  # an installed system; this keeps them current and the lock file patched.
+  - package-ecosystem: npm
+    directory: /docs
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/Chicago
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: docs
+    groups:
+      docs-npm:
+        patterns:
+          - "*"
