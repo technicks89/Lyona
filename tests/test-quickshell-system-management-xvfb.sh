@@ -27,6 +27,7 @@ if [ "$(id -u)" -eq 0 ] && [ "${DWM_SYSTEM_MANAGEMENT_XVFB_UNPRIVILEGED:-0}" != 
 		"$root_runner_work/state" "$fixture_repo/tests"
 	cp -a "$repo/config" "$repo/scripts" "$fixture_repo/"
 	cp "$repo/tests/lib.sh" "$fixture_repo/tests/lib.sh"
+	cp -p "$repo/tests/xvfb-match-screen" "$fixture_repo/tests/xvfb-match-screen"
 	mkdir -p "$fixture_repo/assets"
 	cp -a "$repo/assets/logo" "$fixture_repo/assets/logo"
 	cp "$repo/dwm" "$fixture_repo/dwm"
