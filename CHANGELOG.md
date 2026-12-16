@@ -8,6 +8,18 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Fixed
+
+- The full test suite runs on XLibre (#599). XLibre's Xvfb 25.1.11 reports a
+  1280x1024 RandR output whatever screen size it starts with, so a test whose
+  screen was another size failed on the mismatch; only the desktop smoke test
+  corrected it. Every test that starts its own Xvfb now corrects the output
+  size once Xvfb is ready, with the new `tests/xvfb-match-screen`
+  (`lyona_xvfb_match_screen` in `tests/lib.sh`, `match_screen` in
+  `tests/lyona_xvfb.py`). Nothing changes on Xorg's Xvfb or on a real display.
+  XLibre has fixed it upstream (X11Libre/xserver 65f586fd0), in a release
+  still to come.
+
 ## [2026.12.0] - 2026-12-15
 
 The first production release of the Arch Linux line. It is published as a
