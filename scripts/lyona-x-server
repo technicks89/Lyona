@@ -281,17 +281,19 @@ delete_key() { # FINGERPRINT
 
 # The primary keys in a key file, read without importing it.
 file_fingerprints() { # FILE
-	local home status=0
+	local home listing status=0
 	home=$(mktemp -d) || return 1
-	gpg --homedir "$home" --batch --no-permission-warning --with-colons \
-		--show-keys "$1" 2>/dev/null | primary_fingerprints || status=$?
+	# gpg's own status, which a pipe into awk would hide.
+	listing=$(gpg --homedir "$home" --batch --no-permission-warning \
+		--with-colons --show-keys "$1" 2>/dev/null) || status=$?
 	rm -rf -- "$home"
-	return "$status"
+	((status == 0)) || return "$status"
+	primary_fingerprints <<<"$listing"
 }
 
 gpg_dir=
 import_key() {
-	local listing before after key primaries received_fp tmp
+	local listing before after key primaries received_fp tmp file_keys
 	# The keys the import can add: the pinned one, and every key in a
 	# downloaded file. Known before the import, so a failed listing after it
 	# still deletes them all.
@@ -319,7 +321,14 @@ import_key() {
 				err "Could not receive the XLibre signing key $KEY_FINGERPRINT."
 				return 1
 			fi
-			mapfile -t -O 1 candidates < <(file_fingerprints "$tmp" | grep -Fvx -e "$KEY_FINGERPRINT" || true)
+			# The file's keys, read before the import: without them, an extra
+			# key it added could not be found and deleted.
+			if ! file_keys=$(file_fingerprints "$tmp"); then
+				rm -f "$tmp"
+				err "Could not read the keys in $KEY_URL."
+				return 1
+			fi
+			mapfile -t -O 1 candidates < <(grep -Fvx -e "$KEY_FINGERPRINT" <<<"$file_keys" || true)
 			if ! run_root pacman-key --add "$tmp"; then
 				rm -f "$tmp"
 				err "Could not import the XLibre signing key $KEY_FINGERPRINT."
@@ -592,11 +601,17 @@ use_server() { # TARGET [--force]
 			# xlibre-meta, which the cut-off switch to Xorg removed: back on
 			# XLibre, it is installed again.
 			if [[ $line == meta ]]; then
+				# The recorded reason wins over the installed one, which a
+				# cut-off reinstall leaves explicit.
 				reason=$xlibre_name
-				[[ -n $meta_reason ]] || meta_reason=$reason
-				if [[ $target == xlibre ]] && ! pacman -Qq -- xlibre-meta >/dev/null 2>&1; then
-					targets+=(xlibre-meta)
-					[[ $reason != dep ]] || deps+=(xlibre-meta)
+				[[ -z $reason ]] || meta_reason=$reason
+				if [[ $target == xlibre ]]; then
+					if ! pacman -Qq -- xlibre-meta >/dev/null 2>&1; then
+						targets+=(xlibre-meta)
+						[[ $reason != dep ]] || deps+=(xlibre-meta)
+					elif [[ $reason == dep ]] && ! pacman -Qqd -- xlibre-meta >/dev/null 2>&1; then
+						deps+=(xlibre-meta)
+					fi
 				fi
 				continue
 			fi
@@ -732,12 +747,13 @@ save_switch() { # TARGET PAIRS [META-REASON]
 	tmp=$(mktemp) || return 1
 	# Written whole to a file beside the record, then renamed over it: a
 	# failed write leaves the record that was there.
+	# Each write checked: a group's status is only its last command's.
 	if ! {
-		printf 'target %s\n' "$1"
-		[[ -z ${3:-} ]] || printf 'meta xlibre-meta %s\n' "$3"
-		for name in "${!save_pairs[@]}"; do
-			printf 'package %s %s\n' "$name" "${save_pairs[$name]}"
-		done | sort
+		printf 'target %s\n' "$1" &&
+			{ [[ -z ${3:-} ]] || printf 'meta xlibre-meta %s\n' "$3"; } &&
+			for name in "${!save_pairs[@]}"; do
+				printf 'package %s %s\n' "$name" "${save_pairs[$name]}"
+			done | sort
 	} >"$tmp" ||
 		! run_root install -D -m 0644 "$tmp" "$switch_file.new" ||
 		! run_root mv -fT -- "$switch_file.new" "$switch_file"; then
@@ -756,8 +772,11 @@ save_switch() { # TARGET PAIRS [META-REASON]
 # root.
 lock_switch() {
 	local lock=$switch_file.lock
+	# touch, which creates the file but never replaces it: two first
+	# switches lock the same file.
 	if [[ ! -e $lock ]]; then
-		run_root install -D -m 0644 /dev/null "$lock" || {
+		{ run_root install -d -m 0755 -- "${lock%/*}" && run_root touch -- "$lock" &&
+			run_root chmod 0644 -- "$lock"; } || {
 			err "Could not create $lock."
 			return 1
 		}

@@ -43,7 +43,8 @@ its own, explicitly worded polkit action.
   fingerprint (`0C92313001CFCA27627B9098B97F7C613F359424`). It received the
   key from keyserver.ubuntu.com, or over HTTPS from XLibre's site, and checks
   the fingerprint in gpg's machine-readable listing before signing it locally.
-  The keys a downloaded file holds are read before it is imported. Every key
+  The keys a downloaded file holds are read before it is imported, and a
+  file whose keys cannot be read is not imported. Every key
   the import added is deleted again when anything fails: a listing that fails
   after the import, a fingerprint mismatch, a key it cannot sign, and a switch
   that is refused, or fails before pacman changes a package. Any other key a

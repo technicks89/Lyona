@@ -30,7 +30,7 @@ EOF
 # xlibre.sync (the repositories' packages), keyring (FINGERPRINT per line),
 # and flags: fail-swap, fail-partway, fail-sync, no-keyserver, wrong-key,
 # no-lsign, extra-key, two-primaries, fail-backup, fail-restore, fail-record,
-# no-delete-extra, list-fails-after, fail-asdeps.
+# no-delete-extra, list-fails-after, fail-asdeps, show-keys-fails.
 cat >"$bin/pacman" <<'EOF'
 #!/bin/bash
 state=${LYONA_TEST_STATE:?}
@@ -133,6 +133,7 @@ state=${LYONA_TEST_STATE:?}
 key() { printf 'pub:-:255:22:%s:1781921437::::\nfpr:::::::::%s:\n' "${1: -16}" "$1"; }
 # A downloaded key file, read without importing it.
 if [[ " $* " == *' --show-keys '* ]]; then
+	[[ ! -e $state/show-keys-fails ]] || exit 2
 	if [[ -e $state/wrong-key ]]; then key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA; else key 0C92313001CFCA27627B9098B97F7C613F359424; fi
 	[[ ! -e $state/extra-key ]] || key BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 	exit 0
@@ -477,6 +478,42 @@ run use xlibre || fail "use xlibre did not finish after the failed switch: $(cat
 installed_has 'xlibre-meta explicit' || fail "xlibre-meta did not come back: $(cat "$state/installed")"
 [[ ! -e $state/lib/x-server-switch ]] || fail 'the finished switch left its record'
 
+# The recorded reason of xlibre-meta wins over the installed one, which a
+# reinstall whose dependency marking failed leaves explicit: a rerun marks
+# it, and a switch back to Xorg records the reason it had.
+for direction in xlibre xorg; do
+	new_case "meta-dep-$direction"
+	run use xlibre || fail 'use xlibre failed for the meta-dependency case'
+	echo 'xlibre-meta dep' >>"$state/installed"
+	touch "$state/fail-swap"
+	run use xorg || true
+	rm "$state/fail-swap"
+	assert_line "$state/lib/x-server-switch" 'meta xlibre-meta dep'
+	touch "$state/fail-asdeps"
+	run use xlibre || true
+	rm "$state/fail-asdeps"
+	installed_has 'xlibre-meta explicit' || fail "xlibre-meta was not reinstalled: $(cat "$state/installed")"
+	if [[ $direction == xlibre ]]; then
+		run use xlibre || fail "the rerun did not finish: $(cat "$state/out")"
+		installed_has 'xlibre-meta dep' || fail "an installed xlibre-meta did not get its dependency status back: $(cat "$state/installed")"
+		[[ ! -e $state/lib/x-server-switch ]] || fail 'the finished switch left its record'
+	else
+		touch "$state/fail-swap"
+		run use xorg || true
+		assert_line "$state/lib/x-server-switch" 'meta xlibre-meta dep'
+	fi
+done
+
+# The lock file, created on the first switch: readable by the user who runs
+# the helper, whatever root's umask.
+new_case lock-mode
+(
+	umask 077
+	run use xlibre
+) || fail "use xlibre failed under umask 077: $(cat "$state/out")"
+[[ $(stat -c %a "$state/lib/x-server-switch.lock") == 644 ]] ||
+	fail "the lock file has mode $(stat -c %a "$state/lib/x-server-switch.lock")"
+
 # ── the key: the fingerprint is checked, a mismatch is not trusted ───────
 
 new_case wrong-key
@@ -539,6 +576,17 @@ fi
 assert_contains "$state/out" 'Could not list the package signing keys after import'
 [[ ! -s $state/keyring ]] || fail "keys were left after a failed listing: $(cat "$state/keyring")"
 cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'a failed listing still added the repository'
+# The download's keys cannot be read: not imported, since an extra key in
+# it could not be found again.
+new_case show-keys-fails
+touch "$state/no-keyserver" "$state/extra-key" "$state/show-keys-fails"
+if run use xlibre; then
+	fail 'use xlibre went ahead though the downloaded keys could not be read'
+fi
+assert_contains "$state/out" 'Could not read the keys in'
+! grep -q '^pacman-key --add' "$state/calls.log" || fail 'the unread key file was imported'
+[[ ! -s $state/keyring ]] || fail "keys were left: $(cat "$state/keyring")"
+cmp -s "$state/pacman.conf" <(pacman_conf_text) || fail 'an unread key file still added the repository'
 # Neither: refused, nothing changed.
 new_case no-key-at-all
 touch "$state/no-keyserver" "$state/no-curl"
