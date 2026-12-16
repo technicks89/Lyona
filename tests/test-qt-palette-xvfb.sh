@@ -70,6 +70,8 @@ case $display_number in
 	exit 1
 	;;
 esac
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+"$repo/tests/xvfb-match-screen" ":$display_number"
 
 # The palette Qt reports for a qt6ct configuration, as "window base text highlight".
 palette_with() {

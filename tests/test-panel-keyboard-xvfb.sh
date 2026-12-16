@@ -122,6 +122,8 @@ until xprop -root >/dev/null 2>&1; do
 	[ "$i" -lt 100 ] || fail 'Xvfb did not answer'
 	sleep 0.05
 done
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+lyona_xvfb_match_screen "$display"
 
 session_env() {
 	env HOME="$home" XDG_CONFIG_HOME="$config_home" XDG_DATA_HOME="$data_home" \

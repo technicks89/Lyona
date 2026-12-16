@@ -62,6 +62,8 @@ until DISPLAY=$display xprop -root >/dev/null 2>&1; do
 	[ "$i" -lt 100 ] || fail 'Xvfb did not start'
 	sleep 0.05
 done
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+lyona_xvfb_match_screen "$display"
 
 home=$work/home
 user_hotkeys=$home/.config/lyona/hotkeys.toml

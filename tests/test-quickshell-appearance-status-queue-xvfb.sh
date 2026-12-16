@@ -80,6 +80,8 @@ case $display_number in
 	exit 1
 	;;
 esac
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+"$repo/tests/xvfb-match-screen" ":$display_number"
 
 status=0
 timeout --foreground --kill-after=2s 60s env DISPLAY=":$display_number" HOME="$work/home" \

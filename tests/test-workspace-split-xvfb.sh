@@ -89,6 +89,8 @@ check_split() {
 		i=$((i + 1))
 		sleep 0.05
 	done
+	# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+	"$repo/tests/xvfb-match-screen" "$DISPLAY"
 	if [ "$monitors" -gt 1 ]; then
 		index=0
 		while [ "$index" -lt "$monitors" ]; do

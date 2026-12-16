@@ -6,14 +6,19 @@
     xvfb = subprocess.Popen(['Xvfb', '-displayfd', str(write_fd), ...], pass_fds=(write_fd,))
     os.close(write_fd)
     display = lyona_xvfb.read_display(read_fd)  # ":N"; closes read_fd
+    lyona_xvfb.match_screen(display)            # XLibre's output size (#599)
 
 Xvfb writes the number and the newline in two writes. A single read can get
 the number alone, and closing the pipe then fails the second write: Xvfb
 exits with "Cannot write display number to fd N", and every client after it
 finds no display. So read until the newline (or end of file), and close the
 pipe only then.
+
+match_screen runs tests/xvfb-match-screen: XLibre's Xvfb reports a 1280x1024
+RandR output whatever -screen says (#599), and this makes it the screen's size.
 """
 import os
+import subprocess
 import select
 import time
 
@@ -37,3 +42,19 @@ def read_display(read_fd, seconds=10):
     if not number.isdigit():
         raise AssertionError('Xvfb did not report a display (read %r)' % data)
     return ':' + number
+
+
+def match_screen(display, xvfb=None):
+    """Makes the RandR output of a fresh Xvfb the size of its screen (#599).
+
+    A caller whose cleanup does not cover this call yet passes its Xvfb
+    process, which is stopped before the error is raised.
+    """
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'xvfb-match-screen')
+    try:
+        subprocess.run([script, display], check=True, timeout=10)
+    except BaseException:
+        if xvfb is not None:
+            xvfb.kill()
+            xvfb.wait()
+        raise

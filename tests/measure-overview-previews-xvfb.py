@@ -171,6 +171,7 @@ def measure(count):
             pass_fds=(write_fd,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(write_fd)
         display = lyona_xvfb.read_display(read_fd)  # to its newline (#393)
+        lyona_xvfb.match_screen(display, xvfb)  # XLibre reports a 1280x1024 output (#599)
         env = {**os.environ, 'DISPLAY': display, 'PATH': '%s:%s' % (helper_dir, os.environ['PATH']),
                'XDG_RUNTIME_DIR': str(runtime), 'HOME': str(base), 'XDG_CONFIG_HOME': str(config),
                'XDG_DATA_HOME': str(base / 'data'), 'XDG_STATE_HOME': str(base / 'state'),

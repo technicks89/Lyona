@@ -109,10 +109,10 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
 ## Known issues
 
 - **XLibre's Xvfb 25.1.11** reports a RandR output of 1280x1024 whatever
-  screen size it is started with. The desktop smoke test resizes it with
-  `xrandr`; the other Xvfb tests don't yet, so a full-suite run on an XLibre
-  machine can fail on the mismatch. A real display is not affected. An
-  upstream report is being prepared.
+  screen size it is started with. Every Xvfb test resizes it with `xrandr`
+  (`tests/xvfb-match-screen`), so the full suite runs on XLibre. A real
+  display is not affected. XLibre has fixed it upstream, in a release still
+  to come.
 - **Dell XPS 13 9345:** no sound, and a black screen for about 6 s before the
   live installer starts. External displays, suspend and resume, and battery
   life are not covered.

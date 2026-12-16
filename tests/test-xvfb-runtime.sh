@@ -691,6 +691,8 @@ case $display_number in
 esac
 display=:$display_number
 wait_for_display
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+lyona_xvfb_match_screen "$display"
 
 # dwm posts "dwm: bad config" through notify-send when a config fails to load.
 # A separate X display still inherits the caller's D-Bus session, so capture the

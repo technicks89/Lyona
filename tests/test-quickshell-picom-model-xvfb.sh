@@ -58,6 +58,8 @@ case $display_number in
 	exit 1
 	;;
 esac
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+"$repo/tests/xvfb-match-screen" ":$display_number"
 
 # run_scenario NAME RUN_MS EXPECTED_READS EXPECTED_REVISION WHY
 run_scenario() {

@@ -809,11 +809,12 @@ on Xorg.
 
 **Known issue:** XLibre's Xvfb (25.1.11) reports a 1280x1024 RandR output
 whatever screen size it is started with. This affects headless test displays,
-not a desktop on real monitors. So far only the desktop smoke test
-(`tests/test-desktop-smoke-xvfb.sh`) corrects the output size after it starts
-Xvfb, with `lyona_xvfb_match_screen` from `tests/lib.sh`. The other Xvfb tests,
-`test-workspace-split-xvfb.sh` among them, don't yet, so a full-suite run on
-XLibre can still fail on the mismatch.
+not a desktop on real monitors. Every test that starts its own Xvfb corrects
+the output size once Xvfb is ready, with `tests/xvfb-match-screen`
+(`lyona_xvfb_match_screen` in `tests/lib.sh`, `match_screen` in
+`tests/lyona_xvfb.py`), so the full suite runs on XLibre too. It changes
+nothing on Xorg's Xvfb. XLibre has fixed this upstream (X11Libre/xserver
+65f586fd0), after its 25.1.12 and 25.2.4 releases.
 
 Upgrades preserve an existing `hotkeys.toml`. A `terminal` variable that is
 still `"alacritty"`, the default before 2026.12, becomes `"dwm-terminal"`

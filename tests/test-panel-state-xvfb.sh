@@ -120,6 +120,8 @@ while [ "$i" -lt 100 ] && ! xprop -root >/dev/null 2>&1; do
 	i=$((i + 1))
 	sleep 0.05
 done
+# XLibre's Xvfb reports a 1280x1024 output whatever -screen says (#599).
+"$repo/tests/xvfb-match-screen" "$display"
 setxkbmap -layout us
 
 # No session hook: the developer override names an empty directory.
