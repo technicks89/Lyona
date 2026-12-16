@@ -17,9 +17,10 @@ with the CyberRe boot menu theme, and the lyona boot splash.
 
 1. **Download** the newest image, `lyona-VERSION-x86_64.iso`, and its
    `lyona-VERSION-SHA256SUMS` from the
-   [Releases](https://github.com/technicks89/Lyona/releases) page. Images are
-   pre-releases while lyona is in beta. Check the download, in the folder that
-   holds both:
+   [Releases](https://github.com/technicks89/Lyona/releases) page. Every
+   release is published as a pre-release first; a main release becomes a
+   normal one once its images are qualified. Check the download, in the
+   folder that holds both:
 
    ```bash
    sha256sum -c lyona-VERSION-SHA256SUMS --ignore-missing
