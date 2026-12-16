@@ -648,11 +648,20 @@ trusted_root_helper() {
 # With privileged_optional=true the step is one the update goes on without
 # (lyona-upgrade-all's headers, #569): a refused or impossible authorization
 # returns 4 to the caller instead of ending the update.
+# Over SSH (#609) pkexec is not tried: the login is not the desktop's active
+# session, and its polkit agent does not answer for it, so pkexec could only
+# say "Not authorized" before the sudo prompt. sudo asks on the SSH terminal.
 privileged_optional=false
+ssh_sudo_noted=false
 run_privileged() {
 	local helper pkexec_status=0
 	helper=$(trusted_root_helper) || die "trusted privileged update helper is unavailable"
-	if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] && command -v pkexec >/dev/null 2>&1; then
+	if [[ -n ${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-} ]]; then
+		if [[ ${ssh_sudo_noted:-false} != true ]]; then
+			ssh_sudo_noted=true
+			warn "run over SSH, where polkit cannot authorize; asking with sudo instead"
+		fi
+	elif [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] && command -v pkexec >/dev/null 2>&1; then
 		pkexec "$helper" "$@" || pkexec_status=$?
 		case $pkexec_status in
 		0) return 0 ;;

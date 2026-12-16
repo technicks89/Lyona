@@ -1399,6 +1399,18 @@ for pkexec_status in 126 127; do
 done
 run_priv 0 '' tty
 assert_equals sudo "$(cat "$priv_log")" "escalation with no graphical session"
+# #609: over SSH, pkexec is not tried even with a DISPLAY (forwarded, or the
+# desktop's set by hand): polkit could only refuse. sudo asks on the terminal,
+# and why is said once, not at every step.
+: >"$priv_log"
+# shellcheck disable=SC2016 # expanded by the inner bash
+PATH="$bin_dir:$PATH" DWM_TEST_PRIV_LOG="$priv_log" DWM_TEST_PKEXEC_STATUS=127 DISPLAY=:0 \
+	SSH_CONNECTION='192.0.2.2 50000 192.0.2.1 22' SHELL=/bin/sh \
+	script -qec "bash -c '. \"\$1\"; run_privileged install-build-packages cli11 && run_privileged install-system release' bash $priv_probe" /dev/null \
+	>"$work/out" 2>&1 || fail "an escalation over SSH failed: $(cat "$work/out")"
+assert_equals "$(printf 'sudo\nsudo')" "$(cat "$priv_log")" "escalation over SSH"
+assert_equals 1 "$(grep -c 'run over SSH, where polkit cannot authorize; asking with sudo instead' "$work/out")" \
+	"the SSH note, once per run"
 # No graphical session and no terminal: sudo cannot ask, so it is not tried,
 # unless it needs no password.
 if run_priv 0 ''; then fail 'an escalation with no agent and no terminal succeeded'; fi

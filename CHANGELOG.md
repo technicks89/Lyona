@@ -19,6 +19,15 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   `tests/lyona_xvfb.py`). Nothing changes on Xorg's Xvfb or on a real display.
   XLibre has fixed it upstream (X11Libre/xserver 65f586fd0), in a release
   still to come.
+- `lyona-update` over SSH (#609) no longer ends a good update or rollback with
+  "Quickshell tray IPC did not become ready". An SSH login is a session of its
+  own, so the runtime check counted none of the desktop's Quickshell as its
+  own and waited for a tray that never came. Over SSH the check is now
+  deferred with `SESSION RESTART REQUIRED`, and the desktop takes the release
+  at its next login. `pkexec` is no longer tried there either: polkit could
+  only refuse ("Not authorized") before the `sudo` prompt, which now comes
+  first. The test runners drop `SSH_CONNECTION`, `SSH_CLIENT` and `SSH_TTY`,
+  so a suite started over SSH runs as one started on the desktop.
 
 ## [2026.12.0] - 2026-12-15
 

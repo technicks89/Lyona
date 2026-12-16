@@ -81,6 +81,9 @@ LYONA_TEST_KEPT := DWM_TEST_TMP_ROOT DWM_TEST_WORKSPACE DWM_TEST_RUNNER_TOKEN \
 	DWM_IDLE_WATCHERS_SECONDS DWM_TEST_MONITORS DWM_TEST_PICOM_CAPTURE
 ifneq ($(filter check check-% release-check,$(MAKECMDGOALS)),)
 unexport DISPLAY WAYLAND_DISPLAY XAUTHORITY
+# A suite started over SSH runs as one started on the desktop: lyona-update
+# skips pkexec and its runtime check over SSH (#609).
+unexport SSH_CONNECTION SSH_CLIENT SSH_TTY
 LYONA_TEST_INHERITED := $(foreach v,$(filter-out $(LYONA_TEST_KEPT),$(filter DWM_% LYONA_%,$(.VARIABLES))),$(if $(findstring environment,$(origin $(v))),$(v)))
 # A bare unexport would change what make exports by default.
 ifneq ($(strip $(LYONA_TEST_INHERITED)),)

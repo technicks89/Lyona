@@ -295,6 +295,11 @@ progress is shown outside Settings and survives that restart:
   with no notification. Dismissing the dialog cancels from a terminal too.
   Started from a terminal, `lyona-update` asks for your password with `sudo`
   only when polkit could not authorize at all: no agent to ask, or not allowed.
+- **Over SSH**, `lyona-update` asks with `sudo` from the start, since polkit
+  does not authorize an SSH login (#609). Its runtime check is deferred: it
+  does not restart the desktop's Quickshell, and it says
+  `SESSION RESTART REQUIRED`. Log out of the desktop and back in, or reboot,
+  to start the new release.
 - **Settings -> System** shows how the last update or rollback ended, its
   reason when it failed or was cancelled, for a day after it.
 - A successful update removes what it downloaded and built under
