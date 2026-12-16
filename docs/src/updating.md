@@ -374,11 +374,16 @@ for what that means in practice. The channel is stored in
 except by `set-channel` itself. Settings -> System sets it too, under
 **Channel**.
 
-While lyona is in beta, every release is a pre-release, so the `stable`
-channel has nothing to offer yet. A pre-release install (a version such as
-`2026.10.0-beta.1`) is seeded on `preview` for that reason; one already on
-`stable` gets `unknown` and "Nothing has been published on the stable channel
-yet", with the command to switch:
+Every release is published as a pre-release first. A beta stays one; a main
+release, such as `2026.12.0`, becomes a normal release once its images are
+qualified, and only then does the `stable` channel offer it. A pre-release
+install (a version such as `2026.10.0-beta.1`) is seeded on `preview` for that
+reason. An install of a main release is seeded on `stable`, so until that
+release is promoted, `stable` offers it only the newest promoted release: an
+older one, reported as `downgrade-offered` (nothing is installed unless you
+ask for it), or, while no release has been promoted at all, nothing. In that
+last case `check` on any `stable` install gets `unknown` and "Nothing has
+been published on the stable channel yet", with the command to switch:
 
 ```sh
 lyona-update set-channel preview
