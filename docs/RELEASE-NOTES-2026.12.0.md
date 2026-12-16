@@ -22,8 +22,10 @@ New in this release:
 
   A new install with the proprietary NVIDIA driver gets Xorg, since Lyona has
   not tested it on XLibre; aarch64 gets Xorg, since XLibre publishes no
-  aarch64 packages. If XLibre's repository or key can't be reached during
-  the install, the installer installs Xorg and says so. Existing installs
+  aarch64 packages. If XLibre's repository or key can't be set up during
+  the install, the image installs Xorg and says so, as `./install.sh` does
+  when XLibre is its default; an explicit `./install.sh --x-server xlibre`
+  stops instead. Existing installs
   keep their server: updates never switch it.
 - **LibreWolf is the browser** on x86_64 (#595), from Arch's `extra`
   repository: new installs get it, Super+B opens it, and a fresh account uses

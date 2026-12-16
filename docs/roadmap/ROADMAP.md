@@ -553,6 +553,13 @@ hardware is affordable again. Not
 scheduled against these phases. Each ARM target is supported only once its
 sprint qualifies it; the status of each is `SPEC.md` section 4's table.
 
+A Lyona package repository on top of Arch (requested 2026-12-15): XLibre for
+x86_64 and aarch64, a modified kernel, modified Arch packages and possibly a
+modified systemd, from a signed `[lyona]` repository. What it would take, and
+a suggested order, are in `docs/roadmap/LYONA-REPOSITORY.md`. It shares its
+repository, key and pipeline with shipping Lyona as a signed pacman package
+(below). Not scheduled.
+
 Searchable keybinds (#232, requested 2026-10-04): typing in the keybind viewer
 (Super + /) narrows the bindings by key or by action, as the launcher and the
 window overview do. A feature request, not scheduled yet.

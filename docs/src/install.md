@@ -730,8 +730,10 @@ the same on both.
 - **Updates** never change the server. An install from before 2026.12.0
   stays on Xorg until you switch.
 
-If XLibre's repository or key can't be reached during the install, the
-installer installs Xorg instead, says so, and you can switch later.
+If XLibre's repository or key can't be set up during the install, the image
+installs Xorg instead and says so on its last screen, and you can switch
+later. `./install.sh` does the same when XLibre is its default; with an
+explicit `--x-server xlibre`, it stops instead.
 
 XLibre isn't in Arch's repositories. Using it adds XLibre's own repository,
 `[xlibre-stable]` (`https://packages.xlibre.net/arch/stable/$arch`), to the end
@@ -747,7 +749,12 @@ sudo lyona-x-server use xlibre   # switch to XLibre
 sudo lyona-x-server use xorg     # switch back to Xorg
 ```
 
-At install time, `./install.sh --x-server xlibre|xorg` chooses explicitly.
+At install time, `./install.sh` chooses explicitly with either of:
+
+```bash
+./install.sh --x-server xlibre
+./install.sh --x-server xorg
+```
 
 A switch replaces every installed package of the server at once, in one
 `pacman -Syu` transaction that also upgrades the system:

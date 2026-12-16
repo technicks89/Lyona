@@ -26,8 +26,9 @@ entries "Lyona Linux", and brings
   answer... > X server** at the install image's summary, or
   `./install.sh --x-server xorg`. A new install with a proprietary NVIDIA
   driver gets Xorg, as does aarch64, which XLibre has no packages for. If the
-  repository or key can't be set up during the install, it installs Xorg and
-  says so. A system that already has an X server keeps it, and updates never
+  repository or key can't be set up during the install, the image installs
+  Xorg and says so, as `./install.sh` does when XLibre is its default; an
+  explicit `--x-server xlibre` stops the install instead. A system that already has an X server keeps it, and updates never
   change it: an existing install stays on Xorg until
   `sudo lyona-x-server use xlibre`, which replaces the server, Xvfb and
   drivers in one `pacman -Syu` transaction. `sudo lyona-x-server use xorg`

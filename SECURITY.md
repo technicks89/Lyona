@@ -40,7 +40,8 @@ its own, explicitly worded polkit action.
   such an install trusts the XLibre for Arch Linux maintainers' key from the
   start, with the same pinned fingerprint and checks as the opt-in below. The
   image adds the repository and key to the new system before its GPU drivers,
-  which then come from it. Choosing Xorg at the summary, or
+  so XLibre's own driver packages (`xlibre-video-amdgpu`) come from it; Mesa,
+  Vulkan and NVIDIA's packages still come from Arch. Choosing Xorg at the summary, or
   `--x-server xorg`, adds neither; a proprietary NVIDIA driver, and aarch64,
   get Xorg. A system that already has an X server, and every update, keeps
   it: no update adds the repository or the key.
