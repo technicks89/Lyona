@@ -680,6 +680,26 @@ printf '\n[xlibre]\nServer = https://example.invalid/$arch\n' >>"$state/pacman.c
 run status || fail 'status failed with the legacy section'
 assert_contains "$state/out" 'legacy [xlibre] section'
 
+# ── default: the server an install leaves ────────────────────────────────
+
+# The installed server; with none, XLibre, but Xorg with a proprietary NVIDIA
+# driver and on aarch64.
+new_case default
+run default || fail 'default failed'
+[[ $(cat "$state/out") == xorg ]] || fail "an Xorg machine's default is $(cat "$state/out")"
+: >"$state/installed"
+run default || fail 'default failed with no server'
+[[ $(cat "$state/out") == xlibre ]] || fail "a machine with no server defaults to $(cat "$state/out")"
+echo 'nvidia-utils explicit' >"$state/installed"
+run default || fail 'default failed with the NVIDIA driver'
+[[ $(cat "$state/out") == xorg ]] || fail "the proprietary NVIDIA driver's default is $(cat "$state/out")"
+printf '%s\n' 'xlibre-xserver explicit' 'xlibre-xserver-common dep' >"$state/installed"
+run default || fail 'default failed on XLibre'
+[[ $(cat "$state/out") == xlibre ]] || fail "an XLibre machine's default is $(cat "$state/out")"
+: >"$state/installed"
+machine=aarch64 run default || fail 'default failed on aarch64'
+[[ $(cat "$state/out") == xorg ]] || fail "aarch64 defaults to $(cat "$state/out")"
+
 # ── aarch64 stays on Xorg ────────────────────────────────────────────────
 
 new_case aarch64
@@ -805,5 +825,186 @@ if [[ $(uname -m) == x86_64 ]] && command -v pacman >/dev/null 2>&1; then
 		fail "install.sh --dry-run --x-server xorg failed: $out"
 	grep -Fq 'X server: Xorg' <<<"$out" || fail "the plan does not name Xorg: $out"
 fi
+
+# install.sh's default: XLibre with no server installed, Xorg with the
+# proprietary NVIDIA driver or an installed Xorg. pacman reports only
+# FAKE_INSTALLED installed; everything else goes to the real one.
+if [[ $(uname -m) == x86_64 ]] && command -v pacman >/dev/null 2>&1; then
+	mkdir -p "$work/fake-installed"
+	printf '#!/bin/bash\nexec bash %q "$@"\n' "$work/fake-installed.sh" >"$work/fake-installed/pacman"
+	cat >"$work/fake-installed.sh" <<'PACMAN'
+args=()
+for a; do [[ $a == -- ]] || args+=("$a"); done
+if [[ ${args[0]} == -Qq ]]; then
+	if ((${#args[@]} == 1)); then
+		[[ -z ${FAKE_INSTALLED:-} ]] || printf '%s\n' $FAKE_INSTALLED
+		exit 0
+	fi
+	for want in "${args[@]:1}"; do
+		[[ " ${FAKE_INSTALLED:-} " == *" $want "* ]] || exit 1
+	done
+	exit 0
+fi
+exec "$REAL_PACMAN" "$@"
+PACMAN
+	chmod +x "$work/fake-installed/pacman"
+	plan() { # INSTALLED [OPTION...]
+		FAKE_INSTALLED=$1 REAL_PACMAN=$(command -v pacman) PATH="$work/fake-installed:$PATH" \
+			"$repo/install.sh" --dry-run --non-interactive "${@:2}" 2>&1
+	}
+	out=$(plan '') || fail "the dry run with no server failed: $out"
+	grep -Fq 'X server: XLibre' <<<"$out" || fail "a system with no server does not get XLibre: $(grep 'X server' <<<"$out")"
+	grep -Eq '(^| )xlibre-xserver( |$)' <<<"$out" || fail 'the default plan does not install xlibre-xserver'
+	out=$(plan nvidia-utils) || fail "the dry run with the NVIDIA driver failed: $out"
+	grep -Fq 'X server: Xorg, with the proprietary NVIDIA driver' <<<"$out" ||
+		fail "the NVIDIA driver does not keep Xorg: $(grep 'X server' <<<"$out")"
+	out=$(plan 'xorg-server xorg-server-common') || fail "the dry run on Xorg failed: $out"
+	grep -Fq 'X server: Xorg (XLibre:' <<<"$out" || fail "an installed Xorg is not kept: $(grep 'X server' <<<"$out")"
+	out=$(plan '' --x-server xorg) || fail "the dry run with --x-server xorg failed: $out"
+	grep -Fq 'X server: Xorg' <<<"$out" || fail '--x-server xorg did not choose Xorg on a system with no server'
+fi
+
+# The default's setup failing: Xorg instead, said, unless some of XLibre's
+# packages did get installed, which Xorg's would conflict with.
+sed -n '/^setup_default_x_server() {$/,/^}$/p' "$repo/install.sh" >"$work/default-setup.sh"
+[[ -s $work/default-setup.sh ]] || fail 'setup_default_x_server not found in install.sh'
+mkdir -p "$work/fake-repo/scripts" "$work/fake-pacman"
+# shellcheck disable=SC2016 # the stubs' own text
+printf '#!/bin/sh\n[ "$1" != status ] || echo "x-server: ${FAKE_STATUS:-none}"\nexit "${FAKE_USE_STATUS:-0}"\n' \
+	>"$work/fake-repo/scripts/lyona-x-server"
+# shellcheck disable=SC2016 # the stub's own text
+printf '#!/bin/sh\n[ -n "${FAKE_XLIBRE_INSTALLED:-}" ]\n' >"$work/fake-pacman/pacman"
+chmod +x "$work/fake-repo/scripts/lyona-x-server" "$work/fake-pacman/pacman"
+default_setup() { # USE-STATUS SERVER-AFTER
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	FAKE_USE_STATUS=$1 FAKE_STATUS=$2 PATH="$work/fake-pacman:$PATH" REPO_DIR="$work/fake-repo" \
+		NON_INTERACTIVE=true LYONA_X_SERVER=xlibre bash -c '
+		info() { :; }
+		warn() { printf "WARN %s\n" "$1"; }
+		. "$1"
+		setup_default_x_server
+		printf "server=%s\n" "$LYONA_X_SERVER"' _ "$work/default-setup.sh"
+}
+out=$(default_setup 0 xlibre)
+[[ $out == server=xlibre ]] || fail "a working default setup gave: $out"
+out=$(default_setup 1 none)
+grep -Fxq server=xorg <<<"$out" || fail "a failed default setup did not fall back to Xorg: $out"
+grep -Fq 'installing Xorg instead' <<<"$out" || fail "the fallback was not said: $out"
+# Cut off with only xlibre-xserver-common installed: XLibre, said.
+out=$(default_setup 1 xlibre)
+grep -Fxq server=xlibre <<<"$out" || fail "a setup that installed part of XLibre fell back to Xorg: $out"
+grep -Fq 'Finish it with: sudo lyona-x-server use xlibre' <<<"$out" || fail "the unfinished setup was not said: $out"
+
+# Which default install.sh sets up: XLibre, with no server installed yet, as
+# a switch setup_x_server makes; the NVIDIA driver's Xorg, said.
+sed -n '/^X_SERVER_DEFAULT=false$/,/^fi$/p' "$repo/install.sh" >"$work/default-choice.sh"
+[[ -s $work/default-choice.sh ]] || fail "install.sh's default choice was not found"
+# shellcheck disable=SC2016 # the stub's own text
+printf '#!/bin/sh\ncase $1 in\ndefault) echo "$FAKE_DEFAULT" ;;\nstatus) echo "x-server: $FAKE_STATUS" ;;\nesac\n' \
+	>"$work/fake-repo/scripts/lyona-x-server"
+default_choice() { # DEFAULT STATUS XLIBRE-INSTALLED
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	FAKE_DEFAULT=$1 FAKE_STATUS=$2 FAKE_XLIBRE_INSTALLED=$3 PATH="$work/fake-pacman:$PATH" REPO_DIR="$work/fake-repo" \
+		X_SERVER='' ARCH=x86_64 bash -c '
+		is_arch_family() { :; }
+		. "$1"
+		printf "%s %s %s" "$LYONA_X_SERVER" "$X_SERVER_DEFAULT" "$X_SERVER_NVIDIA"' _ "$work/default-choice.sh"
+}
+[[ $(default_choice xlibre none '') == 'xlibre true false' ]] || fail "no server: $(default_choice xlibre none '')"
+[[ $(default_choice xlibre xlibre yes) == 'xlibre false false' ]] || fail "XLibre installed: $(default_choice xlibre xlibre yes)"
+[[ $(default_choice xorg none '') == 'xorg false true' ]] || fail "the NVIDIA driver: $(default_choice xorg none '')"
+[[ $(default_choice xorg xorg '') == 'xorg false false' ]] || fail "Xorg installed: $(default_choice xorg xorg '')"
+[[ $(default_choice bogus none '') == 'xorg false true' ]] || fail "an unknown default: $(default_choice bogus none '')"
+# setup_x_server sets that default up, and only it, without --x-server.
+sed -n '/^setup_x_server() {$/,/^}$/p' "$repo/install.sh" >"$work/setup-x.sh"
+setup_x() { # X_SERVER_DEFAULT
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	X_SERVER='' X_SERVER_DEFAULT=$1 bash -c '
+		setup_default_x_server() { echo default-setup; }
+		. "$1"
+		setup_x_server' _ "$work/setup-x.sh"
+}
+[[ $(setup_x true) == default-setup ]] || fail 'setup_x_server did not set up the default XLibre'
+[[ -z $(setup_x false) ]] || fail 'setup_x_server set up XLibre that was not the default'
+
+# ── the image's postinstall: XLibre's repository, before the GPU drivers ─
+
+# The default when run without the wizard, as the wizard's.
+# shellcheck disable=SC2016 # the literal text in the postinstall
+sed -n '/^case \$MACHINE_ARCH:\${LYONA_X_SERVER:-} in$/,/^esac$/p' "$postinstall" >"$work/pi-default.sh"
+[[ -s $work/pi-default.sh ]] || fail "the postinstall's X server default was not found"
+pi_default() { # MACHINE LYONA_X_SERVER LYONA_NVIDIA_DRIVER
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	MACHINE_ARCH=$1 LYONA_X_SERVER=$2 LYONA_NVIDIA_DRIVER=$3 bash -c '. "$1"; printf "%s" "$LYONA_X_SERVER"' _ "$work/pi-default.sh"
+}
+[[ $(pi_default x86_64 '' '') == xlibre ]] || fail 'the postinstall alone does not default to XLibre'
+[[ $(pi_default x86_64 '' 1) == xorg ]] || fail 'the postinstall alone chose XLibre with the NVIDIA driver'
+[[ $(pi_default x86_64 xorg '') == xorg ]] || fail "the postinstall overrode the wizard's Xorg"
+[[ $(pi_default x86_64 xlibre 1) == xlibre ]] || fail "the postinstall overrode the wizard's answer"
+[[ $(pi_default aarch64 xlibre '') == xorg ]] || fail 'the postinstall chose XLibre on aarch64'
+[[ $(pi_default x86_64 bogus '') == xorg ]] || fail 'the postinstall kept an unknown X server'
+
+# The step: a no-op with Xorg; with XLibre, add-repo in the new system, from
+# a copy of the helper it removes again, also when add-repo fails.
+sed -n '/^setup_x_server_repo() {$/,/^}$/p' "$postinstall" >"$work/pi-repo.sh"
+[[ -s $work/pi-repo.sh ]] || fail 'setup_x_server_repo not found in the postinstall'
+mkdir -p "$work/pi-bin" "$work/pi-target"
+cat >"$work/pi-bin/arch-chroot" <<'CHROOT'
+#!/bin/bash
+target=$1
+shift
+printf '%s\n' "$*" >>"$PI_CALLS"
+[[ -x $target${*: -2:1} ]] || exit 9
+exit "${FAKE_ADD_REPO_STATUS:-0}"
+CHROOT
+chmod +x "$work/pi-bin/arch-chroot"
+pi_repo() { # LYONA_X_SERVER ADD-REPO-STATUS
+	: >"$work/pi-calls"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	PI_CALLS="$work/pi-calls" FAKE_ADD_REPO_STATUS=$2 LYONA_X_SERVER=$1 TARGET="$work/pi-target" REPO_SRC="$repo" \
+		PATH="$work/pi-bin:$PATH" bash -c '. "$1"; setup_x_server_repo' _ "$work/pi-repo.sh"
+}
+pi_repo xorg 0 >/dev/null || fail 'the X server step failed with Xorg'
+[[ ! -s $work/pi-calls ]] || fail "the X server step ran something with Xorg: $(cat "$work/pi-calls")"
+pi_repo xlibre 0 >/dev/null || fail 'the X server step failed with XLibre'
+grep -Fxq 'env LYONA_X_SERVER_NONINTERACTIVE=1 /root/lyona-x-server add-repo' "$work/pi-calls" ||
+	fail "the X server step did not add the repository: $(cat "$work/pi-calls")"
+[[ ! -e $work/pi-target/root/lyona-x-server ]] || fail 'the helper copy was left in the new system'
+if pi_repo xlibre 1 >/dev/null; then fail 'a failed add-repo was not reported'; fi
+[[ ! -e $work/pi-target/root/lyona-x-server ]] || fail 'a failed step left the helper copy'
+# Before the GPU drivers, which then come from XLibre's repository; its
+# failure is said and falls back to Xorg; install.sh is told the server.
+xs_line=$(grep -n 'run_logged "Setting up the X server..." setup_x_server_repo' "$postinstall" | cut -d: -f1)
+gpu_line=$(grep -n '^run_logged "Installing GPU drivers..."' "$postinstall" | cut -d: -f1)
+if [[ -z $xs_line || -z $gpu_line ]] || ((xs_line > gpu_line)); then
+	fail 'the X server step does not come before the GPU drivers'
+fi
+grep -Fq "XLibre's repository could not be added; the new system uses Xorg" "$postinstall" ||
+	fail 'a failed X server step is not said'
+# shellcheck disable=SC2016 # the literal text in the postinstall
+grep -Fq -- '--skip-yay$x_server_arg"' "$postinstall" || fail 'install.sh is not told the X server'
+# The step failing: Xorg from then on, and said.
+sed -n '/^if ! run_logged "Setting up the X server..." setup_x_server_repo; then$/,/^fi$/p' "$postinstall" >"$work/pi-fallback.sh"
+[[ -s $work/pi-fallback.sh ]] || fail "the postinstall's X server fallback was not found"
+pi_fallback() { # STEP-STATUS
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	: >"$work/noted"
+	NOTED="$work/noted" STEP_STATUS=$1 LYONA_X_SERVER=xlibre bash -c '
+		run_logged() { return "$STEP_STATUS"; }
+		note_warning() { echo "noted" >"$NOTED"; }
+		. "$1"
+		printf "%s" "$LYONA_X_SERVER"' _ "$work/pi-fallback.sh"
+}
+[[ $(pi_fallback 0) == xlibre ]] || fail "a working X server step changed the server: $(pi_fallback 0)"
+[[ $(pi_fallback 1) == xorg ]] || fail "a failed X server step gave: $(pi_fallback 1)"
+[[ $(cat "$work/noted") == noted ]] || fail 'a failed X server step was not said'
+# x_server_arg: the server, by name, on x86_64 only.
+sed -n '/^x_server_arg=$/,/x_server_arg=" --x-server/p' "$postinstall" >"$work/pi-arg.sh"
+# shellcheck disable=SC2016 # expanded by the inner bash
+[[ $(MACHINE_ARCH=x86_64 LYONA_X_SERVER=xorg bash -c '. "$1"; printf "%s" "$x_server_arg"' _ "$work/pi-arg.sh") == ' --x-server xorg' ]] ||
+	fail 'install.sh is not told Xorg on x86_64'
+# shellcheck disable=SC2016 # expanded by the inner bash
+[[ -z $(MACHINE_ARCH=aarch64 LYONA_X_SERVER=xorg bash -c '. "$1"; printf "%s" "$x_server_arg"' _ "$work/pi-arg.sh") ]] ||
+	fail 'install.sh is told an X server on aarch64'
 
 printf 'test-lyona-x-server.sh: ok\n'

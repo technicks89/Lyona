@@ -54,7 +54,7 @@ Preview the installation plan before making changes:
 | Piece | Dependencies | Role and selection |
 | --- | --- | --- |
 | System foundation | Arch Linux or Arch Linux ARM, pacman, systemd | Package management, system services and user sessions. |
-| Display server | `xorg-server`, `xorg-xinit` | Core. X11 and `startx`. This is not a Wayland session. On x86_64 you can choose XLibre, a fork of the Xorg server, instead: `xlibre-xserver` from XLibre's own repository, with `xlibre-input-libinput`, `xlibre-video-amdgpu` and `xlibre-xserver-xvfb` in place of the Xorg packages below. See "X server: Xorg or XLibre" in the install guide. |
+| Display server | `xorg-server`, `xorg-xinit` | Core. X11 and `startx`. This is not a Wayland session. A new x86_64 install uses XLibre, a fork of the Xorg server, instead (Xorg with a proprietary NVIDIA driver, or when chosen): `xlibre-xserver` from XLibre's own repository, with `xlibre-input-libinput`, `xlibre-video-amdgpu` and `xlibre-xserver-xvfb` in place of the Xorg packages below. aarch64 uses Xorg. See "X server: XLibre or Xorg" in the install guide. |
 | Window manager | `dwm`, built from this repository | Core. Tiling, floating windows, tags, focus, window rules and monitors. |
 | Desktop shell | `quickshell` and lyona's QML | Desktop. The panel, launcher, tray, notifications, Control Center and Settings. |
 | Compositor | `picom` | Desktop. Shadows, opacity and the overview's window previews; without it the overview shows icon-and-title cards. |

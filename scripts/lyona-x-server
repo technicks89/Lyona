@@ -3,16 +3,19 @@
 # Choose the X server: Arch's Xorg, or XLibre, a fork of it (#599).
 #
 #     lyona-x-server status
+#     lyona-x-server default
 #     lyona-x-server plan xlibre|xorg
 #     lyona-x-server use xlibre [--force]
 #     lyona-x-server use xorg
 #     lyona-x-server add-repo
 #
-# Xorg is the default. XLibre comes from its own repository, [xlibre-stable],
-# signed by the XLibre for Arch Linux maintainers' key, pinned below by its
-# full fingerprint. Only the server and its driver modules change: dwm, Picom,
-# Quickshell, xinit, xrandr and the other xorg-x* client tools stay as they
-# are.
+# A new x86_64 install gets XLibre, and Xorg with a proprietary NVIDIA driver,
+# which Lyona has not tested on XLibre (`default` says which); an installed
+# server is kept, by installs and updates alike. XLibre comes from its own
+# repository, [xlibre-stable], signed by the XLibre for Arch Linux
+# maintainers' key, pinned below by its full fingerprint. Only the server and
+# its driver modules change: dwm, Picom, Quickshell, xinit, xrandr and the
+# other xorg-x* client tools stay as they are.
 #
 # XLibre's packages conflict with Xorg's rather than replacing them, and its
 # drivers are built for its own driver ABI, so a switch, either way, swaps
@@ -68,6 +71,9 @@ Usage: lyona-x-server <command>
 Commands:
   status               Report the installed X server (xorg, xlibre, mixed or
                        none) and whether the XLibre repository is configured.
+  default              Print the server an install leaves here: the installed
+                       one, else xlibre on x86_64, and xorg with a proprietary
+                       NVIDIA driver or on another architecture.
   plan xlibre|xorg     Show what a switch would replace, changing nothing.
   use xlibre [--force] Add the XLibre repository and replace Xorg's server,
                        Xvfb and drivers with XLibre's, in one pacman
@@ -824,6 +830,23 @@ cmd_status() {
 	return 0
 }
 
+# The server an install leaves on this machine: the installed one (XLibre once
+# its server is installed, as the package map decides), else XLibre, except
+# with a proprietary NVIDIA driver, and except where XLibre has no packages.
+cmd_default() {
+	if ! command -v pacman >/dev/null 2>&1 || [[ $machine != x86_64 ]]; then
+		printf 'xorg\n'
+		return 0
+	fi
+	if pacman -Qq -- xlibre-xserver >/dev/null 2>&1; then
+		printf 'xlibre\n'
+	elif [[ $(current_server) != none || -n $(nvidia_driver) ]]; then
+		printf 'xorg\n'
+	else
+		printf 'xlibre\n'
+	fi
+}
+
 cmd_plan() {
 	local target=${1:-}
 	case $target in
@@ -848,6 +871,14 @@ cmd_plan() {
 case ${1:-} in
 status)
 	cmd_status
+	;;
+default)
+	shift
+	(($# == 0)) || {
+		usage >&2
+		exit 2
+	}
+	cmd_default
 	;;
 plan)
 	shift

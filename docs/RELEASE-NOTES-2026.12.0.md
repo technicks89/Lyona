@@ -10,15 +10,21 @@ Everything in 2026.12.0-beta.1 and beta.2 is included and still applies:
 their notes list what changed in December.
 
 New in this release:
-- **XLibre, as an opt-in X server** on x86_64 (#599). `sudo lyona-x-server use
-  xlibre` adds XLibre's signed `[xlibre-stable]` repository, checks its key
-  against a pinned fingerprint, and replaces the server, its Xvfb and the
-  drivers in one `pacman -Syu` transaction. `sudo lyona-x-server use xorg`
-  switches back, from a text console too when X will not start, and removes
-  the repository. `./install.sh --x-server xlibre` makes the same choice at
-  install time. Xorg stays the default, updates keep whichever server is
-  installed, and aarch64 stays on Xorg. With a proprietary NVIDIA driver, the
-  switch needs `--force`, since Lyona has not tested it.
+- **XLibre is the X server of new x86_64 installs** (#599). XLibre, a fork
+  of the Xorg server, comes from its own signed `[xlibre-stable]`
+  repository, whose key is checked against a pinned fingerprint. Xorg is
+  still a choice:
+  - **the install image:** **Change an answer... > X server** at the summary;
+  - **`./install.sh`:** `--x-server xorg`;
+  - **later, either way:** `sudo lyona-x-server use xorg` or `use xlibre`,
+    which swaps the server, its Xvfb and the drivers in one `pacman -Syu`
+    transaction, from a text console too when X will not start.
+
+  A new install with the proprietary NVIDIA driver gets Xorg, since Lyona has
+  not tested it on XLibre; aarch64 gets Xorg, since XLibre publishes no
+  aarch64 packages. If XLibre's repository or key can't be reached during
+  the install, the installer installs Xorg and says so. Existing installs
+  keep their server: updates never switch it.
 - **LibreWolf is the browser** on x86_64 (#595), from Arch's `extra`
   repository: new installs get it, Super+B opens it, and a fresh account uses
   it for web links and HTML. On aarch64 the browser stays Firefox, because
@@ -86,8 +92,11 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
   yourself is kept. If you re-run `grub-install` by hand, pass the `--bootloader-id` your
   firmware already lists (`GRUB` on a stock Arch install), or it registers a
   second firmware entry named "Lyona".
-- **The X server** stays Xorg unless you run `sudo lyona-x-server use xlibre`.
-  Log out and back in (or reboot) after a switch.
+- **The X server** stays Xorg: only new installs get XLibre. To move to it:
+  `sudo lyona-x-server use xlibre` (`lyona-x-server plan xlibre` first shows
+  what it replaces), then log out and back in, or reboot. A driver XLibre has
+  no version of, such as one from the AUR, stops the switch before anything
+  changes.
 - **Before a rollback to beta.2:** on XLibre, run `sudo lyona-x-server use
   xorg` first. beta.2 has no `lyona-x-server`, so after the rollback nothing
   would switch the server back or remove the `[xlibre-stable]` section.
@@ -98,8 +107,10 @@ The aarch64 targets and their status are unchanged from 2026.11.0-beta.2
 ## Known issues
 
 - **XLibre's Xvfb 25.1.11** reports a RandR output of 1280x1024 whatever
-  screen size it is started with. Lyona's tests resize it with `xrandr`; a
-  real display is not affected. An upstream report is being prepared.
+  screen size it is started with. The desktop smoke test resizes it with
+  `xrandr`; the other Xvfb tests don't yet, so a full-suite run on an XLibre
+  machine can fail on the mismatch. A real display is not affected. An
+  upstream report is being prepared.
 - **Dell XPS 13 9345:** no sound, and a black screen for about 6 s before the
   live installer starts. External displays, suspend and resume, and battery
   life are not covered.
@@ -126,13 +137,19 @@ This release is promoted only after the items under "Before promotion" pass.
 
 **Before promotion:**
 - **The full suite on the release commit.**
-- **This release's own images:** a fresh x86_64 install in a VM, with the boot
-  menu reading "Lyona Linux" and LibreWolf as the browser, and an update from
+- **This release's own images:** a fresh x86_64 install in a VM, on XLibre,
+  with the boot menu reading "Lyona Linux" and LibreWolf as the browser; a
+  second one with Xorg chosen at the summary; and an update from
   2026.12.0-beta.2 with a rollback.
+- **XLibre on real x86_64 hardware,** started by LightDM: an AMD GPU (the
+  RX 9070, with the #386 rotation case), Intel, and a laptop. XLibre is the
+  default of every new install, and so far it has run only under Xvfb and in
+  containers.
 
 **Not tested yet:**
-- **XLibre on real hardware,** started by LightDM, and with the proprietary
-  NVIDIA driver (`--force`).
+- **XLibre with an NVIDIA GPU:** nouveau (which a new install with nouveau
+  gets), and the proprietary driver (`--force`; new installs with it get
+  Xorg).
 - **The Raspberry Pi 4 check** of the 2026.12 releases.
 - **The laptop lid (#549, #579)** on a real laptop with an external monitor.
 - **x86_64 hardware:** NVIDIA and the legacy NVIDIA drivers, Wi-Fi installs,

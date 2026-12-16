@@ -712,15 +712,28 @@ lyona-cachyos raise-level            # from the baseline repository to your CPU'
 lyona-cachyos install-kernel         # --with-headers to include kernel headers
 ```
 
-### X server: Xorg or XLibre
+### X server: XLibre or Xorg
 
-Lyona runs on Arch's Xorg server by default. On x86_64 you can switch to
+A new install on x86_64 runs
 [XLibre](https://github.com/X11Libre/xserver), a fork of the Xorg server that
-is still in active development, and switch back at any time. Only the server
-and its driver modules change: dwm, Picom, Quickshell, `startx`, LightDM and
-the `xorg-x*` tools stay as they are.
+is still in active development. Arch's Xorg server is the alternative, and you
+can switch either way at any time. Only the server and its driver modules
+differ: dwm, Picom, Quickshell, `startx`, LightDM and the `xorg-x*` tools are
+the same on both.
 
-XLibre isn't in Arch's repositories. Switching adds XLibre's own repository,
+- **The install image** uses XLibre. To install Xorg instead, choose
+  **Change an answer... > X server** at the summary.
+- **`./install.sh`** on a system with no X server installs XLibre; pass
+  `--x-server xorg` for Xorg. A system that already has a server keeps it.
+- **With the proprietary NVIDIA driver,** both install Xorg (see below).
+- **aarch64** always uses Xorg: XLibre publishes no aarch64 packages.
+- **Updates** never change the server. An install from before 2026.12.0
+  stays on Xorg until you switch.
+
+If XLibre's repository or key can't be reached during the install, the
+installer installs Xorg instead, says so, and you can switch later.
+
+XLibre isn't in Arch's repositories. Using it adds XLibre's own repository,
 `[xlibre-stable]` (`https://packages.xlibre.net/arch/stable/$arch`), to the end
 of `/etc/pacman.conf`, after backing the file up. Its packages are signed by
 the XLibre for Arch Linux maintainers' key, which lyona checks against the
@@ -734,9 +747,7 @@ sudo lyona-x-server use xlibre   # switch to XLibre
 sudo lyona-x-server use xorg     # switch back to Xorg
 ```
 
-Or at install time: `./install.sh --x-server xlibre`. Without `--x-server`,
-the installer and updates keep whichever server is installed. Installs from
-the image start on Xorg; switch afterwards.
+At install time, `./install.sh --x-server xlibre|xorg` chooses explicitly.
 
 A switch replaces every installed package of the server at once, in one
 `pacman -Syu` transaction that also upgrades the system:
@@ -783,7 +794,8 @@ switch reuses it.
 **The proprietary NVIDIA driver:** XLibre names support for the legacy 340,
 390 and 470 branches only, and lyona hasn't tested any of them on XLibre. With
 `nvidia-utils` or a legacy `nvidia-*xx-utils` installed, `use xlibre` refuses
-unless you add `--force` (`--x-server-force` for the installer).
+unless you add `--force` (`--x-server-force` for the installer), and a new
+install with that driver gets Xorg.
 
 **Not on aarch64:** XLibre publishes no aarch64 packages, so ARM systems stay
 on Xorg.

@@ -12,23 +12,31 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 The first production release of the Arch Linux line. It is published as a
 pre-release, and is promoted to a normal release once its images are
-qualified. It adds XLibre as an opt-in X server, makes LibreWolf the browser
-on x86_64, names the boot menu entries "Lyona Linux", and brings
+qualified. It makes XLibre the X server of new x86_64 installs, with Xorg a
+choice away, makes LibreWolf the browser on x86_64, names the boot menu
+entries "Lyona Linux", and brings
 `lyona-upgrade-all` closer to Topgrade. See
 `docs/RELEASE-NOTES-2026.12.0.md`.
 
 ### Added
 
-- XLibre, a fork of the Xorg server, as an opt-in X server on x86_64 (#599).
-  `sudo lyona-x-server use xlibre` adds XLibre's signed `[xlibre-stable]`
-  repository, with its key checked against a pinned fingerprint, and replaces
-  the server, Xvfb and drivers in one `pacman -Syu` transaction.
-  `sudo lyona-x-server use xorg` switches back, from a console too when X
-  won't start, and removes the repository. `./install.sh --x-server xlibre`
-  does the same at install time. Xorg stays the default, the installer and
-  updates keep whichever server is installed, and aarch64 stays on Xorg. With
-  a proprietary NVIDIA driver, the switch needs `--force`. CI runs the desktop
-  smoke test on XLibre's Xvfb as well.
+- XLibre, a fork of the Xorg server, is the X server of a new x86_64 install
+  (#599), from XLibre's signed `[xlibre-stable]` repository, with its key
+  checked against a pinned fingerprint. Xorg stays a choice: **Change an
+  answer... > X server** at the install image's summary, or
+  `./install.sh --x-server xorg`. A new install with a proprietary NVIDIA
+  driver gets Xorg, as does aarch64, which XLibre has no packages for. If the
+  repository or key can't be set up during the install, it installs Xorg and
+  says so. A system that already has an X server keeps it, and updates never
+  change it: an existing install stays on Xorg until
+  `sudo lyona-x-server use xlibre`, which replaces the server, Xvfb and
+  drivers in one `pacman -Syu` transaction. `sudo lyona-x-server use xorg`
+  switches back, from a console too when X won't start, and removes the
+  repository; `lyona-x-server default` names the server a new install would
+  get. With a proprietary NVIDIA driver, the switch to XLibre needs
+  `--force`. XLibre adds about 0.8 MiB over Xorg (server, common files,
+  libinput and amdgpu drivers). CI runs the desktop smoke test on XLibre's
+  Xvfb as well.
 
 - `lyona-upgrade-all` gains Topgrade's remaining flags and keys (#594): `-k`
   ends with a choice to (R)eboot, (P)oweroff, open a (S)hell or (Q)uit

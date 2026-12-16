@@ -965,6 +965,52 @@ nvidia_summary() {
 	fi
 }
 
+# The X server (#599): XLibre on x86_64, from its own signed repository, which
+# the postinstall adds; Xorg if chosen instead, with the proprietary NVIDIA
+# driver (untested by Lyona on XLibre), and on aarch64, which XLibre has no
+# packages for. Not asked: the summary shows it, and "Change an answer..."
+# chooses Xorg.
+X_SERVER_CHOICE=xlibre
+x_server() {
+	if [[ $MACHINE_ARCH != x86_64 || ${NVIDIA_OPT_IN:-0} == 1 ]]; then
+		printf 'xorg\n'
+	else
+		printf '%s\n' "$X_SERVER_CHOICE"
+	fi
+}
+
+x_server_summary() {
+	if [[ $MACHINE_ARCH != x86_64 ]]; then
+		echo "Xorg (XLibre has no $MACHINE_ARCH packages)"
+	elif [[ ${NVIDIA_OPT_IN:-0} == 1 ]]; then
+		echo "Xorg (with the proprietary NVIDIA driver)"
+	elif [[ $X_SERVER_CHOICE == xorg ]]; then
+		echo "Xorg"
+	else
+		echo "XLibre (recommended)"
+	fi
+}
+
+ask_x_server() {
+	local choice
+	# Shown until dismissed: the summary is redrawn right after.
+	if [[ $MACHINE_ARCH != x86_64 ]]; then
+		gum choose --header "XLibre has no $MACHINE_ARCH packages; this machine uses Xorg." "OK" >/dev/null || :
+		return 0
+	fi
+	if [[ ${NVIDIA_OPT_IN:-0} == 1 ]]; then
+		gum choose --header "With the proprietary NVIDIA driver, the X server is Xorg. To try XLibre after installing: sudo lyona-x-server use xlibre --force" \
+			"OK" >/dev/null || :
+		return 0
+	fi
+	choice=$(gum choose "XLibre (recommended)" "Xorg" \
+		--header "X server:") || return 0
+	case $choice in
+	"XLibre (recommended)") X_SERVER_CHOICE=xlibre ;;
+	Xorg) X_SERVER_CHOICE=xorg ;;
+	esac
+}
+
 show_summary() {
 	gum style --border rounded --border-foreground $COLOR_ACCENT \
 		--margin "0 0 0 $PADDING_LEFT" --padding "1 2" "$(
@@ -979,6 +1025,7 @@ Mirrors:    $(mirror_summary)
 Wi-Fi country: $(wifi_country_summary)
 Boot:       $(firmware_summary)
 NVIDIA driver: $(nvidia_summary)
+X server:   $(x_server_summary)
 EOF
 		)"
 	echo
@@ -1006,7 +1053,7 @@ confirm_and_proceed() {
 change_answer() {
 	local field
 	field=$(gum choose --header "Which answer?" "Keyboard" "Disk" "Filesystem" "User and password" \
-		"Hostname" "Timezone" "Mirrors" "NVIDIA driver") || return 0
+		"Hostname" "Timezone" "Mirrors" "NVIDIA driver" "X server") || return 0
 	show_logo
 	case $field in
 	Keyboard)
@@ -1027,6 +1074,7 @@ change_answer() {
 		;;
 	Mirrors) ask_mirrors ;;
 	"NVIDIA driver") ask_nvidia ;;
+	"X server") ask_x_server ;;
 	esac
 }
 
@@ -1344,6 +1392,8 @@ main() {
 	if [[ $NVIDIA_OPT_IN == 1 ]]; then
 		export LYONA_NVIDIA_DRIVER=1
 	fi
+	LYONA_X_SERVER=$(x_server)
+	export LYONA_X_SERVER
 	LYONA_WIFI_COUNTRY=$(timezone_country "$TIMEZONE") || LYONA_WIFI_COUNTRY=
 	export LYONA_WIFI_COUNTRY
 	exec "$POSTINSTALL"
