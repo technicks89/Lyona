@@ -47,6 +47,9 @@ now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf 'lyona-update-status-protocol\t1\t0\nphase\tinstalling\tInstalling 2026.10.0\ntarget\t2026.10.0\noutcome\tpending\t\ntimestamp\t%s\ncomplete\tstatus\n' \
 	"$now" >"$work/state/lyona/update.status"
 printf '%s apply started\nfixture log line one\nfixture log line two\n' "$now" >"$work/state/lyona/update.log"
+# This login began now, as autostart.sh records it before Quickshell starts
+# (#611): an outcome stamped earlier is not shown again at login.
+printf '%s\n' "$now" >"$work/runtime/lyona-session-start"
 
 Xvfb -displayfd 3 -screen 0 1024x768x24 -nolisten tcp -extension GLX \
 	3>"$work/display" >"$work/xvfb.log" 2>&1 &

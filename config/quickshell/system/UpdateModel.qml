@@ -109,6 +109,11 @@ Scope {
     readonly property string updateConfPath: root.configHome + "/lyona/update.conf"
     readonly property string statusPath: root.stateHome + "/lyona/update.status"
     readonly property string logPath: root.stateHome + "/lyona/update.log"
+    // When this login began, written by autostart.sh before Quickshell starts
+    // (#611). Empty without a runtime directory.
+    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    readonly property string sessionStartPath: root.runtimeDir.length > 0
+        ? root.runtimeDir + "/lyona-session-start" : ""
 
     readonly property var validUpdateStates: ["current", "behind", "ahead",
         "downgrade-offered", "unknown", "offline", "unavailable"]
@@ -390,10 +395,25 @@ Scope {
             : (outcomeMessage.length > 0 ? outcomeMessage
                 : (operation === "rollback" ? "The last rollback failed" : "The last update attempt failed"));
         // Show how it ended only while that is news: right after an update
-        // that restarted this shell, not for one that finished days ago.
-        root.progressShown = ageMs <= root.recentOutcomeMs;
+        // that restarted this shell, not for one that finished days ago, nor
+        // for one that finished before this login (#611). A success with a
+        // note stays until dismissed, and the dismissal is not kept, so each
+        // login in the ten minutes showed it again, its "log out and back in"
+        // already done.
+        root.progressShown = ageMs <= root.recentOutcomeMs && !root.beforeThisSession(timestamp);
         root.popupClosed = false;
         if (outcome === "succeeded") Qt.callLater(root.refresh);
+    }
+
+    // Whether TIMESTAMP is earlier than this login's start. Both are UTC whole
+    // seconds; one written in the login's first second counts as this
+    // login's. Unknown (no runtime directory, no file, unreadable) is false,
+    // which keeps the age alone deciding, as before #611.
+    function beforeThisSession(timestamp) {
+        if (root.sessionStartPath.length === 0) return false;
+        const started = Date.parse(sessionStartFile.text().trim());
+        const written = Date.parse(timestamp);
+        return isFinite(started) && isFinite(written) && written < started;
     }
 
     // Milliseconds since the status file's UTC timestamp, or Infinity when it
@@ -477,6 +497,15 @@ Scope {
         printErrors: false
         onLoaded: root.parseConf(this.text())
         onFileChanged: reload()
+    }
+
+    // Read once, synchronously, when an outcome is first judged: autostart.sh
+    // writes it before Quickshell starts and not again in this login.
+    FileView {
+        id: sessionStartFile
+        path: root.sessionStartPath
+        blockLoading: true
+        printErrors: false
     }
 
     FileView {

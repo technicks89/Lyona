@@ -299,6 +299,15 @@ if command -v loginctl >/dev/null 2>&1; then
 	lyona_end_closing_x11_sessions "$(loginctl show-session self -p Id --value 2>/dev/null)"
 fi
 
+# When this login began, for Quickshell to read before it starts (#611): an
+# update outcome written before it is old news at login, though under ten
+# minutes old. In UTC whole seconds, as lyona-update stamps its status. Only
+# in the login's own runtime directory, the one Quickshell inherits: never a
+# guessed /run/user path that another session (or a test) would share.
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
+	date -u +%Y-%m-%dT%H:%M:%SZ >"$XDG_RUNTIME_DIR/lyona-session-start" 2>/dev/null || true
+fi
+
 QUICKSHELL_CONFIG=$config_home/quickshell/shell.qml
 if [ -f "$QUICKSHELL_CONFIG" ]; then
 	quickshell_check=

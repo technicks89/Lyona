@@ -195,7 +195,16 @@ grep -Fq 'property bool progressShown: false' "$update_model"
 grep -Fq 'property bool popupClosed: false' "$update_model"
 grep -Fq 'readonly property int recentOutcomeMs: 10 * 60 * 1000' "$update_model"
 grep -Fq 'readonly property int stalePendingMs: 60 * 60 * 1000' "$update_model"
-grep -Fq 'root.progressShown = ageMs <= root.recentOutcomeMs;' "$update_model"
+# #611: an outcome from before this login is not shown again at login. The
+# login's start is the one autostart.sh writes, in the runtime directory
+# Quickshell inherits; test-quickshell-update-progress-xvfb.sh exercises it.
+grep -Fq 'root.progressShown = ageMs <= root.recentOutcomeMs && !root.beforeThisSession(timestamp);' "$update_model" ||
+	fail 'an outcome from before this login is shown again at login (#611)'
+grep -Fq 'root.runtimeDir + "/lyona-session-start"' "$update_model" ||
+	fail 'UpdateModel does not read the login start autostart.sh writes'
+# shellcheck disable=SC2016 # matching the script's literal text
+grep -Fq 'date -u +%Y-%m-%dT%H:%M:%SZ >"$XDG_RUNTIME_DIR/lyona-session-start"' "$repo/scripts/autostart.sh" ||
+	fail 'autostart.sh does not record when the login began (#611)'
 grep -Fq 'root.progressShown = ageMs <= root.stalePendingMs;' "$update_model"
 grep -Fq 'readonly property string logPath: root.stateHome + "/lyona/update.log"' "$update_model"
 # The log is read with tail on a fixed byte budget, never whole.
