@@ -120,13 +120,27 @@
                 model.dismissProgress();
                 root.updateCheck(!model.progressShown && !popup.visible && !root.updatePillItem.visible,
                     "dismissing did not remove the popup and the indicator");
+                // #611: an update that finished before this login, five minutes
+                // ago, is not shown again at login, though its note asks for one.
+                // The test wrote the login's start just before the shell started.
+                root.updateWriteFile(model.statusPath, root.updateStatusText("restarting", "Update complete",
+                    "succeeded", "pre-login note: log out and back in", 5 * 60 * 1000));
+                root.updateNext();
+                return;
+            }
+            case 5: {
+                if (model.outcomeNote !== "pre-login note: log out and back in") return;
+                root.updateCheck(model.actionSucceeded && model.outcomeRecent,
+                    "an update from before this login is not still reported in Settings");
+                root.updateCheck(!model.progressShown && !popup.visible && !root.updatePillItem.visible,
+                    "an update that finished before this login was shown again at login (#611)");
                 // An old failure (30 minutes) is news to nobody.
                 root.updateWriteFile(model.statusPath, root.updateStatusText("installing", "Installing",
                     "failed", "old failure A", 30 * 60 * 1000));
                 root.updateNext();
                 return;
             }
-            case 5: {
+            case 6: {
                 if (model.outcomeMessage !== "old failure A") return;
                 root.updateCheck(model.outcomeNote === "", "a failure kept the previous success's note");
                 root.updateCheck(!model.progressShown && !popup.visible && !root.updatePillItem.visible,
@@ -137,7 +151,7 @@
                 root.updateNext();
                 return;
             }
-            case 6: {
+            case 7: {
                 if (model.phase !== "building") return;
                 root.updateCheck(!model.progressShown && !popup.visible && !root.updatePillItem.visible,
                     "a stale pending status from a crashed update was shown");
@@ -146,7 +160,7 @@
                 root.updateNext();
                 return;
             }
-            case 7: {
+            case 8: {
                 if (model.outcomeMessage !== "fresh failure B (exit 3)") return;
                 root.updateCheck(!model.busy && !model.actionSucceeded && model.progressShown && popup.visible
                     && root.updatePillItem.visible && popup.failed, "a fresh failure is not shown");
@@ -166,13 +180,13 @@
                 root.updateNext();
                 return;
             }
-            case 8: {
+            case 9: {
                 if (updateFileWriter.running) return;
                 model.refreshLog();
                 root.updateNext();
                 return;
             }
-            case 9: {
+            case 10: {
                 if (model.logState === "loading") return;
                 root.updateCheck(model.logState === "ready", "the large log was not read: " + model.logState);
                 root.updateCheck(model.logTruncated, "a 200 KB log was not reported as truncated");
@@ -185,13 +199,13 @@
                 root.updateNext();
                 return;
             }
-            case 10: {
+            case 11: {
                 if (updateFileWriter.running) return;
                 model.refreshLog();
                 root.updateNext();
                 return;
             }
-            case 11: {
+            case 12: {
                 if (model.logState === "loading") return;
                 root.updateCheck(model.logState === "unavailable" && model.logText === "",
                     "a missing log was not reported as unavailable: " + model.logState);
@@ -203,7 +217,7 @@
                 root.updateNext();
                 return;
             }
-            case 12: {
+            case 13: {
                 if (!model.actionCancelled) return;
                 root.updateCheck(model.lastOperation === "rollback" && !model.actionSucceeded && model.outcomeRecent,
                     "a cancelled rollback was not read as one");
@@ -219,7 +233,7 @@
                 root.updateNext();
                 return;
             }
-            case 13: {
+            case 14: {
                 if (!model.busy) return;
                 root.updateCheck(model.lastOperation === "apply" && !popup.rollback,
                     "an update running after a rollback is shown as a rollback");
@@ -229,7 +243,7 @@
                 root.updateNext();
                 return;
             }
-            case 14: {
+            case 15: {
                 if (model.outcomeMessage !== "two-day-old failure") return;
                 root.updateCheck(!model.outcomeRecent, "an outcome two days old counts as recent");
                 // One a second short of a day old: recent now, and no longer once
@@ -239,13 +253,13 @@
                 root.updateNext();
                 return;
             }
-            case 15: {
+            case 16: {
                 if (model.outcomeMessage !== "expiring failure") return;
                 root.updateCheck(model.outcomeRecent, "an outcome under a day old does not count as recent");
                 root.updateNext();
                 return;
             }
-            case 16: {
+            case 17: {
                 if (model.outcomeRecent) return;
                 console.info("Update progress: PASS");
                 Qt.quit();

@@ -28,6 +28,14 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   only refuse ("Not authorized") before the `sudo` prompt, which now comes
   first. The test runners drop `SSH_CONNECTION`, `SSH_CLIENT` and `SSH_TTY`,
   so a suite started over SSH runs as one started on the desktop.
+- The update-complete popup no longer reappears at every login after an
+  update (#611). A fresh Quickshell showed any outcome under ten minutes old,
+  and a success with a note ("Log out and back in to finish…") stays until it
+  is dismissed, so each login in those ten minutes showed it again, asking
+  for the logout just done. `autostart.sh` now records when the login began
+  (`$XDG_RUNTIME_DIR/lyona-session-start`), and an outcome from before it is
+  not shown at login. Settings still shows it for a day, and an update that
+  restarts Quickshell during the session is still reported.
 
 ## [2026.12.0] - 2026-12-15
 
