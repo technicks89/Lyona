@@ -89,8 +89,11 @@ package, for updates and rollbacks without an administrator password.
 
 ### 4. A modified systemd: hard, and advised against without a specific need
 
-- **It must keep Arch's name and version exactly.** `systemd-libs` and many
-  other packages depend on that exact version.
+- **It must keep Arch's name and `pkgver`.** `systemd-libs` and many other
+  packages depend on that version. The `pkgrel` is Arch's, extended so
+  Lyona's build sorts newer and has its own file name (decided 2026-12-18;
+  the rule is in `docs/roadmap/KERNEL-BASE-APPS.md`). An exact copy of Arch's
+  version would not replace Arch's installed build.
 - **Lyona's copy must ship within hours of each Arch systemd update.**
   Otherwise users' `pacman -Syu` fails with dependency conflicts, or leaves a
   partial upgrade.
@@ -134,6 +137,12 @@ package, for updates and rollbacks without an administrator password.
    with Arch, plus a small patch set.
 
 ## Open questions
+
+The kernel and systemd questions were decided on 2026-12-17: Arch's `linux`
+config with Lyona's patches and `CONFIG_RUST=n`, and a systemd build that
+patches out the `birthDate` field, a change drop-ins can't make. Those
+decisions and their phases are in `docs/roadmap/KERNEL-BASE-APPS.md`, which
+supersedes phases 2 to 4 above (the base, the kernel and systemd).
 
 - **What should change in the kernel, in Arch's packages and in systemd?** The
   specific changes decide whether each is a one-off job, a standing commitment,

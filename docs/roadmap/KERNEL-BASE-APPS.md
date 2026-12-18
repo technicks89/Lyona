@@ -21,6 +21,10 @@ Everything Lyona writes is C or C++. No Rust.
   build. Don't wait for something to enforce it.
 - **Kernel base:** Arch's `linux` config plus Lyona's patches, not CachyOS's
   patch set.
+- **Browser (2026-12-18):** LibreWolf stays the default browser for now
+  (Firefox on aarch64, where Arch Linux ARM has no `librewolf`), though it
+  contains Rust. Every Gecko and Chromium browser does, so the no-Rust rule
+  for Lyona's own code doesn't reach it.
 
 ## Facts the plan rests on
 
@@ -40,18 +44,25 @@ Everything Lyona writes is C or C++. No Rust.
 
 ## Rules for all three parts
 
-- **"Strictly technical" is a written rule in `SPEC.md`:**
+- **"Strictly technical" becomes a written rule in `SPEC.md`.** It isn't
+  there yet; adding it is the first step of this plan. The rule:
   - no identity, age or location collection;
   - no telemetry;
   - no non-technical text in Lyona's UI and docs.
 
   Licence and copyright notices are outside this rule: GPLv2 and the other
-  licences require them.
+  licences require them. A setting the user types in for a feature they turn
+  on is not collection either: the weather widget's location
+  (`docs/src/control-center.md`) is off by default, stays on the machine and
+  is sent only to Open-Meteo, for the forecast. The rule's text in `SPEC.md`
+  must say so.
 - **Security baseline for all C and C++:**
   - Compiler and linker hardening: `-D_FORTIFY_SOURCE=3`,
-    `-fstack-protector-strong`, `-fstack-clash-protection`,
-    `-fcf-protection`, PIE, full RELRO, `-ftrivial-auto-var-init=zero`, and
-    `-D_GLIBCXX_ASSERTIONS` for C++.
+    `-fstack-protector-strong`, `-fstack-clash-protection`, PIE, full RELRO,
+    `-ftrivial-auto-var-init=zero`, and `-D_GLIBCXX_ASSERTIONS` for C++.
+  - Control-flow protection by architecture: `-fcf-protection` (CET) on
+    x86_64, and `-mbranch-protection=standard` (PAC and BTI) on aarch64,
+    where `-fcf-protection` is rejected.
   - ASan and UBSan builds in CI.
   - A fuzzer (libFuzzer or AFL++) on every parser, starting with `lyona-toml`.
   - Static analysis: clang-tidy, cppcheck and CodeQL.
@@ -103,11 +114,41 @@ system depends on that repository being current.
      from user records: parsing, `homectl`, `userdbctl` and the varlink
      interfaces.
    - Every split package (`systemd`, `systemd-libs`, `systemd-sysvcompat`,
-     `systemd-resolvconf`, `systemd-ukify`) keeps Arch's name and version
-     (262.2-1 today). `lib32-systemd` from `[multilib]` (pulled in by Steam)
-     must match too.
+     `systemd-resolvconf`, `systemd-ukify` and `systemd-tests`) keeps Arch's
+     name and `pkgver`, and extends Arch's `pkgrel` (decision, 2026-12-18). A `pkgrel` takes at most
+     one dot, and Arch's can already have one (`1.1` for a minor rebuild), so
+     Lyona's is `X.(1000·(Y + 1) + n)`: `X.Y` is Arch's (`Y` is 0 when it has
+     no dot) and `n` counts Lyona's builds of that release from 1. Arch's
+     262.2-1 today gives 262.2-1.1001, then 262.2-1.1002 for a Lyona rebuild;
+     Arch's 1.1 gives 1.2001; Arch's 2 gives 2.1001. Each sorts after Arch's
+     release and after every earlier Lyona build, and Arch's own minor
+     rebuilds (1.1, 1.2) never reach 1001, so no Lyona version can equal one
+     of Arch's.
+   - `lib32-systemd` from `[multilib]` (pulled in by Steam) is a separate
+     Arch package with its own releases (its `systemd-libs` dependency has no
+     version). Lyona builds it with the same patch and versions it by the
+     same rule against Arch's `lib32-systemd`, not against `systemd`; the
+     pipeline watches both.
    - Arch Linux ARM needs its own build.
-   - Lyona's build must ship within hours of every Arch systemd update.
+   - **Why the suffix:** with Arch's exact version, pacman wouldn't replace
+     Arch's installed build, since it is no older, and a copy of it left in
+     the package cache has the same file name, so pacman would find a file
+     that fails `[lyona]`'s checksum and stop. With the suffix the file name
+     differs and the version is newer, so `pacman -Syu` moves every installed
+     split package over in one transaction. `systemd-tests` must be built
+     too: it pins `systemd` and `systemd-libs` to the full version, so an
+     installed Arch copy would block the upgrade.
+   - Most dependencies between the split packages pin only the `pkgver`
+     (`systemd=262.2`), which Arch's build and Lyona's both satisfy, so pacman
+     won't notice a mix of the two. A check run by `lyona-update` and the
+     pipeline's VM test reports any split package still coming from `core`
+     or `multilib`.
+   - When Arch raises its own `pkgrel` (262.2-2), Lyona's 262.2-1.1001 becomes
+     the older one, and Lyona must rebuild as 262.2-2.1001. A minor Arch
+     rebuild (262.2-1.1) stays older than Lyona's 262.2-1.1001, and Lyona
+     rebuilds it as 262.2-1.2001.
+   - Lyona's build must ship within hours of every Arch `systemd` or
+     `lib32-systemd` update.
      Otherwise `pacman -Syu` hits dependency conflicts, or users are left on
      an old systemd with unfixed CVEs. The pipeline watches Arch's systemd
      package and rebuilds automatically; a person steps in only when the patch
@@ -158,15 +199,19 @@ on x86_64 (CI and build-only profiles left out), plus all of their
 dependencies, which comes to 855 packages. The 762 installed on the
 maintainer's machine were scanned: every ELF file was searched for Rust's
 standard-library markers (`RUST_BACKTRACE`, `rust_panic`, `/rustc/<hash>`).
-The binaries come from Arch's `core` and `extra`.
+The machine runs CachyOS, so `librsvg`, `glycin`, `rav1e`, `libdovi`,
+`virtiofsd` and `pacman` were CachyOS's builds rather than Arch's; the rest
+came from Arch's `core` and `extra`. The conclusions hold for Arch: those
+packages' Rust is upstream's, not CachyOS's. Repeat the scan on stock Arch
+before it decides anything.
 
 | Package | What is Rust | Pulled in by (Lyona packages) | Can it go? |
 |---|---|---|---|
-| `inotify-tools` 4.26 | `inotifywait`, `inotifywatch`, `libinotifytools` | Lyona itself: 10 of its scripts and watchers call `inotifywait` directly | Yes. A small C watcher, like `dwm-xwatch`, can replace it. This is the only one Lyona calls directly. |
+| `inotify-tools` 4.26 | `inotifywait`, `inotifywatch`, `libinotifytools` | Lyona itself: 7 scripts and 3 Quickshell models call `inotifywait` directly | Yes. A small C watcher, like `dwm-xwatch`, can replace it. This is the only one Lyona calls directly. |
 | `linux` (kernel) | `CONFIG_RUST=y`, the DRM panic QR code | every install | Yes, in `linux-lyona` (phase 1) |
 | `librsvg` | the SVG renderer | every GTK app, icon themes, Thunar, LibreWolf, mpv, Steam | No, not without losing SVG icons. Every GTK desktop uses it. |
 | `glycin` | GTK's image loaders (through `gdk-pixbuf2`) | the same list as `librsvg` | No, not while GTK apps ship |
-| `librewolf` (`firefox` on aarch64) | much of `libxul.so` | the browser profile | Only by changing browser. Every Gecko and Chromium browser contains Rust. |
+| `librewolf` (`firefox` on aarch64) | much of `libxul.so` | the browser profile | No: it stays the default browser for now (decision, 2026-12-18). Only a change of browser would remove it, and every Gecko and Chromium browser contains Rust. |
 | `gstreamer` | `gst-ptp-helper` only | Celluloid, File Roller, Flatpak, Ghostty, pavucontrol, Steam | No; it's a small helper |
 | `rav1e` | the AV1 encoder (through `ffmpeg`) | mpv, Celluloid, LibreWolf, gamescope, MangoHud | Only with a rebuilt `ffmpeg` |
 | `libdovi` | Dolby Vision metadata (through `ffmpeg`/`libplacebo`) | mpv, Celluloid, LibreWolf | Only with a rebuilt `ffmpeg` |
