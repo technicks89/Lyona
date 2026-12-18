@@ -560,6 +560,13 @@ a suggested order, are in `docs/roadmap/LYONA-REPOSITORY.md`. It shares its
 repository, key and pipeline with shipping Lyona as a signed pacman package
 (below). Not scheduled.
 
+Lyona's kernel, base and apps (requested 2026-12-17): `linux-lyona` from the
+`technicks89/linux` fork, systemd built without the `birthDate` field, and
+Lyona's own C and C++ apps (a package manager on libalpm, then a terminal from
+st), with no Rust in Lyona's code. The decisions, phases and an inventory of
+the Rust in packages Lyona installs are in `docs/roadmap/KERNEL-BASE-APPS.md`.
+It builds on the repository above. Not scheduled.
+
 Searchable keybinds (#232, requested 2026-10-04): typing in the keybind viewer
 (Super + /) narrows the bindings by key or by action, as the launcher and the
 window overview do. A feature request, not scheduled yet.
