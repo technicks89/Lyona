@@ -57,6 +57,53 @@ clean_field() {
 	printf '%s' "${text:0:$2}"
 }
 
+# "City, Region, CC" with a US state or Canadian province shortened to its
+# postal code, as people write it there: "Charlotte, NC, US". Open-Meteo has
+# only the full name (admin1), and spelled out it left no room in the popup.
+# Applied to cached names too, so a place resolved before this is shortened.
+short_place() {
+	local place=$1 head region country code=
+	[[ $place == *', '*', '* ]] || {
+		printf '%s' "$place"
+		return
+	}
+	country=${place##*, }
+	head=${place%, *}
+	region=${head##*, }
+	case $country in
+	US)
+		case $region in
+		Alabama) code=AL ;; Alaska) code=AK ;; Arizona) code=AZ ;; Arkansas) code=AR ;;
+		California) code=CA ;; Colorado) code=CO ;; Connecticut) code=CT ;; Delaware) code=DE ;;
+		'District of Columbia') code=DC ;; Florida) code=FL ;; Georgia) code=GA ;;
+		Hawaii) code=HI ;; Idaho) code=ID ;; Illinois) code=IL ;; Indiana) code=IN ;; Iowa) code=IA ;;
+		Kansas) code=KS ;; Kentucky) code=KY ;; Louisiana) code=LA ;; Maine) code=ME ;;
+		Maryland) code=MD ;; Massachusetts) code=MA ;; Michigan) code=MI ;; Minnesota) code=MN ;;
+		Mississippi) code=MS ;; Missouri) code=MO ;; Montana) code=MT ;; Nebraska) code=NE ;;
+		Nevada) code=NV ;; 'New Hampshire') code=NH ;; 'New Jersey') code=NJ ;; 'New Mexico') code=NM ;;
+		'New York') code=NY ;; 'North Carolina') code=NC ;; 'North Dakota') code=ND ;; Ohio) code=OH ;;
+		Oklahoma) code=OK ;; Oregon) code=OR ;; Pennsylvania) code=PA ;; 'Rhode Island') code=RI ;;
+		'South Carolina') code=SC ;; 'South Dakota') code=SD ;; Tennessee) code=TN ;; Texas) code=TX ;;
+		Utah) code=UT ;; Vermont) code=VT ;; Virginia) code=VA ;; Washington) code=WA ;;
+		'West Virginia') code=WV ;; Wisconsin) code=WI ;; Wyoming) code=WY ;;
+		esac
+		;;
+	CA)
+		case $region in
+		Alberta) code=AB ;; 'British Columbia') code=BC ;; Manitoba) code=MB ;; 'New Brunswick') code=NB ;;
+		'Newfoundland and Labrador') code=NL ;; 'Northwest Territories') code=NT ;; 'Nova Scotia') code=NS ;;
+		Nunavut) code=NU ;; Ontario) code=ON ;; 'Prince Edward Island') code=PE ;; Quebec) code=QC ;;
+		Saskatchewan) code=SK ;; Yukon) code=YT ;;
+		esac
+		;;
+	esac
+	if [[ -n $code ]]; then
+		printf '%s, %s, %s' "${head%, *}" "$code" "$country"
+	else
+		printf '%s' "$place"
+	fi
+}
+
 read_setting() { # KEY DEFAULT
 	local line value=$2
 	[[ -f $config_file && ! -L $config_file ]] || {
@@ -145,7 +192,7 @@ resolve_place() {
 	if [[ -f $place_cache && ! -L $place_cache ]]; then
 		IFS=$'\t' read -r query latitude longitude name <"$place_cache" || :
 		if [[ $query == "$location" && -n ${name:-} ]]; then
-			printf '%s\t%s\t%s\n' "$latitude" "$longitude" "$name"
+			printf '%s\t%s\t%s\n' "$latitude" "$longitude" "$(short_place "$name")"
 			return
 		fi
 	fi
@@ -156,7 +203,7 @@ resolve_place() {
 	name=$(jq -r '[.results[0].name, .results[0].admin1, .results[0].country_code]
 		| map(select(. != null and . != "")) | join(", ")' <<<"$result") || return 1
 	[[ $latitude =~ ^-?[0-9]{1,3}(\.[0-9]+)?$ && $longitude =~ ^-?[0-9]{1,3}(\.[0-9]+)?$ ]] || return 2
-	name=$(clean_field "$name" 80)
+	name=$(clean_field "$(short_place "$name")" 80)
 	printf '%s\t%s\t%s\t%s\n' "$location" "$latitude" "$longitude" "$name" >"$place_cache"
 	printf '%s\t%s\t%s\n' "$latitude" "$longitude" "$name"
 }

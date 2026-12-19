@@ -112,6 +112,27 @@ forecast '"hot"' 61
 weather set-location Stockholm >/dev/null
 assert_string_contains "$(weather current)" 'The weather service sent an unexpected answer'
 
+# ── a US state or Canadian province is shown by its postal code ─────────
+for place in 'Charlotte|North Carolina|US|Charlotte, NC, US' \
+	'Toronto|Ontario|CA|Toronto, ON, CA' \
+	'Paris|Île-de-France|FR|Paris, Île-de-France, FR' \
+	'Springfield|Narnia|US|Springfield, Narnia, US'; do
+	IFS='|' read -r city region country expected <<<"$place"
+	reset_state
+	forecast 2 3
+	printf '{"results":[{"name":"%s","admin1":"%s","country_code":"%s","latitude":35.2,"longitude":-80.8}]}\n' \
+		"$city" "$region" "$country" >"$stub/geo.json"
+	weather set-location "$city" >/dev/null
+	assert_equals "$expected" "$(field 6 <<<"$(weather current)")" "place for $city"
+done
+# A place cached with the full state name, before it was shortened.
+reset_state
+weather set-location Charlotte >/dev/null
+mkdir -p "$work/cache/lyona/weather"
+printf 'Charlotte\t35.2\t-80.8\tCharlotte, North Carolina, US\n' >"$work/cache/lyona/weather/place.tsv"
+assert_equals 'Charlotte, NC, US' "$(field 6 <<<"$(weather current)")" 'place from an older cache'
+assert_equals 1 "$(fetches)" 'fetches with the place cached'
+
 # ── a place name with a tab and a newline cannot add fields or lines ────
 reset_state
 forecast 3 71
