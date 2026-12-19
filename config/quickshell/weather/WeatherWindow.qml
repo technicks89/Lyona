@@ -18,8 +18,9 @@ ClickAwayPopup {
     readonly property bool askLocation: weatherModel.weatherState !== "available"
         && weatherModel.weatherState !== "loading"
     readonly property int cardWidth: Theme.dp(320)
-    readonly property int cardHeight: Theme.dp(190)
-        + (askLocation ? Theme.controlHeight + Theme.spacingMd + Theme.dp(24) : 0)
+    // As tall as what it shows: a fixed height left a gap above the footer
+    // once the weather was in, and the location field and its message vary.
+    readonly property int cardHeight: Math.ceil(weatherColumn.implicitHeight) + Theme.popupPadding * 2
     readonly property int edgeMargin: Theme.rowSpacing
 
     open: panelWindow !== null && panelWindow.screen !== null && weatherModel.visible
@@ -55,9 +56,12 @@ ClickAwayPopup {
             }
         }
 
+        // ShellSurface already insets its content by Theme.popupPadding; a
+        // second inset here doubled the padding and cut the place name short.
         ColumnLayout {
+            id: weatherColumn
+
             anchors.fill: parent
-            anchors.margins: Theme.popupPadding
             spacing: Theme.spacingMd
 
             UiText {
@@ -148,12 +152,9 @@ ClickAwayPopup {
                 wrapMode: Text.WordWrap
             }
 
-            Item {
-                Layout.fillHeight: true
-            }
-
             UiText {
                 Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingMd
                 text: "Weather from Open-Meteo. Units are in Settings, Appearance."
                 color: Theme.menuMutedText
                 font.pixelSize: Theme.smallFontSize

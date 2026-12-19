@@ -59,9 +59,11 @@ ClickAwayPopup {
             event.accepted = true;
         }
 
+        // ShellSurface already insets its content by Theme.popupPadding, which
+        // cardWidth allows for once: a second inset here left the day grid
+        // 2 * popupPadding narrower than it needs, and it ran off the right.
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: Theme.popupPadding
             spacing: Theme.spacingMd
 
             RowLayout {
