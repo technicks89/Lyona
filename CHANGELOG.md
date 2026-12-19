@@ -8,7 +8,22 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Changed
+
+- The weather popup names a place in the US or Canada with its state or
+  province's postal code: "Charlotte, NC, US", not "Charlotte, North
+  Carolina, US", which was too long for the popup (#614). Open-Meteo gives
+  only the full name, so `lyona-weather` shortens it, also for a place it
+  resolved and cached before; other countries keep the full region name.
+
 ### Fixed
+
+- The clock's calendar popup is no longer cut off on the right (#614). Its
+  content, like the weather popup's, was padded twice, by `ShellSurface` and
+  again by its own layout, which left the day grid narrower than it needs and
+  pushed the grid and the Today button past the card's edge. Both popups now
+  have the same padding as the others, and the weather card is as tall as
+  what it shows, with no empty gap above its footer.
 
 - The full test suite runs on XLibre (#599). XLibre's Xvfb 25.1.11 reports a
   1280x1024 RandR output whatever screen size it starts with, so a test whose
