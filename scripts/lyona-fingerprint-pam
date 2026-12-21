@@ -18,7 +18,7 @@ set -euo pipefail
 #
 # enable adds two lines right after the "#%PAM-1.0" header (or at the top):
 # a marker comment, then
-#   -auth sufficient pam_fprintd.so timeout=10 max-tries=3
+#   -auth sufficient pam_fprintd.so timeout=30 max-tries=3
 # "sufficient": a finger that fails or times out falls through to the
 # password, which keeps working at every step. The leading "-" makes PAM skip
 # the line if pam_fprintd is ever uninstalled. Nothing else in the file is
@@ -75,7 +75,10 @@ fi
 umask 022
 self=lyona-fingerprint-pam
 readonly marker='# lyona-fingerprint: added by Lyona Settings > Fingerprint; turn it off there'
-readonly fprint_line='-auth      sufficient  pam_fprintd.so timeout=10 max-tries=3'
+readonly fprint_line='-auth      sufficient  pam_fprintd.so timeout=30 max-tries=3'
+# What enable wrote before the wait was raised to 30 seconds. Still Lyona's own:
+# status and disable know it, and turning the use off and on writes the new one.
+readonly old_fprint_line='-auth      sufficient  pam_fprintd.so timeout=10 max-tries=3'
 module=$root/usr/lib/security/pam_fprintd.so
 state_dir=$root/var/lib/lyona/fingerprint
 enroll_rule=$root/etc/polkit-1/rules.d/50-lyona-fingerprint-enroll.rules
@@ -120,16 +123,16 @@ plain_owned_file() {
 
 # The lines of FILE that turn fprintd on, apart from the two Lyona added.
 external_lines() {
-	awk -v marker="$marker" -v line="$fprint_line" '
+	awk -v marker="$marker" -v line="$fprint_line" -v old="$old_fprint_line" '
 		$0 == marker { m = NR; next }
-		m > 0 && NR == m + 1 && $0 == line { next }
+		m > 0 && NR == m + 1 && ($0 == line || $0 == old) { next }
 		/^[[:space:]]*#/ { next }
 		/pam_fprintd\.so/ { print NR }
 	' "$1"
 }
 has_lyona_lines() {
-	awk -v marker="$marker" -v line="$fprint_line" '
-		prev == marker && $0 == line { found = 1 }
+	awk -v marker="$marker" -v line="$fprint_line" -v old="$old_fprint_line" '
+		prev == marker && ($0 == line || $0 == old) { found = 1 }
 		{ prev = $0 }
 		END { exit !found }
 	' "$1"
@@ -141,9 +144,9 @@ has_lyona_lines() {
 # that was there before Lyona, or edited since; status cannot tell (the state
 # directory is root's), so the detail asks for a comparison, not a rebuild.
 vendor_followed() {
-	awk -v marker="$marker" -v line="$fprint_line" '
+	awk -v marker="$marker" -v line="$fprint_line" -v old="$old_fprint_line" '
 		$0 == marker { held = 1; next }
-		held && $0 == line { held = 0; next }
+		held && ($0 == line || $0 == old) { held = 0; next }
 		held { print marker; held = 0 }
 		{ print }
 	' "$1" | cmp -s - "$2"
@@ -407,8 +410,8 @@ cmd_disable() {
 	cat -- "$target" >"$state_dir/$use.before-disable.$stamp"
 	work=$(mktemp)
 	trap 'rm -f -- "$work"' RETURN
-	awk -v marker="$marker" -v line="$fprint_line" '
-		skip { skip = 0; if ($0 == line) { held = ""; next } }
+	awk -v marker="$marker" -v line="$fprint_line" -v old="$old_fprint_line" '
+		skip { skip = 0; if ($0 == line || $0 == old) { held = ""; next } }
 		$0 == marker { skip = 1; held = $0; next }
 		{ if (held != "") { print held; held = "" } print }
 		END { if (held != "") print held }

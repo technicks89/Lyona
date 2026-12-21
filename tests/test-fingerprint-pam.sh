@@ -49,7 +49,7 @@ for use in lightdm polkit sudo; do [[ $(state_of $use) == off ]] || fail "$use: 
 [[ $(state_of lightdm) == on ]] || fail "after enable: $(run status)"
 [[ $(sed -n 2p "$r/etc/pam.d/lightdm") == '# lyona-fingerprint: added by Lyona Settings > Fingerprint; turn it off there' ]] ||
 	fail "line 2: $(sed -n 2p "$r/etc/pam.d/lightdm")"
-[[ $(sed -n 3p "$r/etc/pam.d/lightdm") == '-auth      sufficient  pam_fprintd.so timeout=10 max-tries=3' ]] ||
+[[ $(sed -n 3p "$r/etc/pam.d/lightdm") == '-auth      sufficient  pam_fprintd.so timeout=30 max-tries=3' ]] ||
 	fail "line 3: $(sed -n 3p "$r/etc/pam.d/lightdm")"
 diff <(sed '2,3d' "$r/etc/pam.d/lightdm") "$work/lightdm.orig" >/dev/null || fail 'enable changed other lines'
 # Again: nothing more.
@@ -61,6 +61,26 @@ cmp "$r/etc/pam.d/lightdm" "$work/lightdm.orig" || fail 'lightdm is not the orig
 # Only the use's lock stays.
 [[ -z $(find "$r/var/lib/lyona/fingerprint" -name 'lightdm.*' ! -name lightdm.lock) ]] || fail 'state was left behind'
 [[ $(run disable lightdm) == *already ]] || fail 'a second disable was not a no-op'
+
+# The line written before the wait was raised from 10 to 30 seconds is still
+# Lyona's: on, not external; off and on again writes the new one.
+old_line() { # USE FILE
+	sed -i '3s/timeout=30/timeout=10/' "$r/etc/pam.d/$2"
+	sha256sum "$r/etc/pam.d/$2" | cut -d' ' -f1 >"$r/var/lib/lyona/fingerprint/$1.written"
+}
+run enable polkit >/dev/null
+old_line polkit polkit-1
+[[ $(state_of polkit) == on && $(run status) != *differs* ]] || fail "the 10-second line: $(run status)"
+[[ $(run disable polkit) == *restored && ! -e $r/etc/pam.d/polkit-1 ]] || fail 'disable with the 10-second line'
+run enable sudo >/dev/null
+old_line sudo sudo
+printf 'session\t\toptional\tpam_echo.so\n' >>"$r/etc/pam.d/sudo"
+[[ $(run disable sudo) == *removed ]] || fail 'disable of an edited file with the 10-second line'
+[[ $(state_of sudo) == off ]] || fail "the 10-second line stayed: $(cat "$r/etc/pam.d/sudo")"
+cp -p "$work/sudo.orig" "$r/etc/pam.d/sudo"
+run enable sudo >/dev/null
+grep -Fq 'timeout=30' "$r/etc/pam.d/sudo" || fail 'on again did not write the 30-second line'
+run disable sudo >/dev/null
 
 # The mode of a file that is not 0644 is kept, and restored.
 run enable sudo >/dev/null
@@ -135,7 +155,7 @@ compgen -G "$r/var/lib/lyona/fingerprint/lightdm.external.*" >/dev/null || fail 
 # Lyona's own line with no marker before it, first in a file without a header,
 # is one Lyona did not add.
 cp -p "$r/etc/pam.d/lightdm" "$work/lightdm.keep"
-printf '%s\n' '-auth      sufficient  pam_fprintd.so timeout=10 max-tries=3' 'auth include system-login' >"$r/etc/pam.d/lightdm"
+printf '%s\n' '-auth      sufficient  pam_fprintd.so timeout=30 max-tries=3' 'auth include system-login' >"$r/etc/pam.d/lightdm"
 [[ $(state_of lightdm) == external ]] || fail "an unmarked first line: $(run status)"
 expect_fail 'outside Lyona' enable lightdm
 cp -p "$work/lightdm.keep" "$r/etc/pam.d/lightdm"

@@ -65,13 +65,15 @@ environment.
 
 ```text
 # lyona-fingerprint: added by Lyona Settings > Fingerprint; turn it off there
--auth      sufficient  pam_fprintd.so timeout=10 max-tries=3
+-auth      sufficient  pam_fprintd.so timeout=30 max-tries=3
 ```
 
 - `sufficient`: a recognised finger is enough. A finger that fails, or no
-  finger within 10 seconds, falls through to the password prompt, so the
+  finger within 30 seconds, falls through to the password prompt, so the
   password works at every step. PAM handles one prompt at a time, so the
-  password prompt comes once the finger step ends.
+  password prompt comes once the finger step ends. Releases up to 2026.12.0
+  waited 10 seconds; a use turned on then keeps that until it is turned off
+  and on again.
 - The leading `-` makes PAM skip the line if `pam_fprintd` is ever
   uninstalled, so a removed fprintd cannot break a login.
 - The original file is kept in `/var/lib/lyona/fingerprint` (root only),
