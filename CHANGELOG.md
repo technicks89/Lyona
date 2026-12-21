@@ -10,6 +10,10 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Changed
 
+- Administrator prompts, `sudo` and the login wait 30 seconds for a finger
+  before the password prompt, not 10, when turned on in Settings >
+  Fingerprint. A use that is already on keeps 10 seconds until it is turned
+  off and on again.
 - The weather popup names a place in the US or Canada with its state or
   province's postal code: "Charlotte, NC, US", not "Charlotte, North
   Carolina, US", which was too long for the popup (#614). Open-Meteo gives

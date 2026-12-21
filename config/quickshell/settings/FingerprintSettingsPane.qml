@@ -241,7 +241,7 @@ Flickable {
 
         UiText {
             Layout.fillWidth: true
-            text: "When a use is on, a finger is asked for first; if it is not recognised, or after 10 seconds, the password prompt comes. The password always works."
+            text: "When a use is on, a finger is asked for first; if it is not recognised, or after 30 seconds, the password prompt comes. The password always works."
                 + (root.model.moduleAvailable ? "" : " pam_fprintd is not installed, so no use can be turned on.")
             color: Theme.menuMutedText
             wrapMode: Text.WordWrap
