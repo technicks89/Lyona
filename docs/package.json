@@ -9,6 +9,6 @@
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview"
   },
   "dependencies": {
-    "astro": "7.5.1"
+    "astro": "7.5.2"
   }
 }
