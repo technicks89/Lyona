@@ -145,8 +145,10 @@ dwm_packages() {
 		# `usr/lib/packagekit-backend/libpk_backend_alpm.so`. python-gobject
 		# supplies gi.repository.Gio/GLib and the PackageKitGlib typelib comes
 		# from libpackagekit-glib, which `packagekit` already depends on.
+		# cups brings avahi, which finds network printers; nss-mdns resolves
+		# the .local names it finds them by (#620).
 		printf '%s\n' \
-			python python-gobject packagekit accountsservice cups
+			python python-gobject packagekit accountsservice cups nss-mdns
 		;;
 	arch:fingerprint)
 		# Settings > Fingerprint (#483), opt-in with install.sh

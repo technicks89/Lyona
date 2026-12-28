@@ -22,6 +22,14 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- Network printers are found (#620). CUPS and Avahi were installed with the
+  desktop but never enabled, so the printer tool found no driverless (IPP
+  Everywhere, AirPrint) printer. The installer and both images now enable
+  `cups.socket`, `cups.path` and `avahi-daemon.service`, leaving a masked
+  one alone, and `.local` printer names resolve: `nss-mdns` is installed and
+  added to the `hosts:` line of `/etc/nsswitch.conf`, backed up first. An
+  existing install needs this done once by hand; see "A network printer is
+  not found" in Troubleshooting.
 - The clock's calendar popup is no longer cut off on the right (#614). Its
   content, like the weather popup's, was padded twice, by `ShellSurface` and
   again by its own layout, which left the day grid narrower than it needs and

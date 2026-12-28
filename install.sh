@@ -659,9 +659,14 @@ configure_network_manager() {
 # Bluetooth, on recommended and full (#380): bluez is installed with the
 # desktop, but its service is not enabled by the package, so the panel and
 # Settings showed no adapter after a reboot. Enabled only when the unit is
-# there: a machine without bluez is left as it is. Prints image, enabled,
-# masked, missing or off.
+# there: a machine without bluez is left as it is.
 bluetooth_state() {
+	unit_setup_state bluetooth.service
+}
+
+# Whether install.sh has to enable UNIT, which its package leaves disabled.
+# Prints image, enabled, masked, missing or off.
+unit_setup_state() { # UNIT
 	local state
 	# The image install: its postinstall enables it in the target, and in its
 	# chroot systemctl answers for the live medium.
@@ -669,7 +674,7 @@ bluetooth_state() {
 		printf 'image\n'
 		return 0
 	fi
-	state=$(systemctl is-enabled bluetooth.service 2>/dev/null) || :
+	state=$(systemctl is-enabled "$1" 2>/dev/null) || :
 	# enabled-runtime is gone at the next reboot, the very bug: it is "off", so
 	# it is enabled for good.
 	case $state in
@@ -705,6 +710,85 @@ configure_bluetooth() {
 			ok "bluetooth.service enabled and started."
 		else
 			warn "bluetooth.service could not be enabled; the panel and Settings show no Bluetooth adapter until it is (sudo systemctl enable --now bluetooth.service)."
+		fi
+		;;
+	esac
+}
+
+# Printing, on recommended and full (#620): cups and avahi are installed with
+# the desktop, but their packages enable nothing, so no network printer was
+# ever found. cups.socket starts CUPS on demand, cups.path when jobs are left
+# from before a reboot, and avahi-daemon finds the printers.
+PRINTING_UNITS=(cups.socket cups.path avahi-daemon.service)
+
+configure_printing() {
+	local unit state
+	for unit in "${PRINTING_UNITS[@]}"; do
+		state=$(unit_setup_state "$unit")
+		case $state in
+		image)
+			ok "The printing services are set up by the image installer."
+			break
+			;;
+		enabled)
+			if systemctl is-active --quiet "$unit" 2>/dev/null; then
+				ok "Printing ($unit) is already enabled."
+			elif sudo systemctl start "$unit"; then
+				ok "$unit, which was enabled but not running, started."
+			else
+				warn "$unit could not be started; it starts at the next boot."
+			fi
+			;;
+		masked) info "$unit is masked, so it was left off (sudo systemctl unmask $unit to use it)." ;;
+		missing) info "$unit was not found, so it was left off." ;;
+		*)
+			if sudo systemctl enable --now "$unit"; then
+				ok "$unit enabled and started."
+			else
+				warn "$unit could not be enabled; printers may not be found until it is (sudo systemctl enable --now $unit)."
+			fi
+			;;
+		esac
+	done
+	configure_mdns_hosts
+}
+
+# Whether the hosts: line of nsswitch.conf resolves .local names, which a
+# network printer is addressed by. Prints set (any mdns entry), custom (no
+# line, or none with the resolve or dns entry that mDNS goes before) or off.
+mdns_hosts_state() {
+	awk '
+		/^[[:space:]]*hosts:/ && !seen {
+			seen = 1
+			sub(/#.*/, "")
+			state = "custom"
+			for (i = 2; i <= NF; i++) {
+				if ($i ~ /^mdns/) { state = "set"; break }
+				if ($i == "resolve" || $i == "dns") state = "off"
+			}
+		}
+		END { print seen ? state : "custom" }
+	' "${LYONA_NSSWITCH_CONF:-/etc/nsswitch.conf}" 2>/dev/null || printf 'custom\n'
+}
+
+# mdns_minimal answers only .local names, and goes before resolve and dns,
+# whose "not found" would end the lookup. An entry for a library that is not
+# installed is not written.
+configure_mdns_hosts() {
+	local conf=${LYONA_NSSWITCH_CONF:-/etc/nsswitch.conf}
+	pacman -Qq nss-mdns >/dev/null 2>&1 || {
+		info "nss-mdns is not installed, so .local printer names were left as they are."
+		return 0
+	}
+	case $(mdns_hosts_state) in
+	set) ok ".local names already resolve over mDNS ($conf)." ;;
+	custom) info "The hosts: line in $conf is not one lyona knows, so it was left as it is; add 'mdns_minimal [NOTFOUND=return]' to it to resolve .local printer names." ;;
+	*)
+		if sudo sed -i.lyona-backup -E \
+			'0,/^[[:space:]]*hosts:/{/^[[:space:]]*hosts:/s/[[:space:]](resolve|dns)([[:space:]]|$)/ mdns_minimal [NOTFOUND=return]&/}' "$conf"; then
+			ok ".local names resolve over mDNS ($conf; the old file is $conf.lyona-backup)."
+		else
+			warn "$conf could not be changed; printers addressed by a .local name may not work."
 		fi
 		;;
 	esac
@@ -1189,6 +1273,13 @@ print_install_summary() {
 		masked) printf '  Bluetooth: bluetooth.service is masked, left as it is\n' ;;
 		*) printf '  Bluetooth: bluetooth.service enabled and started once bluez is installed\n' ;;
 		esac
+		if [[ $bluetooth == image ]]; then
+			printf '  Printing: services set up by the image installer\n'
+		else
+			printf '  Printing: %s enabled and started unless masked\n' "${PRINTING_UNITS[*]}"
+		fi
+		[[ $(mdns_hosts_state) != off ]] ||
+			printf '  Printer names (.local): mdns_minimal added to the hosts: line of /etc/nsswitch.conf (backed up first)\n'
 	fi
 	local time_sync
 	time_sync=$(time_sync_state)
@@ -1756,6 +1847,8 @@ if install_recommended_profile; then
 	wifi_country_tip
 	step_timer "Bluetooth"
 	configure_bluetooth
+	step_timer "Printing"
+	configure_printing
 fi
 
 if [[ $YAY_INSTALL_MODE == true ]]; then

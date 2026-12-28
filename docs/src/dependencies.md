@@ -109,7 +109,7 @@ needs privileges.
 | Update indicator | `pacman-contrib` | Desktop. `checkupdates`, which the panel's update icon counts with. It never takes pacman's lock. |
 | lyona's own updates | `cosign` | Desktop. Checks the Sigstore signature of each lyona release before `lyona-update` installs it; without it an update to a signed release is refused. |
 | User accounts | `accountsservice` | Desktop, if available. Settings > Users. |
-| Printing | `cups`, `system-config-printer` | `cups` is Desktop, if available; Full adds the printer tool. |
+| Printing | `cups`, `nss-mdns`, `system-config-printer` | `cups` and `nss-mdns` are Desktop, if available; Full adds the printer tool. `cups` brings `avahi`, which finds network printers; `nss-mdns` resolves their `.local` names. The installer enables `cups.socket`, `cups.path` and `avahi-daemon.service` when they are installed and not masked. |
 | Shell add-ons | `z`, `fzf`, `fastfetch`, `git`, `highlight`, `tree`, `trash-cli`, `bash-completion` | Desktop, if available. What the `mybash` configuration uses; its prompt is git's own `git-prompt.sh`. Starship, zoxide and bat are no longer installed (#552). |
 
 Installing a package does not mean every service runs or every hardware feature
