@@ -107,9 +107,9 @@ done
 # Shown until the wallpaper loads, and in the letterboxing around it.
 grep -Fqix "background-color=$(tokyonight term_bg)" \
 	"$stage/etc/lightdm/slick-greeter.conf" || {
-	printf 'slick-greeter.conf does not fall back to the tokyonight background.\n' >&2
-	exit 1
-}
+		printf 'slick-greeter.conf does not fall back to the tokyonight background.\n' >&2
+		exit 1
+	}
 
 for key in logo other-monitors-logo; do
 	logo=$(sed -n "s/^$key=//p" "$stage/etc/lightdm/slick-greeter.conf")

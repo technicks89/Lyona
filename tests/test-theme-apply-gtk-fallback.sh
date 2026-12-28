@@ -122,9 +122,9 @@ DWM_APPEARANCE_RUNTIME_ONLY=1 HOME=$home XDG_CONFIG_HOME=$home/.config \
 	XDG_DATA_HOME=$home/.local/share XDG_DATA_DIRS=$share XDG_STATE_HOME=$home/.local/state \
 	XDG_RUNTIME_DIR=$runtime PATH=$bin:/usr/bin:/bin \
 	"$repo/scripts/theme-apply.sh" >"$work/apply.out" 2>&1 || {
-	cat "$work/apply.out" >&2
-	fail 'theme-apply.sh --runtime-only failed'
-}
+		cat "$work/apply.out" >&2
+		fail 'theme-apply.sh --runtime-only failed'
+	}
 [[ ! -d $home/.local/share/themes/Lyona-tokyonight ]] ||
 	fail 'a runtime-only apply generated a persistent GTK theme directory'
 printf 'a runtime-only apply does not generate a GTK theme on disk: PASS\n'

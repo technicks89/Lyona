@@ -73,7 +73,7 @@ clear_preview() {
 config_path_hash() {
 	local path=$1
 	[[ -f $path && ! -L $path && $(stat -c %u -- "$path") == "$(id -u)" &&
-	$(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le 4096 ]] || return 1
+		$(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le 4096 ]] || return 1
 	sha256sum -- "$path" | awk '{ print $1 }'
 }
 

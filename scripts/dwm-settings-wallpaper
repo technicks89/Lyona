@@ -529,7 +529,7 @@ stage_default_config() {
 config_path_hash() {
 	local path=$1
 	[[ -f $path && ! -L $path && $(stat -c %u -- "$path") == "$UID" &&
-	$(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le $max_config_size ]] || return 1
+		$(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le $max_config_size ]] || return 1
 	sha256sum -- "$path" | awk '{ print $1 }'
 }
 
@@ -1065,7 +1065,7 @@ read_preview_meta() {
 	preview_xauthority=
 	valid_token "$token" || return 1
 	[[ -f $meta && ! -L $meta && $(stat -c %u -- "$meta") == "$UID" &&
-	$(stat -c %h -- "$meta") == 1 && $(stat -c %s -- "$meta") -le $max_preview_meta_size ]] || return 1
+		$(stat -c %h -- "$meta") == 1 && $(stat -c %s -- "$meta") -le $max_preview_meta_size ]] || return 1
 	while IFS= read -r line || [[ -n $line ]]; do
 		[[ -n $line && $line == *=* ]] || return 1
 		key=${line%%=*}
@@ -1180,7 +1180,7 @@ read_owner_record() {
 	owner_display=
 	owner_xauthority=
 	[[ -f $path && ! -L $path && $(stat -c %u -- "$path") == "$UID" &&
-	$(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le $max_config_size ]] || return 1
+		$(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le $max_config_size ]] || return 1
 	while IFS= read -r line || [[ -n $line ]]; do
 		[[ -n $line && $line == *=* ]] || return 1
 		key=${line%%=*}
@@ -1265,8 +1265,8 @@ read_selection_owners() {
 
 write_selection_owners() {
 	local temporary index serialized_size
-	((${#selection_displays[@]} > 0 && \
-	${#selection_displays[@]} == ${#selection_xauthorities[@]} && \
+	((${#selection_displays[@]} > 0 &&
+	${#selection_displays[@]} == ${#selection_xauthorities[@]} &&
 	${#selection_displays[@]} <= max_default_monitors)) || return 1
 	[[ $selection_owner_hash == absent || $selection_owner_hash =~ ^[0-9a-f]{64}$ ]] || return 1
 	for ((index = 0; index < ${#selection_displays[@]}; index++)); do
@@ -1352,7 +1352,7 @@ clear_preview() {
 failure_record_valid() {
 	local path=$1
 	[[ -f $path && ! -L $path && $(stat -c %u -- "$path") == "$UID" &&
-	$(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le $max_config_size ]]
+		$(stat -c %h -- "$path") == 1 && $(stat -c %s -- "$path") -le $max_config_size ]]
 }
 
 write_failure_record() {
@@ -2250,8 +2250,8 @@ session_apply() {
 		rm -f -- "$mutation_owner" 2>/dev/null || true
 		if [[ -n $token ]] && read_preview_meta "$token" &&
 			preview_failure_pending "$token" && {
-			preview_owned_by_current_display || ! preview_display_reachable
-		}; then
+				preview_owned_by_current_display || ! preview_display_reachable
+			}; then
 			clear_preview "$token"
 		fi
 	else

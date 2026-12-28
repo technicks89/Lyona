@@ -1046,9 +1046,9 @@ for min_dimensions in '900 700' '1200 900'; do
 				if (minw > 1024 && (x != 0 || y > tile_top))
 					exit 1
 			}' || {
-		printf '%s\n' "floating size hints left the window outside the work area" >&2
-		exit 1
-	}
+			printf '%s\n' "floating size hints left the window outside the work area" >&2
+			exit 1
+		}
 	DISPLAY=$display "$work/xclient" min-size "$layout_win" 0 0
 	sleep 0.2
 	DISPLAY=$display xdotool key Super+f

@@ -95,9 +95,9 @@ session_resolve_dwm() {
 
 	session_wm_properties=$(LC_ALL=C run_bounded 3 xprop -id "$session_wm_window" \
 		_NET_SUPPORTING_WM_CHECK _NET_WM_NAME _NET_WM_PID 2>/dev/null) || {
-		printf 'current window manager identity is unavailable\n' >&2
-		return 1
-	}
+			printf 'current window manager identity is unavailable\n' >&2
+			return 1
+		}
 	session_self_window=$(printf '%s\n' "$session_wm_properties" | awk '
 		$1 == "_NET_SUPPORTING_WM_CHECK(WINDOW):" && $2 == "window" &&
 			$3 == "id" && $4 == "#" && $5 ~ /^0x[0-9A-Fa-f]+$/ {
@@ -119,9 +119,9 @@ session_resolve_dwm() {
 	printf '%s\n' "$session_wm_properties" |
 		awk '$0 == "_NET_WM_NAME(UTF8_STRING) = \"dwm\"" { matches++ }
 			END { exit(matches == 1 ? 0 : 1) }' || {
-		printf 'current window manager is not the managed dwm session\n' >&2
-		return 1
-	}
+			printf 'current window manager is not the managed dwm session\n' >&2
+			return 1
+		}
 	session_wm_pid=$(printf '%s\n' "$session_wm_properties" | awk -F ' = ' '
 		$1 == "_NET_WM_PID(CARDINAL)" && $2 ~ /^[0-9]+$/ {
 			pid = $2

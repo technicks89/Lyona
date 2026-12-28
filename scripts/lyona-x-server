@@ -783,9 +783,9 @@ lock_switch() {
 	if [[ ! -e $lock ]]; then
 		{ run_root install -d -m 0755 -- "${lock%/*}" && run_root touch -- "$lock" &&
 			run_root chmod 0644 -- "$lock"; } || {
-			err "Could not create $lock."
-			return 1
-		}
+				err "Could not create $lock."
+				return 1
+			}
 	fi
 	exec 9<"$lock" || return 1
 	flock -n 9 || {

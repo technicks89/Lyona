@@ -1569,9 +1569,9 @@ watch_defaults() {
 		done < <(data_dirs)
 		[[ -n $config_watch_parent || ${#application_dirs[@]} -gt 0 ||
 			${#application_generation_dirs[@]} -gt 0 ]] || {
-			printf 'dwm-default-apps: no defaults directories are available to watch\n' >&2
-			return 1
-		}
+				printf 'dwm-default-apps: no defaults directories are available to watch\n' >&2
+				return 1
+			}
 		fifo=$defaults_watch_work/events
 		rm -f -- "$fifo"
 		mkfifo -- "$fifo"
