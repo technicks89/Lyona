@@ -129,6 +129,9 @@ SYSTEMD_NAME = "org.freedesktop.systemd1"
 SYSTEMD_PATH = "/org/freedesktop/systemd1"
 SYSTEMD_MANAGER = "org.freedesktop.systemd1.Manager"
 CUPS_UNITS = ("cups.service", "cups.socket")
+# What finds network printers (#623): read on its own, so it never changes the
+# CUPS state, but watched with it.
+AVAHI_UNIT = "avahi-daemon.service"
 # Sync Phase 9 (92ec6e2:docs/SYNC-P9-REGIONAL-MUTATION.md §4): both entries are
 # dispatchable from main() below, matching upstream. "security" is left out
 # of SystemProviderDiscovery.qml's domainDefinition table only -- no provider,
@@ -137,7 +140,7 @@ CUPS_UNITS = ("cups.service", "cups.socket")
 # upstream / out of scope), so wiring the watch half into Settings alone
 # would stream state Settings never displays. The CLI/backend surface is
 # distro-neutral and not the place to encode that UI-scope decision.
-WATCH_UNIT_SETS = {"printers": CUPS_UNITS, "security": ("firewalld.service",)}
+WATCH_UNIT_SETS = {"printers": (*CUPS_UNITS, AVAHI_UNIT), "security": ("firewalld.service",)}
 
 UNIT_REPLY_BYTES = 64 * 1024
 UNIT_STATE_TOKEN = re.compile(r"[a-z][a-z-]{0,63}")

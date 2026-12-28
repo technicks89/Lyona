@@ -1,0 +1,8 @@
+# Lyona (#623): Avahi reads the host name only when it starts, so after a change
+# (Settings, hostnamectl) it kept announcing the old one. avahi-daemon.service
+# starts this through its drop-in, avahi-daemon.service.d/lyona-hostname.conf.
+[Unit]
+Description=Watch the host name for Avahi
+
+[Path]
+PathChanged=/etc/hostname

@@ -10,6 +10,8 @@ lyona_lib=$SCRIPT_DIR
 . "$lyona_lib/dwm-xdg.sh"
 # shellcheck source=scripts/dwm-trust.sh
 . "$lyona_lib/dwm-trust.sh"
+# shellcheck source=scripts/dwm-printing.sh
+. "$lyona_lib/dwm-printing.sh"
 COMMAND_TIMEOUT=${DWM_HEALTH_COMMAND_TIMEOUT:-12}
 
 usage() {
@@ -775,6 +777,7 @@ scan_user() {
 	scan_storage
 	scan_firmware_store
 	scan_user_services
+	scan_printer_discovery
 	scan_desktop
 	scan_network
 	scan_package_database
@@ -874,6 +877,93 @@ scan_system_services() {
 		state=$(systemctl is-active bluetooth.service 2>/dev/null || true)
 		emit_check services "$([[ $state == active ]] && printf ok || printf warn)" bluetooth-service "Bluetooth service" "${state:-unknown}" "Known system Bluetooth service" restart-bluetooth "Restart Bluetooth" system
 	fi
+}
+
+# A unit masked by the administrator: a choice, not a fault.
+unit_masked() {
+	[[ $(systemctl is-enabled "$1" 2>/dev/null) == masked* ]]
+}
+
+# Enabled for every boot: enabled-runtime is gone at the next one.
+unit_enabled() {
+	[[ $(systemctl is-enabled "$1" 2>/dev/null) == enabled ]]
+}
+
+# nss-mdns, which resolves the .local names: its library, not the package, so
+# the root side, with its short PATH, asks the same.
+nss_mdns_installed() {
+	[[ -e ${DWM_HEALTH_NSS_DIR:-/usr/lib}/libnss_mdns4_minimal.so.2 ]]
+}
+
+# Whether network printers are found (#623): an install from before #620 has
+# CUPS and Avahi, but off, and nothing said so. Nothing to say without CUPS.
+scan_printer_discovery() {
+	local unit hosts evidence
+	local -a problems=() repair=()
+
+	systemctl cat cups.service >/dev/null 2>&1 || return 0
+	for unit in cups.service cups.socket avahi-daemon.service; do
+		unit_masked "$unit" || continue
+		emit_check services info printer-discovery "Printer discovery" "Turned off" \
+			"$unit is masked | To use it: sudo systemctl unmask $unit"
+		return 0
+	done
+	# Enabled for the next boot, and running now where it has to be.
+	if ! unit_enabled cups.socket && ! unit_enabled cups.service; then
+		problems+=("CUPS is not enabled")
+	elif ! systemctl is-active --quiet cups.socket 2>/dev/null &&
+		! systemctl is-active --quiet cups.service 2>/dev/null; then
+		problems+=("CUPS is enabled but not running")
+	fi
+	unit_enabled avahi-daemon.service &&
+		systemctl is-active --quiet avahi-daemon.service 2>/dev/null || problems+=("Avahi, which finds the printers, is off")
+	hosts=$(lyona_mdns_hosts_state)
+	if nss_mdns_installed; then
+		[[ $hosts != off ]] || problems+=(".local printer names are not looked up (/etc/nsswitch.conf)")
+	fi
+	((${#problems[@]} == 0)) ||
+		repair=(enable-printer-discovery "Turn on printer discovery" system)
+	nss_mdns_installed ||
+		problems+=(".local printer names need nss-mdns: sudo pacman -S --needed nss-mdns, then scan again")
+	if ((${#problems[@]} == 0)); then
+		evidence="CUPS and Avahi are on"
+		[[ $hosts != custom ]] || evidence+=" | The hosts: line of /etc/nsswitch.conf is not one lyona knows; a printer with a .local name may not work"
+		emit_check services ok printer-discovery "Printer discovery" "On" "$evidence"
+		return 0
+	fi
+	evidence=$(printf '%s | ' "${problems[@]}")
+	emit_check services warn printer-discovery "Printer discovery" "Network printers may not be found" \
+		"${evidence}To keep it off without this warning: sudo systemctl mask avahi-daemon.service avahi-daemon.socket" "${repair[@]}"
+}
+
+# The root side: the printing units on, but never a masked one, then the .local
+# names. The unit names and the edit are fixed (dwm-printing.sh).
+enable_printer_discovery() {
+	local unit failed='' note=''
+
+	for unit in cups.service avahi-daemon.service; do
+		if unit_masked "$unit"; then
+			printf '%s is masked, so printer discovery was left off\n' "$unit" >&2
+			return 1
+		fi
+	done
+	for unit in "${LYONA_PRINTING_UNITS[@]}"; do
+		! unit_masked "$unit" || continue
+		run_privileged_bounded systemctl enable --now "$unit" || failed+=" $unit"
+	done
+	[[ -z $failed ]] || {
+		printf 'these units could not be turned on:%s\n' "$failed" >&2
+		return 1
+	}
+	if ! nss_mdns_installed; then
+		note='; install nss-mdns for printers with a .local name'
+	elif [[ $(lyona_mdns_hosts_state) == off ]]; then
+		lyona_mdns_hosts_add run_privileged_bounded || {
+			printf 'CUPS and Avahi are on, but /etc/nsswitch.conf could not be changed\n' >&2
+			return 1
+		}
+	fi
+	repair_summary="Printer discovery is on$note"
 }
 
 scan_smart() {
@@ -1063,7 +1153,7 @@ repair_system() {
 	local action=${1:-} repair_summary=
 
 	case $action in
-	manage-system-service\|* | restart-networkmanager | restart-bluetooth | repair-time-sync | remove-stale-pacman-lock) ;;
+	manage-system-service\|* | restart-networkmanager | restart-bluetooth | repair-time-sync | enable-printer-discovery | remove-stale-pacman-lock) ;;
 	*)
 		printf 'unsupported system repair: %s\n' "$action" >&2
 		return 2
@@ -1096,6 +1186,7 @@ repair_system() {
 			return 1
 		fi
 		;;
+	enable-printer-discovery) enable_printer_discovery ;;
 	remove-stale-pacman-lock) remove_stale_pacman_lock ;;
 	esac
 	emit_record repair overview ok "$action" "Repair completed" "${repair_summary:-$action completed}" "The dashboard will rescan" "" "" system
@@ -1106,7 +1197,7 @@ repair_privileged() {
 	local helper pkexec_command
 
 	case $action in
-	manage-system-service\|* | restart-networkmanager | restart-bluetooth | repair-time-sync | remove-stale-pacman-lock) ;;
+	manage-system-service\|* | restart-networkmanager | restart-bluetooth | repair-time-sync | enable-printer-discovery | remove-stale-pacman-lock) ;;
 	*)
 		printf 'unsupported privileged repair: %s\n' "$action" >&2
 		return 2

@@ -17,6 +17,10 @@ install_xsessionsdir=/usr/share/xsessions
 install_stamp=/etc/lyona-release
 # PackageKit's service drop-in (#541): outside PREFIX, as systemd reads it there.
 packagekit_dropin_rel=etc/systemd/system/packagekit.service.d/lyona-architectures.conf
+# Avahi's host name watch (#623): its drop-in and the two units.
+avahi_dropin_rel=etc/systemd/system/avahi-daemon.service.d/lyona-hostname.conf
+avahi_path_rel=etc/systemd/system/lyona-avahi-hostname.path
+avahi_service_rel=etc/systemd/system/lyona-avahi-hostname.service
 
 die() {
 	printf 'lyona-update-root: %s\n' "$*" >&2
@@ -384,6 +388,7 @@ backup_system_files() {
 			"${install_xsessionsdir#/}/dwm.desktop" \
 			"${install_datadir#/}/licenses/lyona" \
 			"$packagekit_dropin_rel" \
+			"$avahi_dropin_rel" "$avahi_path_rel" "$avahi_service_rel" \
 			etc/lyona-release
 	} | while IFS= read -r path; do
 		[[ $path != */../* && $path != ../* && -n ${path##*/} ]] || continue
@@ -719,6 +724,7 @@ restore-system)
 			"$polkit_dir_rel/com.lyona."*.policy) ;;
 			"$gtk_themes_rel/Lyona-"?*) ;;
 			etc/lyona-release | "$packagekit_dropin_rel") ;;
+			"$avahi_dropin_rel" | "$avahi_path_rel" | "$avahi_service_rel") ;;
 			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
 			*) die "the added-paths list of $backup_id names a path outside the managed install locations: $added_path" ;;
 			esac
@@ -743,7 +749,9 @@ restore-system)
 			# A completion the administrator had linked there (#594): put back
 			# as it was, or one such link would block every rollback.
 			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
-			*) die "backup archive contains a symlink outside the cursor themes and completions: $member_path" ;;
+			# So is an Avahi unit the administrator replaced with a link (#623).
+			"$avahi_dropin_rel" | "$avahi_path_rel" | "$avahi_service_rel") ;;
+			*) die "backup archive contains a symlink outside the cursor themes, completions and Avahi units: $member_path" ;;
 			esac
 			;;
 		*) die "backup archive contains a non-regular member (type '$member_type'): $member_path" ;;
@@ -774,6 +782,7 @@ restore-system)
 		"$polkit_dir_rel/com.lyona."*.policy) ;;
 		"$gtk_themes_rel/Lyona-"?*) ;;
 		etc/lyona-release | "$packagekit_dropin_rel") ;;
+		"$avahi_dropin_rel" | "$avahi_path_rel" | "$avahi_service_rel") ;;
 		"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
 		*) die "backup archive contains a path outside the managed install locations: $member_path" ;;
 		esac
@@ -822,7 +831,9 @@ restore-system)
 		fi
 		printf 'removed /%s, which the release rolled back had added\n' "$added_path"
 		# Its folder too, once empty: nothing else of lyona's is in it.
-		[[ $added_path != "$packagekit_dropin_rel" ]] || rmdir -- "/${added_path%/*}" 2>/dev/null || :
+		case $added_path in
+		"$packagekit_dropin_rel" | "$avahi_dropin_rel") rmdir -- "/${added_path%/*}" 2>/dev/null || : ;;
+		esac
 	done
 	# A backup taken by a helper from before #594 lists lyona-upgrade-all's
 	# completions neither as kept nor as added: no release before it installed
@@ -839,13 +850,17 @@ restore-system)
 		rm -f -- "/$completion_rel"
 		printf 'removed /%s, which the release rolled back had added\n' "$completion_rel"
 	done
-	# systemd reads a drop-in that was restored or removed only once reloaded.
-	dropin_touched=false
-	in_manifest "$packagekit_dropin_rel" && dropin_touched=true
-	for added_path in "${added_paths[@]}"; do
-		[[ $added_path != "$packagekit_dropin_rel" ]] || dropin_touched=true
+	# The same for Avahi's host name watch, which no release before #623 had. An
+	# Avahi left running keeps the removed watch until its next start, harmless.
+	for unit_rel in "$avahi_dropin_rel" "$avahi_path_rel" "$avahi_service_rel"; do
+		! in_manifest "$unit_rel" || continue
+		[[ -f /$unit_rel && ! -L /$unit_rel ]] || continue
+		rm -f -- "/$unit_rel"
+		[[ $unit_rel != "$avahi_dropin_rel" ]] || rmdir -- "/${unit_rel%/*}" 2>/dev/null || :
+		printf 'removed /%s, which the release rolled back had added\n' "$unit_rel"
 	done
-	if [[ $dropin_touched == true && -d /run/systemd/system ]]; then
+	# systemd reads units that were restored or removed only once reloaded.
+	if [[ -d /run/systemd/system ]]; then
 		systemctl daemon-reload || printf 'lyona-update-root: systemd was not reloaded; run systemctl daemon-reload\n' >&2
 	fi
 	log_outcome restore-system unknown "$backup_id" succeeded

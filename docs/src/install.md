@@ -449,7 +449,8 @@ Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
   `[publish]` in `/etc/avahi/avahi-daemon.conf` and restart
   `avahi-daemon.service`. To turn Avahi off, stop and mask it:
   `sudo systemctl mask --now avahi-daemon.service avahi-daemon.socket`; the
-  installer then leaves it and `nsswitch.conf` alone.
+  installer then leaves it and `nsswitch.conf` alone. While Avahi runs,
+  `lyona-avahi-hostname.path` restarts it when the host name changes.
   The installer does not set your Wi-Fi country
   on an existing system; when none is set it says how to (see
   [Troubleshooting](troubleshooting.md#wi-fi-is-slow-to-connect-or-5-ghz-fails)). It also

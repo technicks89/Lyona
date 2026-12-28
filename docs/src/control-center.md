@@ -132,6 +132,13 @@ Each category in the list shows how many warnings (a check that could not run
 counts as one) and errors it holds, as two badges; the overview counts them
 all.
 
+**Printer discovery**, shown when CUPS is installed, says whether CUPS and
+Avahi are on and `.local` printer names are looked up. **Turn on printer
+discovery** does all three, after a confirmation and the administrator prompt;
+a missing `nss-mdns` is named with its install command. Avahi then announces
+this computer's name and addresses on every network it joins. If you have
+masked Avahi or CUPS, that is reported as your choice, not as a warning.
+
 The dashboard groups checks into:
 
 - Boot and kernel errors from `journalctl`, with `dmesg` as a fallback

@@ -3398,6 +3398,46 @@ class AccountReadTests(unittest.TestCase):
                 process.communicate(timeout=3)
 
 
+class AvahiReadTests(unittest.TestCase):
+    """#623: whether Avahi runs, read without starting or loading it."""
+
+    def read(self, *, state=None, lookup=None, file_state=None):
+        cups = CupsReadTests()
+        _unused, connection, gio, glib, variant = RegionalReadTests().reader()
+        read = provider.AvahiRead(gio, glib)
+        cups.remote_names(gio, None)
+        calls = []
+        connection.call.side_effect = lambda *args: calls.append(args)
+        unit = "avahi-daemon.service"
+        def run():
+            read.connected(None, object(), None)
+            cups.dispatch(read, connection, calls, variant,
+                replies={unit: cups.reply(variant, state)} if state else None,
+                lookups={unit: cups.remote(lookup)} if lookup else None,
+                file_states={unit: cups.remote(file_state) if "." in file_state
+                             else variant.Variant("(s)", (file_state,))} if file_state else None)
+        read.loop.run.side_effect = run
+        with mock.patch.object(provider.system_services, "AvahiRead", return_value=read):
+            result = provider.read_printer_discovery()
+        self.assertEqual({cups.call_unit(call) for call in calls}, {unit})
+        self.assertTrue(all(call[6] == gio.DBusCallFlags.NO_AUTO_START for call in calls))
+        return result
+
+    def test_loaded_unit(self):
+        for active, expected in (("active", "on"), ("inactive", "off"), ("failed", "off"), ("activating", "unknown")):
+            with self.subTest(active=active):
+                self.assertEqual(self.read(state=CupsReadTests().state(active=active)), expected)
+        self.assertEqual(self.read(state=CupsReadTests().state(load="masked")), "masked")
+
+    def test_unloaded_unit(self):
+        for file_state, expected in (("disabled", "off"), ("enabled", "off"), ("masked", "masked"),
+                                     ("org.freedesktop.DBus.Error.FileNotFound", "off"),
+                                     ("org.freedesktop.DBus.Error.AccessDenied", "unknown")):
+            with self.subTest(file_state=file_state):
+                self.assertEqual(self.read(lookup="org.freedesktop.systemd1.NoSuchUnit", file_state=file_state), expected)
+        self.assertEqual(self.read(lookup="org.freedesktop.DBus.Error.AccessDenied"), "unknown")
+
+
 class CupsReadTests(unittest.TestCase):
     def state(self, load="loaded", active="inactive", sub="dead"):
         return provider.UnitState("/org/freedesktop/systemd1/unit/fixture", load, active, sub)
@@ -5143,7 +5183,7 @@ class UnitEventMonitorTests(unittest.TestCase):
             glib.Variant("(so)", ("unrelated.service", provider.SYSTEMD_PATH + "/unit/Unknown")), None)
 
     def test_private_connection_fixed_calls_and_all_barriers_precede_readiness(self):
-        for kind, count in (("printers", 2), ("security", 1)):
+        for kind, count in (("printers", 3), ("security", 1)):
             monitor, emitted, gio, glib, _unix = self.monitor(kind)
             self.setup(monitor, glib)
             self.assertEqual(emitted, ["units-event\tready"])
@@ -5193,7 +5233,7 @@ class UnitEventMonitorTests(unittest.TestCase):
         self.resolve(monitor, glib)
         self.assertTrue(monitor.stopped)
         self.assertEqual(monitor.exit_code, 1)
-        self.assertEqual(len(monitor.connection.call.call_args_list), 4)
+        self.assertEqual(len(monitor.connection.call.call_args_list), 2 * len(monitor.units))
         self.assertEqual(emitted, ["units-event\tready"])
 
     def test_event_during_final_barrier_cannot_publish_stale_or_duplicate_ready(self):
@@ -12349,6 +12389,7 @@ class FixtureNativeSources:
         account = provider.AccountRecord("/arbitrary/current", "current", "Current user", "fixture", True)
         self.accounts = mock.Mock(return_value=provider.AccountInventory((account,), (account.path,), account.path, "available", ()))
         self.printers = mock.Mock(return_value=provider.CupsState("available", "socket-ready", (), ()))
+        self.printer_discovery = mock.Mock(return_value="on")
         self.repositories = mock.Mock(return_value=(provider.RepositoryRow("fedora", True, "Fedora"),
             provider.RepositoryRow("disabled", False, "Disabled source")))
         self.delegate = mock.Mock(return_value=(("/usr/bin/fixed-fixture",), "Fixture tool"))
@@ -12445,6 +12486,22 @@ class NativeSnapshotTests(unittest.TestCase):
         self.assertEqual(self.by_id(output, "state")["accounts-count"][2:4], ["partial", "unknown"])
         self.assertEqual(self.by_id(output, "state")["cups-service"][2:4], ["available", "running"])
         self.assertEqual(self.by_id(output, "provider")["printers"][2], "partial")
+
+    def test_printers_say_when_discovery_is_off(self):
+        # #623: CUPS alone looked fine while no network printer could be found.
+        for discovery, cups, status in (("off", "available", "partial"), ("on", "available", "available"),
+                                        ("masked", "available", "available"), ("unknown", "available", "available"),
+                                        ("off", "unsupported", "unsupported")):
+            with self.subTest(discovery=discovery, cups=cups):
+                sources = FixtureNativeSources()
+                sources.printers.return_value = provider.CupsState(cups, "stopped" if cups == "available" else "unknown", (), ())
+                sources.printer_discovery.return_value = discovery
+                output = self.snapshot(sources)
+                row = self.by_id(output, "provider")["printers"]
+                self.assertEqual(row[2], status)
+                self.assertEqual("Network printers are not found" in row[5], status == "partial")
+                self.assertEqual(self.by_id(output, "state")["cups-service"][2], cups)
+                self.assertEqual(rows(output, "error"), [])
 
     def test_native_offers_do_not_require_packagekit_or_logind_safety(self):
         fixture = RecoverySnapshotTests()

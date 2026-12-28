@@ -63,7 +63,7 @@ delegated to an existing trusted tool or is reported `unsupported`.
 | System locale | `org.freedesktop.locale1` properties | `SetLocale`, interactive authorization | Read-only and delegated | Same cancellation/denial shape as timezone. Success includes new-login guidance. Keyboard layout stays owned by Input Settings, not this subsystem. | Planned |
 | Host name (#544) | `org.freedesktop.hostname1` `StaticHostname`/`Hostname` | `SetStaticHostname`, interactive authorization | Read-only and delegated | Same cancellation/denial shape as timezone. Only RFC 1123 names (at most 64 characters) are accepted; the pretty host name is not exposed. | Implemented |
 | User accounts | `org.freedesktop.Accounts` object and user properties | Delegated tool — **Arch target open, see D-3** | Read-only and delegated | Settings never accepts usernames, passwords, group names, or arbitrary account commands. Missing tools leave the account summary readable. The current user's own password change opens `passwd` in the configured terminal, transporting nothing through QML. | Planned, D-3 open |
-| Printers | `cups.service`/`cups.socket` systemd unit state | `system-config-printer` (Arch `extra`, unchanged from upstream) | Read-only and delegated | The trusted tool and CUPS own discovery, authentication, cancellation, and device policy. Missing CUPS or tool state is capability-scoped. | Planned |
+| Printers | `cups.service`/`cups.socket` systemd unit state, and `avahi-daemon.service` for network printers | `system-config-printer` (Arch `extra`, unchanged from upstream) | Read-only and delegated | The trusted tool and CUPS own discovery, authentication, cancellation, and device policy. Missing CUPS or tool state is capability-scoped. | Planned |
 | Software sources | PackageKit repository records (`GetRepoList`) | Delegated tool — **Arch target open, see D-3** | Read-only and delegated | Settings does not accept repository identifiers for mutation; the delegated tool owns confirmation and authorization. | Planned, D-3 open |
 | System identity and resources | `/etc/os-release`, `uname(2)`, `org.freedesktop.hostname1`, `/proc/cpuinfo`, `/proc/meminfo`, `findmnt --json` | None | Read-only | Not implemented upstream (see the protocol-minor table). Out of scope for this port. | Out of scope |
 | Storage overview | Existing `dwm-system-health` snapshot | Existing fixed user/installed-helper repairs | Read-only, user-session, privileged | Already shipped; this port reuses it rather than duplicating it. | Reuse, unchanged |
@@ -224,8 +224,11 @@ transports a password through QML or the provider.
 
 `cups.service`/`cups.socket` systemd unit state is the printer read owner;
 `system-config-printer` (Arch `extra`, package name unchanged from upstream)
-is the delegated mutation tool. The status is the scheduler's only: it does
-not say whether `avahi-daemon.service`, which finds network printers, runs.
+is the delegated mutation tool. The state is the scheduler's only.
+`avahi-daemon.service`, which finds network printers, is read on its own
+(#623): when CUPS is available and Avahi is off, the `printers` provider is
+`partial` and its detail says so. A masked Avahi is the user's choice and is
+not reported, and a failed read of it changes nothing.
 
 The printer and firewall reads never make systemd load a unit (#548):
 `GetUnit` first, then `ListUnitsByNames` only for a loaded unit. A unit that

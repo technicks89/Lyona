@@ -47,7 +47,10 @@ its own, explicitly worded polkit action.
   and `localhost:631`, and `cups-browsed`, the network entry point of the 2024
   CUPS vulnerabilities (CVE-2024-47176), is not installed. Any device on the
   network can answer for a `.local` name, as mDNS works; names in `/etc/hosts`
-  are looked up first.
+  are looked up first. On an install from before this, System Health's root
+  helper can turn it on (#623): one fixed action, with no argument, behind the
+  same polkit prompt as its other repairs. `lyona-avahi-hostname.path` watches
+  `/etc/hostname`, which only root writes, and restarts a running Avahi.
 - **2026-12-15** — XLibre is the X server of a new x86_64 install (#599), so
   such an install trusts the XLibre for Arch Linux maintainers' key from the
   start, with the same pinned fingerprint and checks as the opt-in below. The

@@ -197,6 +197,7 @@ INSTALL_LIBS = \
 	scripts/dwm-paths.sh \
 	scripts/dwm-preview.sh \
 	scripts/dwm-preview-core.sh \
+	scripts/dwm-printing.sh \
 	scripts/dwm-proc.sh \
 	scripts/dwm-quickshell-lifecycle.sh \
 	scripts/dwm-session.sh \
@@ -263,6 +264,13 @@ POLKIT_ACTIONS_DIR = /usr/share/polkit-1/actions
 PACKAGEKIT_DROPIN = config/systemd/packagekit-lyona-architectures.conf
 PACKAGEKIT_DROPIN_DIR = /etc/systemd/system/packagekit.service.d
 PACKAGEKIT_DROPIN_NAME = lyona-architectures.conf
+# Avahi reads the host name only when it starts: while it runs, a path unit
+# restarts it on a change (#623). The drop-in starts the watch with Avahi, so
+# there is nothing to enable. lyona-update-root names the same three files.
+AVAHI_HOSTNAME_UNITS = lyona-avahi-hostname.path lyona-avahi-hostname.service
+AVAHI_DROPIN = config/systemd/avahi-daemon-lyona-hostname.conf
+AVAHI_DROPIN_DIR = /etc/systemd/system/avahi-daemon.service.d
+AVAHI_DROPIN_NAME = lyona-hostname.conf
 
 RELEASE_NAME = lyona-${VERSION}
 RELEASE_ARCHIVE = release/${RELEASE_NAME}.tar.gz
@@ -546,9 +554,18 @@ install-system:
 	@echo "==> Installing PackageKit's architecture drop-in..."
 	sed "s|@PREFIX@|${PREFIX}|g" ${PACKAGEKIT_DROPIN} | \
 		install -Dm644 /dev/stdin ${DESTDIR}${PACKAGEKIT_DROPIN_DIR}/${PACKAGEKIT_DROPIN_NAME}
+	@echo "==> Installing Avahi's host name watch..."
+	for unit in ${AVAHI_HOSTNAME_UNITS}; do \
+		install -Dm644 config/systemd/$$unit ${DESTDIR}/etc/systemd/system/$$unit; \
+	done
+	install -Dm644 ${AVAHI_DROPIN} ${DESTDIR}${AVAHI_DROPIN_DIR}/${AVAHI_DROPIN_NAME}
 	@# Only a running systemd reloads; a chroot or a staged install has none.
+	@# An Avahi already running started without the watch.
 	if [ -z "${DESTDIR}" ] && [ -d /run/systemd/system ]; then \
 		systemctl daemon-reload || true; \
+		if systemctl -q is-active avahi-daemon.service; then \
+			systemctl start lyona-avahi-hostname.path || true; \
+		fi; \
 	fi
 	@# The drop-in runs when PackageKit next starts; a running PackageKit
 	@# (#541) is asked to restart once it is idle.
@@ -876,6 +893,12 @@ uninstall:
 	done
 	rm -f ${DESTDIR}${PACKAGEKIT_DROPIN_DIR}/${PACKAGEKIT_DROPIN_NAME}
 	-rmdir ${DESTDIR}${PACKAGEKIT_DROPIN_DIR} 2>/dev/null
+	if [ -z "${DESTDIR}" ] && [ -d /run/systemd/system ]; then \
+		systemctl stop lyona-avahi-hostname.path 2>/dev/null || true; \
+	fi
+	for unit in ${AVAHI_HOSTNAME_UNITS}; do rm -f ${DESTDIR}/etc/systemd/system/$$unit; done
+	rm -f ${DESTDIR}${AVAHI_DROPIN_DIR}/${AVAHI_DROPIN_NAME}
+	-rmdir ${DESTDIR}${AVAHI_DROPIN_DIR} 2>/dev/null
 	if [ -z "${DESTDIR}" ] && [ -d /run/systemd/system ]; then \
 		systemctl daemon-reload || true; \
 	fi
@@ -1829,7 +1852,9 @@ check-install-manifest: all
 		for name in $(notdir ${POLKIT_ACTIONS}); do \
 			printf 'usr/share/polkit-1/actions/%s\n' "$$name"; \
 		done; \
-		printf '%s\n' etc/systemd/system/packagekit.service.d/${PACKAGEKIT_DROPIN_NAME}; \
+		printf '%s\n' etc/systemd/system/packagekit.service.d/${PACKAGEKIT_DROPIN_NAME} \
+			etc/systemd/system/avahi-daemon.service.d/${AVAHI_DROPIN_NAME} \
+			$(addprefix etc/systemd/system/,${AVAHI_HOSTNAME_UNITS}); \
 	} | sort > "$$expected"; \
 	find "$$stage" \( -type f -o -type l \) -printf '%P\n' | sort > "$$actual"; \
 	cmp "$$expected" "$$actual"; \

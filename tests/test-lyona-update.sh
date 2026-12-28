@@ -623,6 +623,10 @@ status=$(apply_source --dry-run 2>"$work/err") || {
 }
 assert_string_contains "$status" "$(printf 'complete\tapply-dry-run')"
 assert_contains "$work/err" 'desktop packages not installed (features that use them stay unavailable): picom'
+# #623: so does a missing system-management package.
+printf 'nss-mdns\n' >"$work/pacman-missing"
+apply_source --dry-run >/dev/null 2>"$work/err-mgmt" || fail 'a missing nss-mdns blocked the update'
+assert_contains "$work/err-mgmt" 'sudo pacman -S --needed nss-mdns'
 # #399: and how to install them, as for a required one: nothing installs them later.
 assert_contains "$work/err" 'install them with: sudo pacman -S --needed picom'
 # #552: so do the terminals dwm-terminal chooses between, which an update does

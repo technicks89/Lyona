@@ -634,7 +634,8 @@ Runtime dependencies are classified as:
   enabled when the unit is installed and not masked, and CUPS, with
   `cups.socket`, `cups.path` and `avahi-daemon.service` enabled by the same
   rule and `mdns4_minimal`, after `files`, on the `hosts:` line of `/etc/nsswitch.conf`, so
-  network printers are found (#620).
+  network printers are found (#620). While Avahi runs, a path unit restarts it
+  when `/etc/hostname` changes, so it announces the current name (#623).
   `pam_gnome_keyring.so` ships in `gnome-keyring`, and a display manager whose PAM
   stack loads it (as Arch's `lightdm` does) unlocks the login keyring at a
   password login. A `startx` session has no such stack; its keyring stays locked
@@ -660,7 +661,8 @@ The snapshot must provide an overall state and categorized details for:
 
 - Current-boot journal and kernel errors, with `journalctl` preferred and
   privileged `dmesg` used as a fallback.
-- Failed system and user services, time synchronization, networking, audio,
+- Failed system and user services, time synchronization, networking, printer
+  discovery (#623), audio,
   and the lyona desktop session.
 - Memory, pressure, load, swap, local filesystem capacity, inode use,
   read-only mounts, and available battery, thermal, and drive-health data.
@@ -690,8 +692,11 @@ Stop, Restart, Disable, and Enable actions. A service action is allowed only
 while that exact `.service` unit is in the corresponding failed-unit set;
 system actions require polkit authorization. Other privileged repairs are
 limited to NetworkManager, Bluetooth, the detected systemd
-time-synchronization provider, and removing a stale pacman lock. That repair
-takes no argument, and the root side checks again that the lock is a regular
+time-synchronization provider, turning on printer discovery, and removing a
+stale pacman lock. Turning on printer discovery (#623) takes no argument: it
+enables `cups.socket`, `cups.path` and `avahi-daemon.service`, adds the mDNS
+entry to `/etc/nsswitch.conf` as the installer does, and does nothing when CUPS
+or Avahi is masked. Removing the lock takes no argument, and the root side checks again that the lock is a regular
 file at the fixed path, older than the current boot and held open by no
 process before it removes that one file. Its detail also gives the manual
 `sudo rm` and the `sudo pacman -Syu` to run afterwards. Filesystem repair,
