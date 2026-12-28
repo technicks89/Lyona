@@ -337,6 +337,7 @@ lacks "$core" 'NetworkManager: '
 # of a unit not in STUB_ENABLED answers "disabled", and "not-found" is given.
 {
 	sed -n '/^bluetooth_state() {$/,/^}$/p' "$repo/install.sh"
+	sed -n '/^unit_setup_state() {/,/^}$/p' "$repo/install.sh"
 	sed -n '/^configure_bluetooth() {$/,/^}$/p' "$repo/install.sh"
 } >"$work/bt.sh"
 grep -q '^configure_bluetooth() {$' "$work/bt.sh" || fail 'configure_bluetooth not found in install.sh'
@@ -365,6 +366,62 @@ bt_case() { # ENABLED [ACTIVE]: prints the state, then what configure did
 [[ $(STUB_CHROOT=1 bt_case '') == image ]] || fail 'a chroot was not left to the image installer'
 has "$recommended" '  Bluetooth: '
 lacks "$core" 'Bluetooth: '
+
+# Printing (#620): the CUPS and Avahi units, by the same rules, and the mDNS
+# entry on the hosts: line of nsswitch.conf.
+{
+	sed -n '/^unit_setup_state() {/,/^}$/p' "$repo/install.sh"
+	grep '^PRINTING_UNITS=' "$repo/install.sh"
+	sed -n '/^configure_printing() {$/,/^}$/p' "$repo/install.sh"
+	sed -n '/^mdns_hosts_state() {$/,/^}$/p' "$repo/install.sh"
+	sed -n '/^configure_mdns_hosts() {$/,/^}$/p' "$repo/install.sh"
+} >"$work/print.sh"
+grep -q '^configure_mdns_hosts() {$' "$work/print.sh" || fail 'configure_mdns_hosts not found in install.sh'
+print_case() { # ENABLED [ACTIVE]: prints what configure did to the units
+	: >"$work/nm.log"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	env PATH="$work/nm-bin:$PATH" NM_LOG="$work/nm.log" STUB_ENABLED="$1" STUB_ACTIVE="${2:-}" \
+		${STUB_CHROOT:+STUB_CHROOT=1} \
+		bash -c 'ok() { :; }; info() { :; }; warn() { :; }; . "$1"; configure_mdns_hosts() { :; }; configure_printing' \
+		bash "$work/print.sh"
+	cat "$work/nm.log"
+}
+[[ $(print_case '') == $'systemctl enable --now cups.socket\nsystemctl enable --now cups.path\nsystemctl enable --now avahi-daemon.service' ]] ||
+	fail "the printing units were not enabled: $(print_case '')"
+printing_on='cups.socket=enabled cups.path=enabled avahi-daemon.service=enabled'
+[[ -z $(print_case "$printing_on" 'cups.socket cups.path avahi-daemon.service') ]] ||
+	fail 'enabled, running printing units were enabled or started again'
+[[ $(print_case "$printing_on" 'cups.socket cups.path') == 'systemctl start avahi-daemon.service' ]] ||
+	fail 'an enabled avahi-daemon that is not running was not started'
+[[ -z $(print_case 'cups.socket=masked cups.path=not-found avahi-daemon.service=masked') ]] ||
+	fail 'a masked or missing printing unit was changed'
+[[ -z $(STUB_CHROOT=1 print_case '') ]] || fail 'a chroot was not left to the image installer'
+
+mdns_case() { # HOSTS_LINE [PACMAN_STATUS]: prints the resulting file
+	printf 'passwd: files\n%s\nnetworks: files dns\n' "$1" >"$work/nsswitch.conf"
+	rm -f "$work/nsswitch.conf.lyona-backup"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	env LYONA_NSSWITCH_CONF="$work/nsswitch.conf" PACMAN_STATUS="${2:-0}" \
+		bash -c 'ok() { :; }; info() { :; }; warn() { :; }; sudo() { "$@"; }; pacman() { return "$PACMAN_STATUS"; }
+			. "$1"; configure_mdns_hosts' bash "$work/print.sh"
+	sed -n 2p "$work/nsswitch.conf"
+	[[ $(sed -n '1p;3p' "$work/nsswitch.conf") == $'passwd: files\nnetworks: files dns' ]] ||
+		fail 'another nsswitch.conf line was changed'
+}
+mdns='mdns_minimal [NOTFOUND=return]'
+arch_hosts='hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns'
+[[ $(mdns_case "$arch_hosts") == "hosts: mymachines $mdns resolve [!UNAVAIL=return] files myhostname dns" ]] ||
+	fail "mdns_minimal was not added before resolve: $(mdns_case "$arch_hosts")"
+mdns_case "$arch_hosts" >/dev/null
+grep -Fxq "$arch_hosts" "$work/nsswitch.conf.lyona-backup" || fail 'nsswitch.conf was not backed up'
+[[ $(mdns_case 'hosts: files dns') == "hosts: files $mdns dns" ]] || fail 'mdns_minimal was not added before dns'
+for kept in "hosts: files $mdns dns" 'hosts: files mdns4 dns' 'hosts: files' 'hosts: files # dns' '# hosts: files dns'; do
+	[[ $(mdns_case "$kept") == "$kept" ]] || fail "the line '$kept' was changed"
+	[[ ! -e $work/nsswitch.conf.lyona-backup ]] || fail "the line '$kept' was backed up with nothing to change"
+done
+[[ $(mdns_case "$arch_hosts" 1) == "$arch_hosts" ]] || fail 'mdns_minimal was added without nss-mdns installed'
+has "$recommended" '  Printing: '
+lacks "$core" 'Printing: '
 
 # A non-interactive run answers pacman's prompt when it installs yay-bin: behind
 # the image install's spinner nothing else can, and it waited there forever

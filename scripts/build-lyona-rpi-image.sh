@@ -163,6 +163,17 @@ check_root() {
 		problem "LightDM is not the display manager"
 	[[ $(readlink "$root/etc/systemd/system/default.target" 2>/dev/null) == */graphical.target ]] ||
 		problem "the default target is not graphical.target"
+	# Printing (#620): CUPS on demand and Avahi, which finds the printers,
+	# each enabled and kept by the image's preset, or masked, and .local names.
+	for entry in sockets.target.wants/cups.socket multi-user.target.wants/cups.path \
+		multi-user.target.wants/avahi-daemon.service; do
+		[[ $(readlink "$root/etc/systemd/system/${entry##*/}" 2>/dev/null) != /dev/null ]] || continue
+		[[ -L $root/etc/systemd/system/$entry ]] || problem "${entry##*/} is not enabled"
+		grep -qsx "enable ${entry##*/}" "$root/etc/systemd/system-preset/10-lyona-image.preset" ||
+			problem "the image's preset does not enable ${entry##*/}"
+	done
+	grep -Eqs '^hosts:.*[[:space:]]mdns' "$root/etc/nsswitch.conf" ||
+		problem "/etc/nsswitch.conf does not resolve .local names"
 	# The first boot (ARM3-02), not yet run: its wizard, enabled, with LightDM
 	# waiting for it, and what it needs.
 	if ! wizard=$(unit_exec "$root/etc/systemd/system/lyona-firstboot.service"); then
@@ -564,10 +575,10 @@ rm -f -- "$build_sudoers"
 
 # What install.sh leaves to the image in an image install (LYONA_SOURCE=iso),
 # as the install medium's postinstall does it: NetworkManager (the map's
-# network profile), only lyona's session, LightDM, power profiles and
-# Bluetooth, which bluez does not enable itself (#380). The Wi-Fi country
+# network profile), only lyona's session, LightDM, power profiles, Bluetooth,
+# which bluez does not enable itself (#380), and printing. The Wi-Fi country
 # needs the user's timezone: the first boot sets it (ARM3-02).
-info "Enabling NetworkManager, LightDM and Bluetooth..."
+info "Enabling NetworkManager, LightDM, Bluetooth and printing..."
 mapfile -t network < <(dwm_packages arch network)
 arch-chroot "$root" pacman -S --noconfirm --needed "${network[@]}"
 arch-chroot "$root" systemctl enable NetworkManager.service
@@ -578,6 +589,14 @@ arch-chroot "$root" systemctl enable power-profiles-daemon.service 2>/dev/null |
 if arch-chroot "$root" systemctl -q list-unit-files bluetooth.service >/dev/null 2>&1; then
 	arch-chroot "$root" systemctl enable bluetooth.service
 fi
+# Nor do cups and avahi, which finds network printers (#620). A masked unit is
+# left alone: enabling it would fail the build.
+for unit in cups.socket cups.path avahi-daemon.service; do
+	if arch-chroot "$root" systemctl -q list-unit-files "$unit" >/dev/null 2>&1 &&
+		[[ $(arch-chroot "$root" systemctl is-enabled "$unit" 2>/dev/null) != masked* ]]; then
+		arch-chroot "$root" systemctl enable "$unit"
+	fi
+done
 arch-chroot "$root" systemctl set-default graphical.target
 
 # The first boot (ARM3-02): its wizard on tty1, then LightDM, which waits for

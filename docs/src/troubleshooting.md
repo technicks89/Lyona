@@ -271,6 +271,31 @@ you. To turn it on, set `Experimental = true` under `[General]` in
 `/etc/bluetooth/main.conf`, then `sudo systemctl restart bluetooth`. Check what
 UPower sees with `upower --dump`.
 
+## A network printer is not found
+
+Most network printers from the last decade need no vendor driver: CUPS uses
+them through IPP Everywhere, also sold as AirPrint, once Avahi finds them. An
+install from before this was set up (#620) has the services off, and
+`lyona-update` does not turn them on. Turn them on once:
+
+```bash
+sudo pacman -S --needed cups nss-mdns
+sudo systemctl enable --now cups.socket cups.path avahi-daemon.service
+```
+
+Then, in `/etc/nsswitch.conf`, put `mdns_minimal [NOTFOUND=return]` before
+`resolve` (or before `dns`, without `resolve`) on the `hosts:` line. Running
+`./install.sh` again does all of this too.
+
+`ippfind` lists the printers CUPS can find. If yours is still missing, for
+example on another subnet, add it by its address:
+
+```bash
+lpadmin -p MyPrinter -E -v ipp://PRINTER-ADDRESS/ipp/print -m everywhere
+```
+
+If a list of drivers is offered, choose the driverless or IPP Everywhere entry.
+
 ## Picom / Compositor
 
 Picom is part of the lyona desktop: the window overview's previews need it.

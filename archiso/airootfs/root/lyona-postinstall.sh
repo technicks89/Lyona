@@ -906,6 +906,14 @@ arch-chroot "$TARGET" bash -c '
 	if systemctl -q list-unit-files bluetooth.service >/dev/null 2>&1; then
 		systemctl enable bluetooth.service
 	fi
+	# Nor do cups and avahi, which finds network printers (#620). A masked
+	# unit is left alone.
+	for unit in cups.socket cups.path avahi-daemon.service; do
+		if systemctl -q list-unit-files "$unit" >/dev/null 2>&1 &&
+			[[ $(systemctl is-enabled "$unit" 2>/dev/null) != masked* ]]; then
+			systemctl enable "$unit"
+		fi
+	done
 	systemctl set-default graphical.target
 '
 

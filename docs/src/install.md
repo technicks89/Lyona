@@ -438,6 +438,13 @@ Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
   systemd-networkd setup is left alone. To switch back:
   `sudo systemctl disable NetworkManager.service && sudo systemctl enable systemd-networkd.service`. Bluetooth (`bluetooth.service`, from `bluez`)
   is enabled and started when the unit is installed, unless it is masked.
+  So are the printing services, `cups.socket`, `cups.path` and
+  `avahi-daemon.service`, which finds network printers; for their `.local`
+  names, `mdns_minimal [NOTFOUND=return]` is added to the `hosts:` line of
+  `/etc/nsswitch.conf` (the old file is kept as `nsswitch.conf.lyona-backup`).
+  Avahi also announces this computer's name on the local network; to keep it
+  off, stop and mask it:
+  `sudo systemctl mask --now avahi-daemon.service avahi-daemon.socket`.
   The installer does not set your Wi-Fi country
   on an existing system; when none is set it says how to (see
   [Troubleshooting](troubleshooting.md#wi-fi-is-slow-to-connect-or-5-ghz-fails)). It also

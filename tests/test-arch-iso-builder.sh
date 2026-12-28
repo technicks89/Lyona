@@ -171,6 +171,10 @@ if [ "$1" = -q ] && [ "$2" = list-unit-files ]; then
 	for unit in $STUB_UNITS; do [ "$unit" = "$3" ] && exit 0; done
 	exit 1
 fi
+if [ "$1" = is-enabled ]; then
+	[ "$2" != "${STUB_MASKED:-}" ] || echo masked
+	exit 1
+fi
 exit 0
 STUB
 chmod +x "$work/services-bin/systemctl"
@@ -185,6 +189,17 @@ grep -Fxq 'enable bluetooth.service' <<<"$(services_case 'lightdm.service blueto
 if grep -Fq 'bluetooth' <<<"$(services_case 'lightdm.service')"; then
 	fail 'lyona-postinstall.sh enables bluetooth.service without bluez installed'
 fi
+# Printing (#620), by the same rule.
+for unit in cups.socket cups.path avahi-daemon.service; do
+	grep -Fxq "enable $unit" <<<"$(services_case "lightdm.service $unit")" ||
+		fail "lyona-postinstall.sh does not enable $unit when it is installed"
+	if grep -Fq "$unit" <<<"$(STUB_MASKED=$unit services_case "lightdm.service $unit")"; then
+		fail "lyona-postinstall.sh enables $unit when it is masked"
+	fi
+	if grep -Fq "$unit" <<<"$(services_case 'lightdm.service')"; then
+		fail "lyona-postinstall.sh enables $unit when it is not installed"
+	fi
+done
 
 step_total=$(awk '/^set_total_steps /{print $2; exit}' "$postinstall")
 # Every step, also any that runs as `if ! run_logged` (Sync Sprint 16 R16-29).

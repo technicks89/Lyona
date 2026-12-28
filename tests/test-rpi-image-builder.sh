@@ -229,6 +229,12 @@ make_root() { # DIR
 	ln -s /usr/lib/systemd/system/NetworkManager.service \
 		"$root/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
 	ln -s /usr/lib/systemd/system/lightdm.service "$root/etc/systemd/system/display-manager.service"
+	mkdir -p "$root/etc/systemd/system/sockets.target.wants"
+	ln -s /usr/lib/systemd/system/cups.socket "$root/etc/systemd/system/sockets.target.wants/cups.socket"
+	ln -s /usr/lib/systemd/system/cups.path "$root/etc/systemd/system/multi-user.target.wants/cups.path"
+	ln -s /usr/lib/systemd/system/avahi-daemon.service \
+		"$root/etc/systemd/system/multi-user.target.wants/avahi-daemon.service"
+	printf 'hosts: mymachines mdns_minimal [NOTFOUND=return] resolve files dns\n' >"$root/etc/nsswitch.conf"
 	ln -s /usr/lib/systemd/system/graphical.target "$root/etc/systemd/system/default.target"
 	mkdir -p "$root/usr/local/libexec/lyona" "$root/usr/local/lib/lyona" "$root/usr/bin" \
 		"$root/etc/systemd/system/lightdm.service.d"
@@ -244,7 +250,8 @@ make_root() { # DIR
 	ln -s /dev/null "$root/etc/systemd/system/systemd-firstboot.service"
 	mkdir -p "$root/etc/systemd/system-preset"
 	printf '%s\n' '# comment' 'enable NetworkManager.service' 'enable lightdm.service' \
-		'enable lyona-firstboot.service' 'disable *' >"$root/etc/systemd/system-preset/10-lyona-image.preset"
+		'enable lyona-firstboot.service' 'enable cups.socket' 'enable cups.path' \
+		'enable avahi-daemon.service' 'disable *' >"$root/etc/systemd/system-preset/10-lyona-image.preset"
 }
 check() { "$builder" --check-root "$1" 2>&1; }
 
@@ -330,6 +337,12 @@ personal_case 'systemd-firstboot is not masked' rm etc/systemd/system/systemd-fi
 personal_case "no preset of the image's own" rm etc/systemd/system-preset/10-lyona-image.preset
 personal_case "the image's preset does not enable lightdm.service" \
 	sed -i '/lightdm/d' etc/systemd/system-preset/10-lyona-image.preset
+personal_case 'avahi-daemon.service is not enabled' \
+	rm etc/systemd/system/multi-user.target.wants/avahi-daemon.service
+personal_case 'cups.socket is not enabled' rm etc/systemd/system/sockets.target.wants/cups.socket
+personal_case "the image's preset does not enable cups.path" \
+	sed -i '/cups.path/d' etc/systemd/system-preset/10-lyona-image.preset
+personal_case '/etc/nsswitch.conf does not resolve .local names' sed -i 's/mdns_minimal//' etc/nsswitch.conf
 personal_case "the image's preset does not end with disable *" \
 	sed -i '/^disable/d' etc/systemd/system-preset/10-lyona-image.preset
 personal_case '/boot/cmdline.txt does not boot quiet' sed -i 's/ quiet loglevel=3//' boot/cmdline.txt
