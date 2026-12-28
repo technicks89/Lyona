@@ -134,8 +134,13 @@ all.
 
 **Printer discovery**, shown when CUPS is installed, says whether CUPS and
 Avahi are on and `.local` printer names are looked up. **Turn on printer
-discovery** does all three, after a confirmation and the administrator prompt;
-a missing `nss-mdns` is named with its install command. Avahi then announces
+discovery** turns CUPS and Avahi on, after a confirmation and the administrator
+prompt. It adds the `.local` lookup to `/etc/nsswitch.conf` only when `nss-mdns`
+is installed and it can edit the `hosts:` line. A missing `nss-mdns` is named
+with its install command: install it and scan again. A line it cannot edit is
+left alone and noted in the check; see
+[A network printer is not found](./troubleshooting.md#a-network-printer-is-not-found).
+Avahi then announces
 this computer's name and addresses on every network it joins. If you have
 masked Avahi or CUPS, that is reported as your choice, not as a warning.
 

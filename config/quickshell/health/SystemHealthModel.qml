@@ -292,7 +292,7 @@ Scope {
             return "The detected time synchronization provider will be enabled and restarted.";
         }
         if (id === "enable-printer-discovery") {
-            return "CUPS and Avahi will be turned on, now and at every start, and .local names added to /etc/nsswitch.conf, which is backed up first. Avahi announces this computer's name and addresses on every network it joins.";
+            return "CUPS and Avahi will be turned on, now and at every start. If nss-mdns is installed and the hosts line of /etc/nsswitch.conf is one lyona can edit, .local names are added to it, after a backup. If nss-mdns is missing, install it and scan again. Avahi announces this computer's name and addresses on every network it joins.";
         }
         if (id === "remove-stale-pacman-lock") {
             return "The stale lock /var/lib/pacman/db.lck will be deleted only if no process holds it open and it is still a regular file older than this boot. Run sudo pacman -Syu afterwards to finish any interrupted update.";
