@@ -315,6 +315,93 @@ if ((EUID != 0)); then
 	[[ -f $lock ]] || fail 'the lock repair used a caller-chosen path'
 fi
 
+# Printer discovery (#623): CUPS and Avahi on, and .local names. The stub
+# keeps each unit's state in a file: enabled, masked or absent (disabled).
+mkdir -p "$work/bin-print" "$work/units" "$work/nss"
+cat >"$work/bin-print/systemctl" <<'SCRIPT'
+#!/bin/sh
+for unit; do :; done
+state=$(cat "$PRINT_UNITS/$unit" 2>/dev/null || echo disabled)
+case $1 in
+cat) [ "$unit" != cups.service ] || [ -z "${PRINT_NO_CUPS:-}" ] ;;
+is-enabled) [ "$2" = --quiet ] || echo "$state"; [ "$state" = enabled ] ;;
+is-active) [ "$state" = enabled ] && [ ! -e "$PRINT_UNITS/$unit.stopped" ] ;;
+enable) printf '%s\n' "$*" >>"$PRINT_LOG"; [ -z "${PRINT_FAIL:-}" ] && echo enabled >"$PRINT_UNITS/$unit" ;;
+*) exit 1 ;;
+esac
+SCRIPT
+chmod +x "$work/bin-print/systemctl"
+print_env=(env DWM_HEALTH_TEST_ROOT=1 DWM_HEALTH_COMMAND_TIMEOUT=2 HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config"
+	DWM_HEALTH_OS_RELEASE="$work/os-release" DWM_HEALTH_NSS_DIR="$work/nss" LYONA_NSSWITCH_CONF="$work/nsswitch.conf"
+	PRINT_UNITS="$work/units" PRINT_LOG="$work/print.log" PATH="$work/bin-print:$work/bin:/usr/bin:/bin")
+print_reset() { # HOSTS_LINE [UNIT=STATE...]
+	local entry
+	rm -f "$work"/units/* "$work"/nsswitch.conf* "$work/print.log"
+	: >"$work/print.log"
+	: >"$work/nss/libnss_mdns4_minimal.so.2"
+	printf '%s\n' "$1" >"$work/nsswitch.conf"
+	shift
+	for entry; do printf '%s\n' "${entry#*=}" >"$work/units/${entry%%=*}"; done
+}
+print_row() { "${print_env[@]}" "$@" "$HELPER" scan-user | awk -F '\t' '$4 == "printer-discovery"'; }
+print_offer=$'\tenable-printer-discovery\tTurn on printer discovery\tsystem'
+mdns_line='hosts: files mdns4_minimal [NOTFOUND=return] dns'
+
+print_reset 'hosts: files dns'
+row=$(print_row)
+[[ $row == $'check\tservices\twarn\tprinter-discovery\t'*'CUPS is not enabled'*'Avahi, which finds the printers, is off'*nsswitch.conf*"$print_offer" ]] ||
+	fail "printer discovery off: $row"
+[[ -z $(print_row PRINT_NO_CUPS=1) ]] || fail 'a printer row without CUPS installed'
+"${print_env[@]}" "$HELPER" repair-system enable-printer-discovery >"$work/print.tsv"
+grep -Fq 'Printer discovery is on' "$work/print.tsv" || fail "printer repair: $(cat "$work/print.tsv")"
+assert_equals $'enable --now cups.socket\nenable --now cups.path\nenable --now avahi-daemon.service' \
+	"$(cat "$work/print.log")" 'the units the printer repair enabled'
+assert_equals "$mdns_line" "$(cat "$work/nsswitch.conf")" 'the hosts: line after the printer repair'
+assert_equals 'hosts: files dns' "$(cat "$work/nsswitch.conf.lyona.bak")" 'the nsswitch.conf backup'
+row=$(print_row)
+[[ $row == $'check\tservices\tok\tprinter-discovery\tPrinter discovery\tOn\t'* ]] || fail "printer discovery on: $row"
+
+# Enabled only until the next boot, or enabled but not running, is not on.
+for case in 'cups.socket=enabled-runtime|CUPS is not enabled' 'cups.socket.stopped=|CUPS is enabled but not running' \
+	'avahi-daemon.service=enabled-runtime|Avahi, which finds the printers, is off' \
+	'avahi-daemon.service.stopped=|Avahi, which finds the printers, is off'; do
+	print_reset "$mdns_line" cups.socket=enabled avahi-daemon.service=enabled "${case%%|*}"
+	row=$(print_row)
+	[[ $row == *$'\twarn\t'*"${case#*|}"*"$print_offer" ]] || fail "${case%%|*}: $row"
+done
+# cups.service running without its socket can print.
+print_reset "$mdns_line" cups.service=enabled avahi-daemon.service=enabled
+row=$(print_row)
+[[ $row == *$'\tok\tprinter-discovery\t'* ]] || fail "cups.service without its socket: $row"
+
+# Only nss-mdns missing: a package to install, nothing for the repair to do.
+rm "$work/nss/libnss_mdns4_minimal.so.2"
+row=$(print_row)
+[[ $row == *$'\twarn\t'*'pacman -S --needed nss-mdns'* && $row != *enable-printer-discovery* ]] || fail "nss-mdns missing: $row"
+print_reset 'hosts: files dns'
+rm "$work/nss/libnss_mdns4_minimal.so.2"
+"${print_env[@]}" "$HELPER" repair-system enable-printer-discovery >"$work/print.tsv"
+grep -Fq 'install nss-mdns' "$work/print.tsv" || fail 'the printer repair does not say nss-mdns is missing'
+assert_equals 'hosts: files dns' "$(cat "$work/nsswitch.conf")" 'the hosts: line without nss-mdns'
+
+# Masked: the user's choice, neither a warning nor changed by the repair.
+for unit in cups.service avahi-daemon.service; do
+	print_reset 'hosts: files dns' "$unit=masked"
+	row=$(print_row)
+	[[ $row == *$'\tinfo\t'*"$unit is masked"* && $row != *enable-printer-discovery* ]] || fail "$unit masked: $row"
+	if "${print_env[@]}" "$HELPER" repair-system enable-printer-discovery >/dev/null 2>"$work/print.err"; then
+		fail "the printer repair ran with $unit masked"
+	fi
+	[[ ! -s $work/print.log && $(<"$work/nsswitch.conf") == 'hosts: files dns' ]] || fail "the printer repair changed a system with $unit masked"
+done
+# A unit that cannot be enabled fails the repair, before nsswitch.conf.
+print_reset 'hosts: files dns'
+if "${print_env[@]}" PRINT_FAIL=1 "$HELPER" repair-system enable-printer-discovery >/dev/null 2>"$work/print.err"; then
+	fail 'the printer repair succeeded with units that could not be enabled'
+fi
+grep -Fq 'could not be turned on: cups.socket' "$work/print.err" || fail "printer repair error: $(cat "$work/print.err")"
+assert_equals 'hosts: files dns' "$(cat "$work/nsswitch.conf")" 'the hosts: line after a failed repair'
+
 if "$HELPER" repair-user 'restart-audio;touch /tmp/not-allowed' 2>"$work/user-repair.err"; then
 	printf 'unknown user repair unexpectedly succeeded\n' >&2
 	exit 1

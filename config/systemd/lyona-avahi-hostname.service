@@ -1,0 +1,8 @@
+# Lyona (#623): started by lyona-avahi-hostname.path when /etc/hostname changes.
+# try-restart leaves a stopped Avahi stopped.
+[Unit]
+Description=Give Avahi the new host name
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl try-restart avahi-daemon.service

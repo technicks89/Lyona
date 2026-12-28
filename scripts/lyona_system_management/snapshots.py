@@ -175,6 +175,9 @@ class NativeSnapshotSources:
     def printers(self):
         return system_services.CupsRead().run()
 
+    def printer_discovery(self):
+        return system_services.read_printer_discovery()
+
     def repositories(self):
         return system_services.RepositoryRead().run()
 
@@ -224,11 +227,16 @@ def native_list_lines(records, limit: int, byte_limit: int) -> list[str]:
     return result
 
 
+PRINTER_DISCOVERY_OFF = ("Network printers are not found: printer discovery (Avahi) is off. "
+                         "System Health can turn it on")
+
+
 def build_native_snapshot(sources: NativeSnapshotSources,
                           blocker: shared.SnapshotFailure | None) -> list[str]:
     """Produce every minor-one record, isolating failures to its fixed owner."""
     groups = {name: {"states": [], "actions": [], "lists": [], "errors": [], "statuses": []}
               for name in ("regional", "accounts", "printers", "sources")}
+    notes = {}  # an owner's own detail, in place of the generic one
 
     def error(owner, failure):
         groups[owner]["errors"].append(failure)
@@ -313,6 +321,11 @@ def build_native_snapshot(sources: NativeSnapshotSources,
         groups["printers"]["errors"].extend(printers.errors)
         state("printers", "cups-service", printers.status, printers.value,
             "Fixed CUPS scheduler and socket status; printer administration stays in its platform tool")
+        # Printing works, but a network printer is not found (#623). A masked
+        # Avahi is the user's choice.
+        if printers.status == "available" and sources.printer_discovery() == "off":
+            groups["printers"]["statuses"].append("partial")
+            notes["printers"] = PRINTER_DISCOVERY_OFF
 
     try:
         repositories = native_list_lines(sources.repositories(), shared.REPOSITORY_MAX_ROWS, shared.REPOSITORY_MAX_BYTES)
@@ -353,7 +366,8 @@ def build_native_snapshot(sources: NativeSnapshotSources,
         else:
             status = "unavailable"
         lines.append("\t".join(("provider", owner, status, "delegated", owners[owner],
-            "Readable status and individually confirmed platform actions" if status == "available"
+            notes[owner] if owner in notes
+            else "Readable status and individually confirmed platform actions" if status == "available"
             else "Inspect individual state, action availability, and capability errors")))
         lines.extend(group["states"])
         lines.extend(group["actions"])

@@ -158,7 +158,7 @@ grep -Fxq "PRESETS=('default')" "$fallback_root/etc/mkinitcpio.d/linux-cachyos.p
 # The services enabled in the target's last chroot (#380): bluetooth.service
 # when bluez provides it, nothing when it does not. The block runs against a
 # systemctl stub that logs its calls and knows STUB_UNITS.
-awk '/^arch-chroot "\$TARGET" bash -c '"'"'$/ { f = 1; next } f && /^'"'"'$/ { exit } f { print }' \
+awk '/^arch-chroot "\$TARGET" bash -c '"'"'$/ { f = 1; next } f && /^'"'"' bash / { exit } f { print }' \
 	"$postinstall" >"$work/services.sh"
 grep -Fq 'systemctl set-default graphical.target' "$work/services.sh" ||
 	fail 'the postinstall service block was not found'
@@ -178,16 +178,28 @@ fi
 exit 0
 STUB
 chmod +x "$work/services-bin/systemctl"
+# The units it is given: bluetooth, then dwm-printing.sh's.
+# shellcheck disable=SC2016 # the literal text in the script
+grep -Fxq "' bash bluetooth.service \"\${LYONA_PRINTING_UNITS[@]}\"" "$postinstall" ||
+	fail 'the postinstall service block is not given the bluetooth and printing units'
+# shellcheck source=scripts/dwm-printing.sh
+. "$repo/scripts/dwm-printing.sh"
+service_units=(bluetooth.service "${LYONA_PRINTING_UNITS[@]}")
+[[ ${LYONA_PRINTING_UNITS[*]} == 'cups.socket cups.path avahi-daemon.service' ]] ||
+	fail "the printing units changed: ${LYONA_PRINTING_UNITS[*]}"
 services_case() { # UNITS: prints the systemctl enable calls
 	: >"$work/services.log"
 	PATH="$work/services-bin:$PATH" SERVICES_LOG="$work/services.log" STUB_UNITS="$1" \
-		bash "$work/services.sh" >/dev/null 2>&1 || :
+		bash "$work/services.sh" "${service_units[@]}" >/dev/null 2>&1 || :
 	grep '^enable ' "$work/services.log" || :
 }
 grep -Fxq 'enable bluetooth.service' <<<"$(services_case 'lightdm.service bluetooth.service')" ||
 	fail 'lyona-postinstall.sh does not enable bluetooth.service when bluez provides it'
 if grep -Fq 'bluetooth' <<<"$(services_case 'lightdm.service')"; then
 	fail 'lyona-postinstall.sh enables bluetooth.service without bluez installed'
+fi
+if grep -Fq 'bluetooth' <<<"$(STUB_MASKED=bluetooth.service services_case 'bluetooth.service')"; then
+	fail 'lyona-postinstall.sh enables bluetooth.service when it is masked'
 fi
 # Printing (#620), by the same rule.
 for unit in cups.socket cups.path avahi-daemon.service; do

@@ -8,6 +8,9 @@ source "$REPO_DIR/scripts/dwm-utils.sh"
 # shellcheck source=scripts/dwm-packages.sh
 # shellcheck disable=SC1091
 source "$REPO_DIR/scripts/dwm-packages.sh"
+# shellcheck source=scripts/dwm-printing.sh
+# shellcheck disable=SC1091
+source "$REPO_DIR/scripts/dwm-printing.sh"
 # shellcheck source=scripts/lyona-terminals.sh
 # shellcheck disable=SC1091
 source "$REPO_DIR/scripts/lyona-terminals.sh"
@@ -717,10 +720,8 @@ configure_bluetooth() {
 
 # Printing, on recommended and full (#620): cups and avahi are installed with
 # the desktop, but their packages enable nothing, so no network printer was
-# ever found. cups.socket starts CUPS at its first use; with its web interface
-# on, the package's default, it then stays running, and cups.path starts it at
-# each boot. avahi-daemon finds the printers.
-PRINTING_UNITS=(cups.socket cups.path avahi-daemon.service)
+# ever found. The units are LYONA_PRINTING_UNITS (dwm-printing.sh). With its web
+# interface on, the package's default, CUPS stays running once started.
 
 # unit_setup_state for a printing unit. A masked cups.service turns CUPS off:
 # its socket and path could be enabled, but never started.
@@ -736,7 +737,7 @@ printing_unit_state() { # UNIT
 
 configure_printing() {
 	local unit state
-	for unit in "${PRINTING_UNITS[@]}"; do
+	for unit in "${LYONA_PRINTING_UNITS[@]}"; do
 		state=$(printing_unit_state "$unit")
 		case $state in
 		image)
@@ -780,7 +781,7 @@ configure_printing() {
 # The printing lines of the install summary.
 print_printing_plan() {
 	local unit state on='' off='' masked=''
-	for unit in "${PRINTING_UNITS[@]}"; do
+	for unit in "${LYONA_PRINTING_UNITS[@]}"; do
 		state=$(printing_unit_state "$unit")
 		case $state in
 		image)
@@ -797,52 +798,23 @@ print_printing_plan() {
 	[[ -z $masked ]] || printf '  Printing:%s, masked, left as they are\n' "$masked"
 	[[ $off != *avahi-daemon* ]] ||
 		printf "  Printer discovery: Avahi announces this computer's name and addresses on the local network (mask avahi-daemon.service to keep it off)\n"
-	[[ $masked == *avahi-daemon* || $(mdns_hosts_state) != off ]] ||
+	[[ $masked == *avahi-daemon* || $(lyona_mdns_hosts_state) != off ]] ||
 		printf '  Printer names (.local): mdns4_minimal added to the hosts: line of /etc/nsswitch.conf (backed up first)\n'
 }
 
-# Whether the hosts: line of nsswitch.conf resolves .local names, which a
-# network printer is addressed by. Prints set (an mdns entry), off, or custom:
-# no line, none with the resolve or dns entry that mDNS goes before, or an mdns
-# entry after resolve, whose "not found" ends the lookup before it.
-mdns_hosts_state() {
-	awk '
-		/^[[:space:]]*hosts:/ && !seen {
-			seen = 1
-			sub(/#.*/, "")
-			state = "custom"
-			for (i = 2; i <= NF; i++) {
-				if ($i ~ /^mdns/) { state = resolve ? "custom" : "set"; break }
-				if ($i == "resolve") resolve = 1
-				if ($i == "resolve" || $i == "dns") state = "off"
-			}
-		}
-		END { print seen ? state : "custom" }
-	' "${LYONA_NSSWITCH_CONF:-/etc/nsswitch.conf}" 2>/dev/null || printf 'custom\n'
-}
-
-# mdns4_minimal answers only .local names, over IPv4: the variant that also
-# asks for IPv6 waits 5 seconds for each printer that has no IPv6 record. It
-# goes before resolve and dns, whose "not found" would end the lookup, and
-# after files, which Arch lists only after resolve: its own "not found" would
-# hide a .local name in /etc/hosts, and let the network answer for it. An
-# entry for a library that is not installed is not written. The first backup
-# is kept, and a symbolic link is followed, not replaced.
+# The .local names of network printers (dwm-printing.sh). An entry for a library
+# that is not installed is not written.
 configure_mdns_hosts() {
 	local conf=${LYONA_NSSWITCH_CONF:-/etc/nsswitch.conf}
 	pacman -Qq nss-mdns >/dev/null 2>&1 || {
 		info "nss-mdns is not installed, so .local printer names were left as they are."
 		return 0
 	}
-	case $(mdns_hosts_state) in
+	case $(lyona_mdns_hosts_state) in
 	set) ok "The hosts: line in $conf already has an mDNS entry for .local names." ;;
 	custom) info "The hosts: line in $conf is not one lyona knows, so it was left as it is; to resolve .local printer names, put 'files mdns4_minimal [NOTFOUND=return]' on it, before any resolve or dns." ;;
 	*)
-		if { [[ -e $conf.lyona.bak ]] || sudo cp -p -- "$conf" "$conf.lyona.bak"; } &&
-			sudo sed -i --follow-symlinks -E '0,/^[[:space:]]*hosts:/{/^[[:space:]]*hosts:/{
-				s/[[:space:]](resolve|dns)([[:space:]]|$)/ mdns4_minimal [NOTFOUND=return]&/
-				/[[:space:]:]files[[:space:]].*mdns4_minimal/!s/ mdns4_minimal/ files&/
-			}}' "$conf"; then
+		if lyona_mdns_hosts_add sudo; then
 			ok "mDNS lookup of .local names added to $conf (the original is $conf.lyona.bak)."
 		else
 			warn "$conf could not be changed; printers addressed by a .local name may not work."

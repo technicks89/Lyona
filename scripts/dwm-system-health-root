@@ -70,18 +70,19 @@ trusted_file "$health" || die "trusted dwm-system-health is unavailable"
 # What dwm-system-health sources runs as root too (GHSA-c897-2mjw-fwhh): every
 # library it loads must be as trusted as the helper itself. The list is kept in
 # step with the tool by tests/test-shell-contracts.sh.
-for health_library in dwm-xdg.sh dwm-trust.sh; do
+for health_library in dwm-xdg.sh dwm-trust.sh dwm-printing.sh; do
 	trusted_library "$install_prefix/lib/lyona/$health_library" ||
 		die "trusted $health_library is unavailable"
 done
 
 # The repairs dwm-system-health offers; manage-system-service names a verb and
 # a unit, which it also checks against the failed units before acting.
-# remove-stale-pacman-lock takes nothing: the lock's path is fixed (#467).
+# remove-stale-pacman-lock and enable-printer-discovery take nothing: the lock's
+# path (#467), the units and the file (#623) are fixed.
 valid_repair() {
 	local action=$1 prefix verb unit extra
 	case $action in
-	restart-networkmanager | restart-bluetooth | repair-time-sync | remove-stale-pacman-lock) return 0 ;;
+	restart-networkmanager | restart-bluetooth | repair-time-sync | enable-printer-discovery | remove-stale-pacman-lock) return 0 ;;
 	manage-system-service\|*) ;;
 	*) return 1 ;;
 	esac

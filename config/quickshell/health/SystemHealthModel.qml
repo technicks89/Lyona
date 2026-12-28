@@ -291,6 +291,9 @@ Scope {
         if (id === "repair-time-sync") {
             return "The detected time synchronization provider will be enabled and restarted.";
         }
+        if (id === "enable-printer-discovery") {
+            return "CUPS and Avahi will be turned on, now and at every start, and .local names added to /etc/nsswitch.conf, which is backed up first. Avahi announces this computer's name and addresses on every network it joins.";
+        }
         if (id === "remove-stale-pacman-lock") {
             return "The stale lock /var/lib/pacman/db.lck will be deleted only if no process holds it open and it is still a regular file older than this boot. Run sudo pacman -Syu afterwards to finish any interrupted update.";
         }

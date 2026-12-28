@@ -257,7 +257,9 @@ parts that don't start or end with a hyphen, at most 64 characters. A name
 that doesn't fit is refused before anything is read. The same preview,
 confirmation card and administrator prompt as a timezone change follow, and
 Settings reads the name back to confirm it took. Programs that are already
-running may show the old name until they restart. New windows keep opening
+running may show the old name until they restart. Avahi, which announces the
+name on the local network, is restarted with the new one, also for a change
+made with `hostnamectl`. New windows keep opening
 after the change: the display manager stores your X session's key under the
 host name, and Lyona adds it under the new one, also for a change made with
 `hostnamectl` (when Settings notices it, or when the panel next starts).
@@ -281,8 +283,9 @@ tool or undo anything it does, and a successful launch is not proof the
 tool's own work finished. Cancel discards the prepared launch without
 starting anything.
 
-**Printers** opens `system-config-printer`; if it does not list a network
-printer, see
+**Printers** opens `system-config-printer`. Its card says when Avahi, which
+finds network printers, is off; System Health can turn it on. If a network
+printer is still not listed, see
 [Troubleshooting](./troubleshooting.md#a-network-printer-is-not-found). **Password** opens `passwd` in
 your configured terminal — Settings never reads or stores your password
 itself. **Accounts** and **Software sources** are unavailable on Arch: no

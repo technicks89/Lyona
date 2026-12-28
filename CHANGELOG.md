@@ -29,9 +29,17 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   `cups.socket`, `cups.path` and `avahi-daemon.service`, leaving a masked
   one alone, and `.local` printer names resolve: `nss-mdns` is installed and
   added to the `hosts:` line of `/etc/nsswitch.conf`, backed up first. An
-  existing install needs this done once by hand; see "A network printer is
-  not found" in Troubleshooting. Avahi also announces the computer's name and
+  existing install needs this turned on once, in System Health; see "A network
+  printer is not found" in Troubleshooting. Avahi also announces the computer's name and
   addresses on the local network; the install guide says how to stop that.
+- An install that does not find network printers now says so (#623). System
+  Health checks printer discovery and can turn it on, after a confirmation and
+  the administrator prompt; Settings > System shows when Avahi is off; and
+  `lyona-update` names missing system management packages, such as `nss-mdns`.
+  Avahi or CUPS masked by you is not reported as a fault.
+- Avahi announces the new host name after a change in Settings or with
+  `hostnamectl` (#623), not the old one until the next restart.
+- The install images leave a masked `bluetooth.service` alone (#623).
 - The clock's calendar popup is no longer cut off on the right (#614). Its
   content, like the weather popup's, was padded twice, by `ShellSurface` and
   again by its own layout, which left the day grid narrower than it needs and

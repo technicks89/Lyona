@@ -370,14 +370,14 @@ lacks "$core" 'Bluetooth: '
 # Printing (#620): the CUPS and Avahi units, by the same rules, and the mDNS
 # entry on the hosts: line of nsswitch.conf.
 {
-	grep '^PRINTING_UNITS=' "$repo/install.sh"
+	cat "$repo/scripts/dwm-printing.sh"
 	for fn in unit_setup_state printing_unit_state configure_printing print_printing_plan \
-		mdns_hosts_state configure_mdns_hosts; do
+		configure_mdns_hosts; do
 		sed -n "/^$fn() {/,/^}\$/p" "$repo/install.sh"
 	done
 } >"$work/print.sh"
 for fn in unit_setup_state printing_unit_state configure_printing print_printing_plan \
-	mdns_hosts_state configure_mdns_hosts; do
+	configure_mdns_hosts; do
 	grep -q "^$fn() {" "$work/print.sh" || fail "$fn not found in install.sh"
 done
 # The main flow runs it: a function nothing calls sets nothing up.
@@ -454,7 +454,7 @@ done
 # An mdns entry that resolve ends the lookup before is not called working.
 printf 'hosts: files resolve [!UNAVAIL=return] mdns4_minimal dns\n' >"$work/nsswitch.conf"
 # shellcheck disable=SC2016 # expanded by the inner bash
-[[ $(LYONA_NSSWITCH_CONF="$work/nsswitch.conf" bash -c '. "$1"; mdns_hosts_state' bash "$work/print.sh") == custom ]] ||
+[[ $(LYONA_NSSWITCH_CONF="$work/nsswitch.conf" bash -c '. "$1"; lyona_mdns_hosts_state' bash "$work/print.sh") == custom ]] ||
 	fail 'an mdns entry after resolve was taken for a working one'
 # The first backup is kept, and a symbolic link stays one.
 mdns_case "$arch_hosts" >/dev/null

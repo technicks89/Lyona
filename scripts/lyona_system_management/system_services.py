@@ -473,16 +473,11 @@ class CupsRead(UnitStateQuery, shared.ServiceRead):
             self.completed_unit(unit, failure=error)
 
 
-class FirewallUnitRead(UnitStateQuery, shared.ServiceRead):
-    """Read the ActiveState field of one fixed firewall unit without activating it."""
+class FixedUnitRead(UnitStateQuery, shared.ServiceRead):
+    """Read one fixed unit without activating it; a subclass names it and
+    supplies unit_state_known()."""
 
-    def __init__(self, kind, Gio=None, GLib=None):
-        if not isinstance(kind, str) or kind not in shared.FIREWALL_UNITS:
-            raise shared.SnapshotFailure("malformed", "Unknown firewall unit read")
-        self.kind = kind
-        self.unit, self.name = shared.FIREWALL_UNITS[kind]
-        self.label = f"{self.name} status"
-        super().__init__(Gio, GLib)
+    unit = name = ""
 
     def connected(self, _source, result, _data):
         if not self.pending():
@@ -519,6 +514,18 @@ class FirewallUnitRead(UnitStateQuery, shared.ServiceRead):
     def unit_query_invalid(self, _data, failure):
         self.fail(failure)
 
+
+class FirewallUnitRead(FixedUnitRead):
+    """Read the ActiveState field of one fixed firewall unit without activating it."""
+
+    def __init__(self, kind, Gio=None, GLib=None):
+        if not isinstance(kind, str) or kind not in shared.FIREWALL_UNITS:
+            raise shared.SnapshotFailure("malformed", "Unknown firewall unit read")
+        self.kind = kind
+        self.unit, self.name = shared.FIREWALL_UNITS[kind]
+        self.label = f"{self.name} status"
+        super().__init__(Gio, GLib)
+
     def unit_state_known(self, _data, unit):
         try:
             if unit.load == "not-found":
@@ -536,6 +543,33 @@ class FirewallUnitRead(UnitStateQuery, shared.ServiceRead):
             return
         if self.pending():
             self.finish(value=state)
+
+
+class AvahiRead(FixedUnitRead):
+    """Whether Avahi, which finds network printers, runs (#623): on, off, masked
+    (the user's choice, not a fault) or unknown (starting or stopping)."""
+
+    unit, name, label = shared.AVAHI_UNIT, "Avahi", "Printer discovery"
+
+    def unit_state_known(self, _data, unit):
+        if not self.pending():
+            return
+        if unit.load == "masked":
+            state = "masked"
+        elif unit.active == "active":
+            state = "on"
+        else:
+            state = "off" if unit.active in ("inactive", "failed") else "unknown"
+        self.finish(value=state)
+
+
+def read_printer_discovery() -> str:
+    """AvahiRead's answer. A failed read is unknown: CUPS's own state, read
+    separately, already reports a system bus that cannot be used."""
+    try:
+        return AvahiRead().run()
+    except shared.SnapshotFailure as failure:
+        return "off" if failure.code == "missing-provider" and failure.status == "unsupported" else "unknown"
 
 
 def read_firewall_status(kind: str) -> system_information.InformationState:

@@ -36,6 +36,8 @@ source /root/lyona-ui.sh
 # with them.
 # shellcheck source=scripts/dwm-packages.sh
 source "$REPO_SRC/scripts/dwm-packages.sh"
+# shellcheck source=scripts/dwm-printing.sh
+source "$REPO_SRC/scripts/dwm-printing.sh"
 # shellcheck source=lyona-nvidia.sh
 source /root/lyona-nvidia.sh
 # shellcheck source=lyona-wifi.sh
@@ -902,20 +904,16 @@ arch-chroot "$TARGET" bash -c '
 		systemctl enable lightdm.service
 	fi
 	systemctl enable power-profiles-daemon.service 2>/dev/null || true
-	# bluez does not enable its own service (#380).
-	if systemctl -q list-unit-files bluetooth.service >/dev/null 2>&1; then
-		systemctl enable bluetooth.service
-	fi
-	# Nor do cups and avahi, which finds network printers (#620). A masked
-	# unit is left alone.
-	for unit in cups.socket cups.path avahi-daemon.service; do
+	# bluez does not enable its own service (#380), nor do cups and avahi, which
+	# finds network printers (#620). A masked unit is left alone.
+	for unit in "$@"; do
 		if systemctl -q list-unit-files "$unit" >/dev/null 2>&1 &&
 			[[ $(systemctl is-enabled "$unit" 2>/dev/null) != masked* ]]; then
 			systemctl enable "$unit"
 		fi
 	done
 	systemctl set-default graphical.target
-'
+' bash bluetooth.service "${LYONA_PRINTING_UNITS[@]}"
 
 # Where the time went, the wizard's archinstall step included (#250).
 write_step_summary lyona-install lyona-postinstall >>"$LOG_FILE" 2>/dev/null || :

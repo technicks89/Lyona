@@ -71,6 +71,10 @@ unit_exec() {
 	printf '%s\n' "$line"
 }
 
+# The printing units, for the check, which also runs without a build (--check).
+# shellcheck source=scripts/dwm-printing.sh
+source "$(dirname "${BASH_SOURCE[0]}")/dwm-printing.sh"
+
 # What step 3 must leave, and lyona's install must have put there. Prints
 # each problem and returns 1 if there was one. DIR is a root filesystem with
 # its /boot.
@@ -166,8 +170,11 @@ check_root() {
 	# Printing (#620): CUPS and Avahi, which finds the printers, each enabled
 	# and kept by the image's preset, and .local names. A masked unit is a
 	# problem here: the image has to be able to print.
-	for entry in sockets.target.wants/cups.socket multi-user.target.wants/cups.path \
-		multi-user.target.wants/avahi-daemon.service; do
+	for entry in "${LYONA_PRINTING_UNITS[@]}"; do
+		case $entry in
+		*.socket) entry=sockets.target.wants/$entry ;;
+		*) entry=multi-user.target.wants/$entry ;;
+		esac
 		[[ $(readlink "$root/etc/systemd/system/${entry##*/}" 2>/dev/null) != /dev/null ]] ||
 			problem "${entry##*/} is masked"
 		[[ -L $root/etc/systemd/system/$entry ]] || problem "${entry##*/} is not enabled"
@@ -588,12 +595,9 @@ find "$root/usr/share/xsessions" -mindepth 1 -maxdepth 1 -type f ! -name dwm.des
 find "$root/usr/share/wayland-sessions" -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null || :
 arch-chroot "$root" systemctl enable lightdm.service
 arch-chroot "$root" systemctl enable power-profiles-daemon.service 2>/dev/null || :
-if arch-chroot "$root" systemctl -q list-unit-files bluetooth.service >/dev/null 2>&1; then
-	arch-chroot "$root" systemctl enable bluetooth.service
-fi
-# Nor do cups and avahi, which finds network printers (#620). A masked unit is
-# left alone here, and named by the check of the finished image.
-for unit in cups.socket cups.path avahi-daemon.service; do
+# bluez does not enable its own service (#380), nor do cups and avahi, which
+# finds network printers (#620). A masked unit is left alone here; a masked printing unit is named by the check of the image.
+for unit in bluetooth.service "${LYONA_PRINTING_UNITS[@]}"; do
 	if arch-chroot "$root" systemctl -q list-unit-files "$unit" >/dev/null 2>&1 &&
 		[[ $(arch-chroot "$root" systemctl is-enabled "$unit" 2>/dev/null) != masked* ]]; then
 		arch-chroot "$root" systemctl enable "$unit"

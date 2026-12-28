@@ -386,6 +386,59 @@ refuses 'outside the managed install locations' restore-system "$dropin_id"
 rm -rf "${store:?}/$dropin_id"
 printf 'v1\n' >"$bin_file"
 
+# #623: Avahi's host name watch, the same: its drop-in and two units go when the
+# release rolled back added them, also with a backup whose helper did not know
+# them, and come back when the backup holds them.
+avahi_files=(/etc/systemd/system/avahi-daemon.service.d/lyona-hostname.conf
+	/etc/systemd/system/lyona-avahi-hostname.path /etc/systemd/system/lyona-avahi-hostname.service)
+avahi_id=20260927T102200Z-4849
+for listed in true false; do
+	make_root_backup "$avahi_id"
+	for file in "${avahi_files[@]}"; do
+		printf 'from the newer release\n' | install -D -o root -g root -m 0644 /dev/stdin "$file"
+	done
+	[[ $listed == false ]] || printf '%s\n' "${avahi_files[@]#/}" |
+		install -o root -g root -m 0600 /dev/stdin "$store/$avahi_id/added"
+	run_helper restore-system "$avahi_id" >"$work/out" 2>"$work/err" || {
+		cat "$work/err" >&2
+		fail "a rollback of a release that added the Avahi units failed (listed: $listed)"
+	}
+	for file in "${avahi_files[@]}"; do
+		[[ ! -e $file ]] || fail "$file survived the rollback (listed: $listed)"
+		grep -Fxq "removed $file, which the release rolled back had added" "$work/out" ||
+			fail "the rollback did not say it removed $file (listed: $listed)"
+	done
+	[[ ! -e ${avahi_files[0]%/*} ]] || fail 'the empty Avahi drop-in folder survived the rollback'
+	rm -rf "${store:?}/$avahi_id"
+done
+install -d -o root -g root -m 0700 "$store/$avahi_id"
+for file in "${avahi_files[@]}"; do
+	printf 'from the backup\n' | install -D -m 0644 /dev/stdin "$work/stage8$file"
+	printf 'from the newer release\n' | install -D -o root -g root -m 0644 /dev/stdin "$file"
+done
+tar -C "$work/stage8" --numeric-owner -cpf "$store/$avahi_id/system-files.tar" "${avahi_files[@]#/}"
+seal_backup "$avahi_id"
+run_helper restore-system "$avahi_id" >/dev/null 2>"$work/err" || {
+	cat "$work/err" >&2
+	fail 'a restore of the Avahi units failed'
+}
+for file in "${avahi_files[@]}"; do
+	grep -Fxq 'from the backup' "$file" || fail "$file was not restored"
+done
+rm -rf "${store:?}/$avahi_id" "${avahi_files[@]}"
+# One an administrator replaced with a link comes back as that link.
+install -d -o root -g root -m 0700 "$store/$avahi_id"
+ln -sfn /dev/null "$work/stage8${avahi_files[1]}"
+tar -C "$work/stage8" --numeric-owner -cpf "$store/$avahi_id/system-files.tar" "${avahi_files[@]#/}"
+seal_backup "$avahi_id"
+run_helper restore-system "$avahi_id" >/dev/null 2>"$work/err" || {
+	cat "$work/err" >&2
+	fail 'a restore with a linked Avahi unit failed'
+}
+[[ $(readlink "${avahi_files[1]}") == /dev/null ]] || fail 'the linked Avahi unit was not restored as a link'
+rm -rf "${store:?}/$avahi_id" "${avahi_files[@]}"
+printf 'v1\n' >"$bin_file"
+
 # S12-03: the helper's log, in the user's home, is written as the user, so a
 # symlink planted there never makes root create or append to another file.
 log=$home/.local/state/lyona/update.log

@@ -103,6 +103,9 @@ refuses 'a newline' 'invalid repair action' \
 # The stale pacman lock repair takes no path: nothing from the caller picks it.
 refuses 'a lock repair with a path' 'unsupported system repair' \
 	env PKEXEC_UID=1000 "$installed" repair-system 'remove-stale-pacman-lock|/etc/shadow'
+# Nor does the printer discovery repair (#623).
+refuses 'a printer repair with a unit' 'unsupported system repair' \
+	env PKEXEC_UID=1000 "$installed" repair-system 'enable-printer-discovery|sshd.service'
 
 # Accepted requests run the installed dwm-system-health, with a clean
 # environment: no PKEXEC_UID, and root's HOME.
@@ -111,9 +114,11 @@ env PKEXEC_UID=1000 HOME=/home/someone "$installed" scan-system
 env PKEXEC_UID=1000 "$installed" repair-system 'manage-system-service|restart|systemd-fsck@dev-disk-by\x2duuid-1.service'
 env PKEXEC_UID=1000 "$installed" repair-system repair-time-sync
 env PKEXEC_UID=1000 "$installed" repair-system remove-stale-pacman-lock
+env PKEXEC_UID=1000 "$installed" repair-system enable-printer-discovery
 assert_equals "scan-system|HOME=/root|PKEXEC_UID=
 repair-system manage-system-service|restart|systemd-fsck@dev-disk-by\\x2duuid-1.service|HOME=/root|PKEXEC_UID=
 repair-system repair-time-sync|HOME=/root|PKEXEC_UID=
-repair-system remove-stale-pacman-lock|HOME=/root|PKEXEC_UID=" "$(cat "$record")" 'the accepted requests'
+repair-system remove-stale-pacman-lock|HOME=/root|PKEXEC_UID=
+repair-system enable-printer-discovery|HOME=/root|PKEXEC_UID=" "$(cat "$record")" 'the accepted requests'
 
 printf 'Privileged system-health helper trust and request checks: PASS\n'

@@ -785,7 +785,8 @@ check_release_packages() {
 		warn "release $requested_version needs packages that are not installed: $missing"
 		die "install them first, then update again: sudo pacman -S --needed $missing"
 	fi
-	missing=$(missing_packages "$map" desktop) ||
+	# system-management too (#623): an install from before #620 has no nss-mdns.
+	missing=$(missing_packages "$map" desktop system-management) ||
 		die "could not check which packages are installed (pacman -T failed)"
 	if [[ -n $missing ]]; then
 		# Nothing installs them later: an update does not install packages,

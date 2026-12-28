@@ -20,6 +20,7 @@ bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 context = GLib.MainContext.default()
 environment = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"])
 paths = {"cups.service": PATH + "/unit/CanonicalPrinter", "cups.socket": PATH + "/unit/SocketAlias",
+         "avahi-daemon.service": PATH + "/unit/AvahiAlias",
          "firewalld.service": PATH + "/unit/FirewallAlias"}
 calls, processes, held = [], [], []
 subscribers = set()
@@ -97,7 +98,7 @@ def called(_connection, sender, _path, _interface, method, args, invocation):
     else:
         assert method == "GetUnit" and sender in subscribers
         name = args.unpack()[0]
-        assert name in ("cups.service", "cups.socket", "firewalld.service")
+        assert name in ("cups.service", "cups.socket", "avahi-daemon.service", "firewalld.service")
         if mode == "burst":
             emit("UnitNew", "(so)", ("unrelated.service", PATH + "/unit/Unrelated"))
         if mode == "malformed":
@@ -143,7 +144,7 @@ try:
     assert reply.unpack() == (1,)
     process = launch()
     assert line(process) == b"units-event\tready\n"
-    assert [call[1] for call in calls] == ["Subscribe", "GetUnit", "GetUnit"], calls
+    assert [call[1] for call in calls] == ["Subscribe", "GetUnit", "GetUnit", "GetUnit"], calls
     first_sender = calls[0][0]
     assert first_sender != bus.get_unique_name()
     before = len(calls)
@@ -155,7 +156,7 @@ try:
     assert line(process, 0.2) == b"" and process.poll() is None
     emit("UnitNew", "(so)", ("unrelated.service", PATH + "/unit/Unrelated"))
     assert line(process, 0.2) == b""
-    assert len(calls) == before + 2
+    assert len(calls) == before + 3
     # A requested alias can resolve to an unrelated-looking canonical name.
     paths["cups.service"] = PATH + "/unit/NewCanonical"
     emit("UnitNew", "(so)", ("canonical.service", paths["cups.service"]))
@@ -198,7 +199,7 @@ try:
         assert line(process) == b""
         wait_for(lambda: process.poll() is not None)
         assert process.returncode == 1 and b"reload status explicitly" in process.stderr.read()
-        assert len(calls) - before <= 5, calls[before:]
+        assert len(calls) - before <= 7, calls[before:]
         wait_for(lambda: not subscribers)
     mode = "stall"
     process = launch()
@@ -211,7 +212,7 @@ try:
     held.pop().return_dbus_error("org.freedesktop.DBus.Error.NoReply", "late fixture reply")
     mode = "stall-unit"
     process = launch()
-    wait_for(lambda: len(held) == 2)
+    wait_for(lambda: len(held) == 3)
     assert len(subscribers) == 1
     stop(process)
     wait_for(lambda: not subscribers)
