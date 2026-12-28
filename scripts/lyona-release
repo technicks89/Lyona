@@ -380,9 +380,9 @@ if [[ -n $bundle_path ]]; then
 	if [[ $dry_run != true ]]; then
 		signed=$(jq -r '.dsseEnvelope.payload' "$bundle_path" | base64 -d |
 			jq -r '.subject[].digest.sha256') || {
-			err "could not read the signed digests from $bundle_path"
-			exit 1
-		}
+				err "could not read the signed digests from $bundle_path"
+				exit 1
+			}
 		for asset in "$release_archive" ${iso_path:+"$iso_path"} "${extra_assets[@]}"; do
 			digest=$(sha256sum -- "$asset" | awk '{ print $1 }')
 			grep -Fqx -- "$digest" <<<"$signed" || {

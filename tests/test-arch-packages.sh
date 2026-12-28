@@ -458,9 +458,9 @@ resolve_all() { # ARCH
 		# shellcheck disable=SC2016 # expanded by the inner bash
 		ARCH=$1 bash -c '. "$0"; dwm_packages arch "$1"' \
 			"$repo/scripts/dwm-packages.sh" "$profile" | sed "s/^/$profile /" || {
-			printf 'Profile %s did not resolve on %s.\n' "$profile" "$1" >&2
-			return 1
-		}
+				printf 'Profile %s did not resolve on %s.\n' "$profile" "$1" >&2
+				return 1
+			}
 	done
 }
 resolve_all aarch64 >"$work/aarch64.resolved"

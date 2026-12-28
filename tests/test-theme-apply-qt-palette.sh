@@ -39,9 +39,9 @@ run_apply() {
 		XDG_DATA_DIRS=$share XDG_STATE_HOME=$home/.local/state XDG_RUNTIME_DIR=$runtime \
 		PATH=$bin:/usr/bin:/bin \
 		"$repo/scripts/theme-apply.sh" >"$work/apply.out" 2>&1 || {
-		cat "$work/apply.out" >&2
-		fail 'theme-apply.sh failed'
-	}
+			cat "$work/apply.out" >&2
+			fail 'theme-apply.sh failed'
+		}
 }
 
 conf_value() {
@@ -120,9 +120,9 @@ HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share \
 	XDG_DATA_DIRS=$share XDG_STATE_HOME=$home/.local/state XDG_RUNTIME_DIR=$runtime \
 	DWM_APPEARANCE_RUNTIME_ONLY=1 PATH=$bin:/usr/bin:/bin \
 	"$repo/scripts/theme-apply.sh" >"$work/apply.out" 2>&1 || {
-	cat "$work/apply.out" >&2
-	fail 'a runtime-only theme-apply.sh failed'
-}
+		cat "$work/apply.out" >&2
+		fail 'a runtime-only theme-apply.sh failed'
+	}
 [[ ! -e $conf && ! -e $qt5conf ]] || fail 'a runtime-only apply wrote a qt5ct/qt6ct config'
 printf 'a runtime-only apply leaves the Qt configuration alone: PASS\n'
 

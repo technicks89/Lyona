@@ -152,10 +152,10 @@ if command -v script >/dev/null 2>&1; then
 	printf '144hz\n144\n\n\n\n\n\n\n\n' |
 		SHELL=/bin/sh script -qec "$(printf '%s --template %s --output %s' "$repo/scripts/configure-build.sh" \
 			"$repo/config.def.h" "$asked")" /dev/null >"$work/asked.out" 2>&1 || {
-		cat "$work/asked.out" >&2
-		printf '%s\n' "The interactive configuration failed." >&2
-		exit 1
-	}
+			cat "$work/asked.out" >&2
+			printf '%s\n' "The interactive configuration failed." >&2
+			exit 1
+		}
 	grep -Fq 'The refresh rate must be a whole number' "$work/asked.out" || {
 		cat "$work/asked.out" >&2
 		printf '%s\n' "A wrong answer was not explained." >&2

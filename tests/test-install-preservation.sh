@@ -436,10 +436,10 @@ run_as_owner env PATH="$WORK_DIR/no-exchange:$OWNER_TMPDIR/bin:$PATH" HOME="$TES
 	XDG_CONFIG_DIRS="$XDG_CONFIG_DIRS" \
 	XDG_DATA_HOME="$XDG_DATA_HOME" \
 	XDG_STATE_HOME="$TEST_HOME/.local/state" >"$WORK_DIR/no-exchange.log" 2>&1 || {
-	cat "$WORK_DIR/no-exchange.log" >&2
-	printf 'Install failed where the filesystem cannot exchange.\n' >&2
-	exit 1
-}
+		cat "$WORK_DIR/no-exchange.log" >&2
+		printf 'Install failed where the filesystem cannot exchange.\n' >&2
+		exit 1
+	}
 if [ -e "$XDG_CONFIG_HOME/quickshell/stale.txt" ] ||
 	! cmp -s "$TEST_REPO/config/quickshell/shell.qml" "$XDG_CONFIG_HOME/quickshell/shell.qml" ||
 	[ -e "$XDG_CONFIG_HOME/.quickshell.new" ] || [ -e "$XDG_CONFIG_HOME/.quickshell.old" ]; then

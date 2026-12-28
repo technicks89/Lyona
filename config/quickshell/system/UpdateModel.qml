@@ -111,7 +111,7 @@ Scope {
     readonly property string logPath: root.stateHome + "/lyona/update.log"
     // When this login began, written by autostart.sh before Quickshell starts
     // (#611). Empty without a runtime directory.
-    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    readonly property string runtimeDir: Xdg.runtimeDir
     readonly property string sessionStartPath: root.runtimeDir.length > 0
         ? root.runtimeDir + "/lyona-session-start" : ""
 

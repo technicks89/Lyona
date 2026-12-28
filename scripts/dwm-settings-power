@@ -1065,9 +1065,9 @@ power_profile_set() {
 	fi
 	power_profiles_json=$(run_bounded 3 busctl --system --json=short get-property \
 		"$power_profiles_service" "$power_profiles_path" "$power_profiles_interface" Profiles 2>/dev/null) || {
-		printf 'Power Profiles service is unavailable\n' >&2
-		return 1
-	}
+			printf 'Power Profiles service is unavailable\n' >&2
+			return 1
+		}
 	if ! printf '%s\n' "$power_profiles_json" |
 		jq -e --arg profile "$power_profile" '.data[]? | select(.Profile.data == $profile)' >/dev/null 2>&1; then
 		printf 'power profile is unavailable: %s\n' "$power_profile" >&2

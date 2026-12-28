@@ -30,9 +30,9 @@ put applications/firefox.desktop
 
 make -s -C "$repo" remove-legacy-shared-data DESTDIR="$stage" PREFIX=/usr/local DATADIR=/usr/share \
 	>"$work/out" 2>&1 || {
-	cat "$work/out" >&2
-	fail 'remove-legacy-shared-data failed'
-}
+		cat "$work/out" >&2
+		fail 'remove-legacy-shared-data failed'
+	}
 for gone in themes/Lyona-tokyonight applications/lyona-appimage.desktop icons/Capitaine-Cursors \
 	icons/Capitaine-Cursors-White grub/themes/CyberRe licenses/lyona; do
 	assert_no_file "$legacy/$gone" 'an earlier update left it; install-system removes it'
@@ -77,9 +77,9 @@ install -D -m 0644 /dev/null "$work/elsewhere/Lyona-tokyonight/index.theme"
 ln -s "$work/elsewhere" "$legacy/themes"
 make -s -C "$repo" remove-legacy-shared-data DESTDIR="$stage" PREFIX=/usr/local DATADIR=/usr/share \
 	>"$work/out" 2>&1 || {
-	cat "$work/out" >&2
-	fail 'remove-legacy-shared-data failed with a symlinked themes directory'
-}
+		cat "$work/out" >&2
+		fail 'remove-legacy-shared-data failed with a symlinked themes directory'
+	}
 assert_file "$work/elsewhere/Lyona-tokyonight/index.theme" 'a theme behind a symlinked themes/ was removed'
 grep -Fq "is a symlink or not root's" "$work/out" || fail "the skipped removal was not reported: $(cat "$work/out")"
 

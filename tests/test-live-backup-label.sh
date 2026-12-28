@@ -35,9 +35,9 @@ LYONA_INSTALL_REPO_DIR=$repo lyona_lib=$repo/scripts USER_HOME=$home HOME=$home 
 		cp "$backup_dir/install.state" "$LYONA_TEST_WORK/kept-install.state" 2>/dev/null || :
 		cp "$backup_dir/panel-widgets.conf" "$LYONA_TEST_WORK/kept-panel-widgets.conf" 2>/dev/null || :
 	' >"$work/checkout.txt" 2>"$work/err" || {
-	cat "$work/err" >&2
-	fail 'backup_live_install failed'
-}
+		cat "$work/err" >&2
+		fail 'backup_live_install failed'
+	}
 
 assert_line() {
 	grep -Fxq -- "$1" "$work/checkout.txt" || {

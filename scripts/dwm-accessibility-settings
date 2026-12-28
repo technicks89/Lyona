@@ -293,7 +293,7 @@ capture_mutation_baseline() {
 mutation_baseline_unchanged() {
 	if [[ $mutation_baseline_kind == file ]]; then
 		config_file_safe && [[ $(file_hash "$config_file") == "$mutation_baseline_hash" &&
-		$(stat -c %a -- "$config_file") == "$mutation_baseline_mode" ]]
+			$(stat -c %a -- "$config_file") == "$mutation_baseline_mode" ]]
 	else
 		[[ ! -e $config_file && ! -L $config_file ]]
 	fi

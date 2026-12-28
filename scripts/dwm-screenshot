@@ -57,8 +57,8 @@ active_monitor_geometry() {
 			monitor_height=${BASH_REMATCH[2]}
 			monitor_x=${BASH_REMATCH[3]}
 			monitor_y=${BASH_REMATCH[4]}
-			if ((monitor_count == 1 || \
-				pointer_x >= monitor_x && pointer_x < monitor_x + monitor_width && \
+			if ((monitor_count == 1 ||
+				pointer_x >= monitor_x && pointer_x < monitor_x + monitor_width &&
 				pointer_y >= monitor_y && pointer_y < monitor_y + monitor_height)); then
 				printf '%sx%s%s%s\n' \
 					"$monitor_width" "$monitor_height" "$monitor_x" "$monitor_y"

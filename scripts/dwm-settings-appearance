@@ -960,7 +960,7 @@ emit_font_inventory() {
 					'MesloLGS NF:MesloLGS Nerd Font') true ;;
 				*) false ;;
 				esac
-			} then
+			}; then
 				emit_inventory_candidate font available "$candidate" "$candidate" \
 					'Exact Fontconfig family'
 				((count += 1))

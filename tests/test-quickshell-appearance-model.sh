@@ -425,9 +425,9 @@ for part_signal in 'wallpaper:onCandidatesChanged' 'wallpaper:onPathChanged' 'wa
 	'font:onFamilyChanged' 'font:onScaleChanged' 'toolkit:onSelectionsChanged'; do
 	sed -n "/target: root.appearanceModel.${part_signal%%:*}\$/,/^    }/p" "$pane" |
 		grep -Fq "function ${part_signal#*:}()" || {
-		printf 'Appearance pane does not follow %s on its own model\n' "$part_signal" >&2
-		exit 1
-	}
+			printf 'Appearance pane does not follow %s on its own model\n' "$part_signal" >&2
+			exit 1
+		}
 done
 if grep -Eq 'function on(Wallpaper|Font|Toolkit)[A-Z]' "$pane"; then
 	printf 'Appearance pane still listens for a moved signal on the Appearance model\n' >&2
