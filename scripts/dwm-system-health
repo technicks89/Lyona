@@ -933,7 +933,7 @@ scan_printer_discovery() {
 	fi
 	evidence=$(printf '%s | ' "${problems[@]}")
 	emit_check services warn printer-discovery "Printer discovery" "Network printers may not be found" \
-		"${evidence}To keep it off without this warning: sudo systemctl mask avahi-daemon.service avahi-daemon.socket" "${repair[@]}"
+		"${evidence}To keep it off without this warning: sudo systemctl mask --now avahi-daemon.service avahi-daemon.socket" "${repair[@]}"
 }
 
 # The root side: the printing units on, but never a masked one, then the .local

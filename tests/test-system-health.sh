@@ -369,6 +369,8 @@ for case in 'cups.socket=enabled-runtime|CUPS is not enabled' 'cups.socket.stopp
 	row=$(print_row)
 	[[ $row == *$'\twarn\t'*"${case#*|}"*"$print_offer" ]] || fail "${case%%|*}: $row"
 done
+# The way to keep it off also stops the Avahi that is running.
+[[ $row == *'sudo systemctl mask --now avahi-daemon.service avahi-daemon.socket'* ]] || fail "opt-out command: $row"
 # cups.service running without its socket can print.
 print_reset "$mdns_line" cups.service=enabled avahi-daemon.service=enabled
 row=$(print_row)

@@ -279,7 +279,8 @@ install from before this was set up (#620) has the services off, and
 `lyona-update` does not turn them on. Open the Control Center's **System
 Health**: its **Printer discovery** check says what is missing, and **Turn on
 printer discovery** sets it up (#623). If it asks for `nss-mdns`, install that
-first and scan again. To do it by hand instead:
+first and scan again. If there is no **Printer discovery** check, CUPS is not
+installed: follow the steps below. They also do the same setup by hand:
 
 ```bash
 sudo pacman -S --needed cups nss-mdns
