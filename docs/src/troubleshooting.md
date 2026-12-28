@@ -283,12 +283,26 @@ sudo pacman -S --needed cups nss-mdns
 sudo systemctl enable --now cups.socket cups.path avahi-daemon.service
 ```
 
-Then, in `/etc/nsswitch.conf`, put `mdns_minimal [NOTFOUND=return]` before
-`resolve` (or before `dns`, without `resolve`) on the `hosts:` line. Running
-`./install.sh` again does all of this too.
+Then, in `/etc/nsswitch.conf`, put `files mdns4_minimal [NOTFOUND=return]` on
+the `hosts:` line, before `resolve` and `dns`. Arch's own line becomes:
 
-`ippfind` lists the printers CUPS can find. If yours is still missing, for
-example on another subnet, add it by its address:
+```text
+hosts: mymachines files mdns4_minimal [NOTFOUND=return] resolve [!UNAVAIL=return] files myhostname dns
+```
+
+Now add the printer in Settings > System > **Manage printers**. That button
+needs `system-config-printer`, which only the `full` profile installs:
+`sudo pacman -S --needed system-config-printer`.
+
+If you installed from a git clone, updating it and running the installer again
+with your profile does the setup above too:
+`git pull && ./install.sh --profile recommended` (or `full`). Do not use the
+copy an install image leaves in `~/.local/src/lyona`: it is as old as the image.
+
+`ippfind` lists the printers CUPS can find. If yours is still missing, check
+that a firewall, if you run one, allows mDNS (UDP port 5353). A printer
+connected only by USB may need `ipp-usb`. For a printer on another subnet, add
+it by its address:
 
 ```bash
 lpadmin -p MyPrinter -E -v ipp://PRINTER-ADDRESS/ipp/print -m everywhere

@@ -24,12 +24,14 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 - Network printers are found (#620). CUPS and Avahi were installed with the
   desktop but never enabled, so the printer tool found no driverless (IPP
-  Everywhere, AirPrint) printer. The installer and both images now enable
+  Everywhere, AirPrint) printer. The installer, the x86_64 and aarch64
+  install images and the Raspberry Pi image now enable
   `cups.socket`, `cups.path` and `avahi-daemon.service`, leaving a masked
   one alone, and `.local` printer names resolve: `nss-mdns` is installed and
   added to the `hosts:` line of `/etc/nsswitch.conf`, backed up first. An
   existing install needs this done once by hand; see "A network printer is
-  not found" in Troubleshooting.
+  not found" in Troubleshooting. Avahi also announces the computer's name and
+  addresses on the local network; the install guide says how to stop that.
 - The clock's calendar popup is no longer cut off on the right (#614). Its
   content, like the weather popup's, was padded twice, by `ShellSurface` and
   again by its own layout, which left the day grid narrower than it needs and
@@ -46,6 +48,10 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   `tests/lyona_xvfb.py`). Nothing changes on Xorg's Xvfb or on a real display.
   XLibre has fixed it upstream (X11Libre/xserver 65f586fd0), in a release
   still to come.
+- The graphical tests run on Xorg's Xvfb 26.1.0, which reports a 1280x1024
+  output as XLibre's does and dropped the corrected size between the test
+  helper's `xrandr` calls. `tests/xvfb-match-screen` now keeps a client
+  connected while it sets the size.
 - `lyona-update` over SSH (#609) no longer ends a good update or rollback with
   "Quickshell tray IPC did not become ready". An SSH login is a session of its
   own, so the runtime check counted none of the desktop's Quickshell as its

@@ -4,8 +4,10 @@
 # output whatever -screen says (#599; fixed upstream after 25.1.12, in
 # X11Libre/xserver 65f586fd0), and Quickshell and dwm size themselves from the
 # outputs, so a test's 1024x768 screen got a panel 1280 wide. Xorg's Xvfb
-# reports the screen's size: nothing is changed there. Without xrandr it does
-# nothing. The change survives the server's reset when its last client leaves.
+# reported the screen's size until 26.1.0, which does the same as XLibre's.
+# Without xrandr, or when the sizes agree, it does nothing. The change survives
+# the server's reset when its last client leaves, but a mode no output uses yet
+# does not (seen with Xorg's 26.1.0), so a client stays connected meanwhile.
 #
 # Shell tests that source lib.sh call lyona_xvfb_match_screen; the others run
 # this, and the Python ones lyona_xvfb.match_screen.
@@ -24,11 +26,26 @@ mode=$(printf '%s\n' "$line" | sed -n 's/^[^ ]* connected \(primary \)\{0,1\}\([
 [ -n "$screen" ] && [ -n "$mode" ] && [ "$screen" != "$mode" ] || exit 0
 width=${screen%x*}
 height=${screen#*x}
+holder=
+if command -v xprop >/dev/null 2>&1 && hold=$(mktemp -d); then
+	mkfifo "$hold/ready"
+	DISPLAY=$1 xprop -root -spy _LYONA_MATCH_SCREEN >"$hold/ready" 2>/dev/null &
+	holder=$!
+	# Its first line says it is connected; if it fails, this reads the end.
+	read -r _ <"$hold/ready" || :
+	rm -rf "$hold"
+fi
+status=0
 DISPLAY=$1 xrandr --newmode "lyona-$screen" 60 \
 	"$width" "$width" "$width" "$width" \
 	"$height" "$height" "$height" "$height" 2>/dev/null || true
 DISPLAY=$1 xrandr --addmode "$output" "lyona-$screen" 2>/dev/null || true
 DISPLAY=$1 xrandr --output "$output" --mode "lyona-$screen" 2>/dev/null || {
 	printf 'xvfb-match-screen: could not set %s to %s on %s\n' "$output" "$screen" "$1" >&2
-	exit 1
+	status=1
 }
+if [ -n "$holder" ]; then
+	kill "$holder" 2>/dev/null || :
+	wait "$holder" 2>/dev/null || :
+fi
+exit "$status"

@@ -281,7 +281,9 @@ tool or undo anything it does, and a successful launch is not proof the
 tool's own work finished. Cancel discards the prepared launch without
 starting anything.
 
-**Printers** opens `system-config-printer`. **Password** opens `passwd` in
+**Printers** opens `system-config-printer`; if it does not list a network
+printer, see
+[Troubleshooting](./troubleshooting.md#a-network-printer-is-not-found). **Password** opens `passwd` in
 your configured terminal — Settings never reads or stores your password
 itself. **Accounts** and **Software sources** are unavailable on Arch: no
 account-management GUI or interactive repository editor is packaged for it.

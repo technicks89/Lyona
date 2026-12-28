@@ -234,7 +234,7 @@ make_root() { # DIR
 	ln -s /usr/lib/systemd/system/cups.path "$root/etc/systemd/system/multi-user.target.wants/cups.path"
 	ln -s /usr/lib/systemd/system/avahi-daemon.service \
 		"$root/etc/systemd/system/multi-user.target.wants/avahi-daemon.service"
-	printf 'hosts: mymachines mdns_minimal [NOTFOUND=return] resolve files dns\n' >"$root/etc/nsswitch.conf"
+	printf 'hosts: mymachines files mdns4_minimal [NOTFOUND=return] resolve files dns\n' >"$root/etc/nsswitch.conf"
 	ln -s /usr/lib/systemd/system/graphical.target "$root/etc/systemd/system/default.target"
 	mkdir -p "$root/usr/local/libexec/lyona" "$root/usr/local/lib/lyona" "$root/usr/bin" \
 		"$root/etc/systemd/system/lightdm.service.d"
@@ -340,9 +340,10 @@ personal_case "the image's preset does not enable lightdm.service" \
 personal_case 'avahi-daemon.service is not enabled' \
 	rm etc/systemd/system/multi-user.target.wants/avahi-daemon.service
 personal_case 'cups.socket is not enabled' rm etc/systemd/system/sockets.target.wants/cups.socket
+personal_case 'avahi-daemon.service is masked' ln -s /dev/null etc/systemd/system/avahi-daemon.service
 personal_case "the image's preset does not enable cups.path" \
 	sed -i '/cups.path/d' etc/systemd/system-preset/10-lyona-image.preset
-personal_case '/etc/nsswitch.conf does not resolve .local names' sed -i 's/mdns_minimal//' etc/nsswitch.conf
+personal_case '/etc/nsswitch.conf does not resolve .local names' sed -i 's/mdns4_minimal//' etc/nsswitch.conf
 personal_case "the image's preset does not end with disable *" \
 	sed -i '/^disable/d' etc/systemd/system-preset/10-lyona-image.preset
 personal_case '/boot/cmdline.txt does not boot quiet' sed -i 's/ quiet loglevel=3//' boot/cmdline.txt

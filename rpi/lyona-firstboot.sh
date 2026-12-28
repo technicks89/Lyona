@@ -294,6 +294,8 @@ apply_system_answers() {
 	# bluetoothd named the adapter from the image's hostname when it started,
 	# before this, and keeps that name until it restarts (ARM3-06).
 	systemctl try-restart bluetooth.service || :
+	# So does Avahi, for the name it announces and answers to (#620).
+	systemctl try-restart avahi-daemon.service || :
 	timedatectl set-timezone "$TIMEZONE"
 	timedatectl set-ntp true
 	set_regdom

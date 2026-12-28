@@ -36,6 +36,18 @@ its own, explicitly worded polkit action.
 
 ## Hardening Notes
 
+- **2026-12-28** — Avahi runs by default on recommended and full, on x86_64 and
+  aarch64, so network printers are found (#620). It listens on UDP port 5353
+  and announces the computer's name and addresses on each network it joins,
+  public Wi-Fi included; Arch's configuration announces no other service, and
+  lyona sets up no firewall. `disable-publishing=yes` in
+  `/etc/avahi/avahi-daemon.conf` stops the announcement and keeps discovery;
+  masking `avahi-daemon.service` and `avahi-daemon.socket` turns it off, and the
+  installer leaves a masked unit alone. CUPS listens only on its local socket
+  and `localhost:631`, and `cups-browsed`, the network entry point of the 2024
+  CUPS vulnerabilities (CVE-2024-47176), is not installed. Any device on the
+  network can answer for a `.local` name, as mDNS works; names in `/etc/hosts`
+  are looked up first.
 - **2026-12-15** — XLibre is the X server of a new x86_64 install (#599), so
   such an install trusts the XLibre for Arch Linux maintainers' key from the
   start, with the same pinned fingerprint and checks as the opt-in below. The
