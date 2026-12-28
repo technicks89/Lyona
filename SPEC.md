@@ -695,8 +695,9 @@ limited to NetworkManager, Bluetooth, the detected systemd
 time-synchronization provider, turning on printer discovery, and removing a
 stale pacman lock. Turning on printer discovery (#623) takes no argument: it
 enables `cups.socket`, `cups.path` and `avahi-daemon.service`, adds the mDNS
-entry to `/etc/nsswitch.conf` as the installer does, and does nothing when CUPS
-or Avahi is masked. Removing the lock takes no argument, and the root side checks again that the lock is a regular
+entry to `/etc/nsswitch.conf` as the installer does, only with `nss-mdns`
+installed and a `hosts:` line the installer would edit, and does nothing when
+CUPS or Avahi is masked. Removing the lock takes no argument, and the root side checks again that the lock is a regular
 file at the fixed path, older than the current boot and held open by no
 process before it removes that one file. Its detail also gives the manual
 `sudo rm` and the `sudo pacman -Syu` to run afterwards. Filesystem repair,
