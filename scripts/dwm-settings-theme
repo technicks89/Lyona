@@ -1467,9 +1467,9 @@ expire_preview_locked() {
 	mkdir -- "$claim" 2>/dev/null || return 0
 	expected=$(meta_value "$prefix" proposed_hash) ||
 		expected=$(meta_value "$prefix" baseline_hash) || {
-		rmdir -- "$claim" 2>/dev/null || true
-		return 1
-	}
+			rmdir -- "$claim" 2>/dev/null || true
+			return 1
+		}
 	restore_baseline "$prefix" "$expected" || restore_status=$?
 	if ((restore_status == 0)); then
 		cleanup_preview "$token"

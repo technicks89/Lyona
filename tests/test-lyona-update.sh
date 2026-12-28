@@ -415,9 +415,9 @@ reset_curl_responses
 valid_user_record 0000.00.0 | write_user_record
 status=$(run_update apply --file "$source_tarball" --version "$source_version" \
 	--sha256 "$source_sha" --dry-run 2>"$work/err") || {
-	lyona_show_file "$work/err"
-	fail 'an offline --file apply with --sha256 failed'
-}
+		lyona_show_file "$work/err"
+		fail 'an offline --file apply with --sha256 failed'
+	}
 assert_string_contains "$status" "$(printf 'complete\tapply-dry-run')"
 # The checksum the user gave stands in for the signature, which needs the network.
 assert_contains "$work/err" "not checking the signature: --sha256 vouches for $source_tarball"
@@ -430,9 +430,9 @@ printf '%s\n' 'LYONA_VERSION=0000.00.0' 'LYONA_PREFIX=/opt/lyona' 'LYONA_MANPREF
 	>"$system_record"
 status=$(run_update apply --file "$source_tarball" --version "$source_version" \
 	--sha256 "$source_sha" --dry-run 2>"$work/err") || {
-	lyona_show_file "$work/err"
-	fail 'a dry run with a recorded layout failed'
-}
+		lyona_show_file "$work/err"
+		fail 'a dry run with a recorded layout failed'
+	}
 for line in '  /opt/lyona/bin (system commands and dwm)' '  /opt/lyona/data (cursor and GTK themes)' \
 	'  /opt/lyona/man/man1/dwm.1 and lyona-upgrade-all.1' '  /opt/lyona/xsessions/dwm.desktop'; do
 	assert_string_contains "$status" "$line"
@@ -503,9 +503,9 @@ rm -f "$responses_dir/$(printf '%s' "$bundle_url" | tr -c 'A-Za-z0-9' '_')"
 printf 'good-signature\n' >"$work/given.sigstore.json"
 status=$(run_update apply --file "$source_tarball" --version "$source_version" \
 	--bundle "$work/given.sigstore.json" --dry-run 2>"$work/err") || {
-	lyona_show_file "$work/err"
-	fail 'an apply with --bundle failed'
-}
+		lyona_show_file "$work/err"
+		fail 'an apply with --bundle failed'
+	}
 assert_string_contains "$status" "$(printf 'complete\tapply-dry-run')"
 assert_contains "$cosign_log" "--bundle $work/given.sigstore.json"
 rm -rf "$state_home/lyona/updates/$source_version"
@@ -513,9 +513,9 @@ rm -rf "$state_home/lyona/updates/$source_version"
 : >"$cosign_log"
 status=$(run_update apply --file "$source_tarball" --version "$source_version" \
 	--bundle "$work/given.sigstore.json" --sha256 "$source_sha" --dry-run 2>"$work/err") || {
-	lyona_show_file "$work/err"
-	fail 'an apply with --bundle and --sha256 failed'
-}
+		lyona_show_file "$work/err"
+		fail 'an apply with --bundle and --sha256 failed'
+	}
 assert_string_contains "$status" "$(printf 'complete\tapply-dry-run')"
 assert_contains "$cosign_log" "--bundle $work/given.sigstore.json"
 rm -rf "$state_home/lyona/updates/$source_version"

@@ -546,12 +546,12 @@ bluetooth_snapshot() {
 
 	bluez_json=$(run_bounded 5 busctl --system --json=short call org.bluez / \
 		org.freedesktop.DBus.ObjectManager GetManagedObjects 2>/dev/null) || {
-		printf 'provider\tbluetooth\tunavailable\tread-only\tBlueZ daemon is unavailable\n'
-		printf 'bluetooth-support\tdaemon\tunavailable\tBlueZ ObjectManager is unreachable\n'
-		printf 'bluetooth-support\tadapter\tunknown\tAdapter state cannot be read\n'
-		printf 'bluetooth-support\toperations\tunavailable\tBluetooth actions are disabled\n'
-		return 0
-	}
+			printf 'provider\tbluetooth\tunavailable\tread-only\tBlueZ daemon is unavailable\n'
+			printf 'bluetooth-support\tdaemon\tunavailable\tBlueZ ObjectManager is unreachable\n'
+			printf 'bluetooth-support\tadapter\tunknown\tAdapter state cannot be read\n'
+			printf 'bluetooth-support\toperations\tunavailable\tBluetooth actions are disabled\n'
+			return 0
+		}
 
 	# One jq for the whole response (#285): the adapter count on the first
 	# line, then the adapter rows, then the device rows.
@@ -637,9 +637,9 @@ bluetooth_status() {
 				}
 			}
 		') || {
-		printf '%s\n' "BT unavailable"
-		return 0
-	}
+			printf '%s\n' "BT unavailable"
+			return 0
+		}
 
 	if [ "$powered" != yes ]; then
 		printf '%s\n' "BT off"

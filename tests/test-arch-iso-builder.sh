@@ -52,21 +52,21 @@ postinstall="$repo/archiso/airootfs/root/lyona-postinstall.sh"
 # runs.
 grep -Fq 'awk -F= '"'"'$1 == "LYONA_ISO_COMMIT" { print $2; exit }'"'"' /etc/lyona-iso-release' \
 	"$postinstall" || {
-	printf 'lyona-postinstall.sh does not read the live medium build commit.\n' >&2
-	exit 1
-}
+		printf 'lyona-postinstall.sh does not read the live medium build commit.\n' >&2
+		exit 1
+	}
 # shellcheck disable=SC2016 # the literal shell source text is what we look for
 grep -Fq 'install -Dm644 /etc/lyona-iso-release "$TARGET/etc/lyona-iso-release"' \
 	"$postinstall" || {
-	printf 'lyona-postinstall.sh does not carry /etc/lyona-iso-release onto the target.\n' >&2
-	exit 1
-}
+		printf 'lyona-postinstall.sh does not carry /etc/lyona-iso-release onto the target.\n' >&2
+		exit 1
+	}
 # shellcheck disable=SC2016 # the literal shell source text is what we look for
 grep -Fq 'env LYONA_SOURCE=iso LYONA_COMMIT=$iso_commit ./install.sh --non-interactive --profile full' \
 	"$postinstall" || {
-	printf 'lyona-postinstall.sh does not pass LYONA_SOURCE/LYONA_COMMIT into install.sh.\n' >&2
-	exit 1
-}
+		printf 'lyona-postinstall.sh does not pass LYONA_SOURCE/LYONA_COMMIT into install.sh.\n' >&2
+		exit 1
+	}
 # #569: lyona-upgrade-all, built by install.sh, replaced Topgrade, so the
 # postinstall neither builds Topgrade nor tells install.sh to skip it.
 if grep -Eq 'install_topgrade|install-topgrade|--skip-topgrade' "$postinstall"; then
@@ -77,9 +77,9 @@ fi
 # shellcheck disable=SC2016 # the literal shell source text is what we look for
 grep -Fq 'install -Dm755 "$REPO_SRC/scripts/lyona-cachyos" "$TARGET$CACHYOS_HELPER"' \
 	"$postinstall" || {
-	printf 'lyona-postinstall.sh does not install the CachyOS helper into the target.\n' >&2
-	exit 1
-}
+		printf 'lyona-postinstall.sh does not install the CachyOS helper into the target.\n' >&2
+		exit 1
+	}
 # shellcheck disable=SC2016 # the literal shell source text is what we look for
 grep -Fq '"$CACHYOS_HELPER" add-repos' "$postinstall" || {
 	printf 'lyona-postinstall.sh does not add the CachyOS repositories.\n' >&2
@@ -151,9 +151,9 @@ TARGET=$fallback_root bash -c '. "$1"; drop_fallback_initramfs' _ "$work/drop-fa
 grep -Fxq "PRESETS=('default')" "$fallback_root/etc/mkinitcpio.d/linux-cachyos.preset" &&
 	grep -Fxq "ALL_kver='/boot/vmlinuz-linux-cachyos'" "$fallback_root/etc/mkinitcpio.d/linux-cachyos.preset" &&
 	[[ -f $fallback_root/boot/initramfs-linux-cachyos.img && ! -e $fallback_root/boot/initramfs-linux-cachyos-fallback.img ]] || {
-	printf 'drop_fallback_initramfs did not leave only the default initramfs.\n' >&2
-	exit 1
-}
+		printf 'drop_fallback_initramfs did not leave only the default initramfs.\n' >&2
+		exit 1
+	}
 
 # The services enabled in the target's last chroot (#380): bluetooth.service
 # when bluez provides it, nothing when it does not. The block runs against a
@@ -673,24 +673,24 @@ bios_cfg="$work/staged/profile/syslinux/archiso_sys-linux.cfg"
 
 grep -Fq 'options  archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% copytoram=n quiet splash loglevel=3 vt.global_cursor_default=0' \
 	"$uefi_main" || {
-	printf 'staged UEFI boot entry was not quieted.\n' >&2
-	exit 1
-}
+		printf 'staged UEFI boot entry was not quieted.\n' >&2
+		exit 1
+	}
 grep -Fqx 'options  archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% accessibility=on' \
 	"$uefi_speech" || {
-	printf 'staged UEFI speech/accessibility entry should be left untouched.\n' >&2
-	exit 1
-}
+		printf 'staged UEFI speech/accessibility entry should be left untouched.\n' >&2
+		exit 1
+	}
 grep -Fq 'APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% copytoram=n quiet splash loglevel=3 vt.global_cursor_default=0' \
 	"$bios_cfg" || {
-	printf 'staged BIOS boot entry was not quieted.\n' >&2
-	exit 1
-}
+		printf 'staged BIOS boot entry was not quieted.\n' >&2
+		exit 1
+	}
 grep -Fqx 'APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% accessibility=on' \
 	"$bios_cfg" || {
-	printf 'staged BIOS speech/accessibility entry should be left untouched.\n' >&2
-	exit 1
-}
+		printf 'staged BIOS speech/accessibility entry should be left untouched.\n' >&2
+		exit 1
+	}
 
 # archiso 91 ends each boot line with a %KERNEL_PARAMS% placeholder: the primary
 # entries are still quieted (after it), and the speech entries still are not.
@@ -707,31 +707,31 @@ grep -q '%KERNEL_PARAMS%$' "$releng91/efiboot/loader/entries/01-archiso-linux.co
 LYONA_RELENG_DIR="$releng91" \
 	"$repo/scripts/build-lyona-arch-iso.sh" --profile-only --output "$work/staged91" \
 	>"$work/profile91.out" 2>&1 || {
-	printf 'staging an archiso 91 profile failed:\n' >&2
-	cat "$work/profile91.out" >&2
-	exit 1
-}
+		printf 'staging an archiso 91 profile failed:\n' >&2
+		cat "$work/profile91.out" >&2
+		exit 1
+	}
 staged91=$work/staged91/profile
 grep -Fqx 'options  archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% %KERNEL_PARAMS% copytoram=n quiet splash loglevel=3 vt.global_cursor_default=0' \
 	"$staged91/efiboot/loader/entries/01-archiso-linux.conf" || {
-	printf 'the archiso 91 UEFI boot entry was not quieted.\n' >&2
-	exit 1
-}
+		printf 'the archiso 91 UEFI boot entry was not quieted.\n' >&2
+		exit 1
+	}
 grep -Fqx 'options  archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% accessibility=on %KERNEL_PARAMS%' \
 	"$staged91/efiboot/loader/entries/02-archiso-speech-linux.conf" || {
-	printf 'the archiso 91 UEFI speech entry should be left untouched.\n' >&2
-	exit 1
-}
+		printf 'the archiso 91 UEFI speech entry should be left untouched.\n' >&2
+		exit 1
+	}
 grep -Fqx 'APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% %KERNEL_PARAMS% copytoram=n quiet splash loglevel=3 vt.global_cursor_default=0' \
 	"$staged91/syslinux/archiso_sys-linux.cfg" || {
-	printf 'the archiso 91 BIOS boot entry was not quieted.\n' >&2
-	exit 1
-}
+		printf 'the archiso 91 BIOS boot entry was not quieted.\n' >&2
+		exit 1
+	}
 grep -Fqx 'APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% accessibility=on %KERNEL_PARAMS%' \
 	"$staged91/syslinux/archiso_sys-linux.cfg" || {
-	printf 'the archiso 91 BIOS speech entry should be left untouched.\n' >&2
-	exit 1
-}
+		printf 'the archiso 91 BIOS speech entry should be left untouched.\n' >&2
+		exit 1
+	}
 
 # The releng profile actually installed here, when archiso is: its format, not
 # just the fixtures', must stage, so a change in archiso shows up in this test
@@ -741,10 +741,10 @@ if [[ -f $installed_releng/profiledef.sh ]]; then
 	LYONA_RELENG_DIR="$installed_releng" \
 		"$repo/scripts/build-lyona-arch-iso.sh" --profile-only --output "$work/staged-installed" \
 		>"$work/profile-installed.out" 2>&1 || {
-		printf 'staging the installed archiso releng profile failed:\n' >&2
-		cat "$work/profile-installed.out" >&2
-		exit 1
-	}
+			printf 'staging the installed archiso releng profile failed:\n' >&2
+			cat "$work/profile-installed.out" >&2
+			exit 1
+		}
 fi
 
 # The installer is centred as one block against the wordmark.
@@ -1071,11 +1071,11 @@ if head_commit=$(git -C "$repo" rev-parse HEAD 2>/dev/null); then
 		>"$work/profile-other-owner.out" 2>&1
 	grep -Fqx "LYONA_ISO_COMMIT=$head_commit" \
 		"$work/staged-other-owner/profile/airootfs/etc/lyona-iso-release" || {
-		printf 'a checkout owned by another user stamps LYONA_ISO_COMMIT=%s, not %s.\n' \
-			"$(sed -n 's/^LYONA_ISO_COMMIT=//p' "$work/staged-other-owner/profile/airootfs/etc/lyona-iso-release")" \
-			"$head_commit" >&2
-		exit 1
-	}
+			printf 'a checkout owned by another user stamps LYONA_ISO_COMMIT=%s, not %s.\n' \
+				"$(sed -n 's/^LYONA_ISO_COMMIT=//p' "$work/staged-other-owner/profile/airootfs/etc/lyona-iso-release")" \
+				"$head_commit" >&2
+			exit 1
+		}
 else
 	printf 'note: %s is not a git checkout; the other-owner commit stamp is not checked.\n' "$repo"
 fi
@@ -1208,10 +1208,10 @@ EOF
 LYONA_RELENG_DIR="$releng_aarch64" \
 	"$repo/scripts/build-lyona-arch-iso.sh" --arch aarch64 --profile-only \
 	--output "$work/staged-aarch64" >"$work/profile-aarch64.out" 2>&1 || {
-	printf 'staging the aarch64 profile failed:\n' >&2
-	cat "$work/profile-aarch64.out" >&2
-	exit 1
-}
+		printf 'staging the aarch64 profile failed:\n' >&2
+		cat "$work/profile-aarch64.out" >&2
+		exit 1
+	}
 staged_aarch64=$work/staged-aarch64/profile
 aarch64_profiledef=$staged_aarch64/profiledef.sh
 aarch64_fail() {

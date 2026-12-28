@@ -63,7 +63,7 @@ preview_lock() {
 		(umask 077 && set -o noclobber && : >"$file") 2>/dev/null || :
 	fi
 	[[ -f $file && ! -L $file && $(stat -c %u -- "$file" 2>/dev/null) == "$UID" &&
-	$(stat -c %h -- "$file" 2>/dev/null) == 1 ]] || return 2
+		$(stat -c %h -- "$file" 2>/dev/null) == 1 ]] || return 2
 	path_identity=$(stat -Lc '%d:%i' -- "$file" 2>/dev/null) || return 2
 	eval "exec $fd>>\"\$file\""
 	# The file opened is the one checked, not one swapped in between.
@@ -89,9 +89,9 @@ preview_clock_read() {
 	{ IFS=' ' read -r uptime _ <"$uptime_file"; } 2>/dev/null || return 1
 	[[ $preview_clock_boot_id =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ &&
 		$uptime =~ ^([0-9]{1,12})([.]([0-9]+))?$ ]] || {
-		preview_clock_boot_id=
-		return 1
-	}
+			preview_clock_boot_id=
+			return 1
+		}
 	fraction=${BASH_REMATCH[3]:-}000
 	preview_clock_s=$((10#${BASH_REMATCH[1]}))
 	preview_clock_ms=$((preview_clock_s * 1000 + 10#${fraction:0:3}))
@@ -114,7 +114,7 @@ preview_exchange_supported() {
 	if [[ -n $cache ]]; then
 		device=$(stat -c %d -- "$dir" 2>/dev/null) || return 1
 		if [[ -f $cache && ! -L $cache && $(stat -c %u -- "$cache") == "$UID" &&
-		$(stat -c %h -- "$cache") == 1 ]]; then
+			$(stat -c %h -- "$cache") == 1 ]]; then
 			IFS=: read -r cached_device cached_result <"$cache" || :
 			if [[ $cached_device == "$device" ]]; then
 				[[ $cached_result == available ]] && return 0
@@ -133,7 +133,7 @@ preview_exchange_supported() {
 	identity_b=$(stat -c '%d:%i' -- "$probe_b" 2>/dev/null) || identity_b=
 	if [[ -n $identity_a && -n $identity_b ]] && mv --exchange --no-copy -- "$probe_a" "$probe_b" 2>/dev/null &&
 		[[ $(stat -c '%d:%i' -- "$probe_a" 2>/dev/null) == "$identity_b" &&
-		$(stat -c '%d:%i' -- "$probe_b" 2>/dev/null) == "$identity_a" ]]; then
+			$(stat -c '%d:%i' -- "$probe_b" 2>/dev/null) == "$identity_a" ]]; then
 		result=available
 	fi
 	unlink -- "$probe_a" 2>/dev/null || :
@@ -156,7 +156,7 @@ preview_exchange_cached() {
 	[[ -d $dir && ! -L $dir ]] || return 1
 	device=$(stat -c %d -- "$dir" 2>/dev/null) || return 1
 	[[ -f $cache && ! -L $cache && $(stat -c %u -- "$cache") == "$UID" &&
-	$(stat -c %h -- "$cache") == 1 ]] || return 1
+		$(stat -c %h -- "$cache") == 1 ]] || return 1
 	IFS=: read -r cached_device cached_result <"$cache" || return 1
 	[[ $cached_device == "$device" && $cached_result == available ]]
 }

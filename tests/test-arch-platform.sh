@@ -171,10 +171,10 @@ reject_install "$work/derivative" aarch64 \
 DWM_TEST_MODE=1 DWM_OS_RELEASE="$work/archarm" DWM_MACHINE=aarch64 \
 	"$repo/install.sh" --dry-run --profile full --enable-cachyos-repos \
 	>"$work/archarm-dry-run.out" 2>&1 || {
-	printf 'install.sh --dry-run failed on Arch Linux ARM/aarch64.\n' >&2
-	cat "$work/archarm-dry-run.out" >&2
-	exit 1
-}
+		printf 'install.sh --dry-run failed on Arch Linux ARM/aarch64.\n' >&2
+		cat "$work/archarm-dry-run.out" >&2
+		exit 1
+	}
 grep -Fq 'Distribution: Arch Linux ARM' "$work/archarm-dry-run.out"
 grep -Fq 'The CachyOS repositories are x86_64 Arch only; skipping them.' "$work/archarm-dry-run.out"
 grep -Fq 'Dry run complete; no changes were made.' "$work/archarm-dry-run.out"

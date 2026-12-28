@@ -113,7 +113,7 @@ detect_isa_level() {
 	if command -v gcc >/dev/null 2>&1 &&
 		gcc -march=native -Q --help=target 2>/dev/null |
 		command grep -E '^[[:space:]]*-march=' |
-			command grep -Eq 'znver[45]'; then
+		command grep -Eq 'znver[45]'; then
 		printf 'znver4\n'
 	elif command grep -Fq 'x86-64-v4 (supported, searched)' <<<"$ld_help"; then
 		printf 'v4\n'
@@ -422,9 +422,9 @@ import_key() {
 	# whereas a failed lookup of a single key does not.
 	listing=$(run_root gpg --homedir "$gpg_dir" --batch --no-permission-warning \
 		--with-colons --list-keys 2>/dev/null) || {
-		err "Could not list the package signing keys before import."
-		return 1
-	}
+			err "Could not list the package signing keys before import."
+			return 1
+		}
 	if awk -F: -v fp="$KEY_FINGERPRINT" '$1 == "fpr" && toupper($10) == fp { found = 1 } END { exit !found }' <<<"$listing"; then
 		key_existed=true
 	fi
@@ -438,9 +438,9 @@ import_key() {
 	}
 	listing=$(run_root gpg --homedir "$gpg_dir" --batch --no-permission-warning \
 		--with-colons --list-keys "$KEY_FINGERPRINT" 2>/dev/null) || {
-		err "Could not list the received CachyOS signing key."
-		return 1
-	}
+			err "Could not list the received CachyOS signing key."
+			return 1
+		}
 	primaries=$(awk -F: '$1 == "pub"' <<<"$listing" | wc -l)
 	received_fp=$(awk -F: '$1 == "pub" { want = 1; next } want && $1 == "fpr" { print $10; exit }' <<<"$listing")
 	if [[ $primaries != 1 || ${received_fp^^} != "$KEY_FINGERPRINT" ]]; then
