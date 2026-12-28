@@ -717,14 +717,27 @@ configure_bluetooth() {
 
 # Printing, on recommended and full (#620): cups and avahi are installed with
 # the desktop, but their packages enable nothing, so no network printer was
-# ever found. cups.socket starts CUPS on demand, cups.path when jobs are left
-# from before a reboot, and avahi-daemon finds the printers.
+# ever found. cups.socket starts CUPS at its first use; with its web interface
+# on, the package's default, it then stays running, and cups.path starts it at
+# each boot. avahi-daemon finds the printers.
 PRINTING_UNITS=(cups.socket cups.path avahi-daemon.service)
+
+# unit_setup_state for a printing unit. A masked cups.service turns CUPS off:
+# its socket and path could be enabled, but never started.
+printing_unit_state() { # UNIT
+	local state
+	state=$(unit_setup_state "$1")
+	if [[ $1 == cups.* && ($state == enabled || $state == off) &&
+		$(unit_setup_state cups.service) == masked ]]; then
+		state=masked
+	fi
+	printf '%s\n' "$state"
+}
 
 configure_printing() {
 	local unit state
 	for unit in "${PRINTING_UNITS[@]}"; do
-		state=$(unit_setup_state "$unit")
+		state=$(printing_unit_state "$unit")
 		case $state in
 		image)
 			ok "The printing services are set up by the image installer."
@@ -739,7 +752,13 @@ configure_printing() {
 				warn "$unit could not be started; it starts at the next boot."
 			fi
 			;;
-		masked) info "$unit is masked, so it was left off (sudo systemctl unmask $unit to use it)." ;;
+		masked)
+			if [[ $unit == cups.* && $(unit_setup_state cups.service) == masked ]]; then
+				info "cups.service is masked, so $unit was left as it is (sudo systemctl unmask cups.service to use it)."
+			else
+				info "$unit is masked, so it was left off (sudo systemctl unmask $unit to use it)."
+			fi
+			;;
 		missing) info "$unit was not found, so it was left off." ;;
 		*)
 			if sudo systemctl enable --now "$unit"; then
@@ -750,12 +769,42 @@ configure_printing() {
 			;;
 		esac
 	done
-	configure_mdns_hosts
+	# Without Avahi nothing answers the lookup, so one mask opts out of both.
+	if [[ $(printing_unit_state avahi-daemon.service) == masked ]]; then
+		info "avahi-daemon.service is masked, so the hosts: line of nsswitch.conf was left as it is."
+	else
+		configure_mdns_hosts
+	fi
+}
+
+# The printing lines of the install summary.
+print_printing_plan() {
+	local unit state on='' off='' masked=''
+	for unit in "${PRINTING_UNITS[@]}"; do
+		state=$(printing_unit_state "$unit")
+		case $state in
+		image)
+			printf '  Printing: services set up by the image installer\n'
+			break
+			;;
+		enabled) on+=" $unit" ;;
+		masked) masked+=" $unit" ;;
+		*) off+=" $unit" ;;
+		esac
+	done
+	[[ -z $on ]] || printf '  Printing:%s, already enabled\n' "$on"
+	[[ -z $off ]] || printf '  Printing:%s, enabled and started once installed\n' "$off"
+	[[ -z $masked ]] || printf '  Printing:%s, masked, left as they are\n' "$masked"
+	[[ $off != *avahi-daemon* ]] ||
+		printf "  Printer discovery: Avahi announces this computer's name and addresses on the local network (mask avahi-daemon.service to keep it off)\n"
+	[[ $masked == *avahi-daemon* || $(mdns_hosts_state) != off ]] ||
+		printf '  Printer names (.local): mdns4_minimal added to the hosts: line of /etc/nsswitch.conf (backed up first)\n'
 }
 
 # Whether the hosts: line of nsswitch.conf resolves .local names, which a
-# network printer is addressed by. Prints set (any mdns entry), custom (no
-# line, or none with the resolve or dns entry that mDNS goes before) or off.
+# network printer is addressed by. Prints set (an mdns entry), off, or custom:
+# no line, none with the resolve or dns entry that mDNS goes before, or an mdns
+# entry after resolve, whose "not found" ends the lookup before it.
 mdns_hosts_state() {
 	awk '
 		/^[[:space:]]*hosts:/ && !seen {
@@ -763,7 +812,8 @@ mdns_hosts_state() {
 			sub(/#.*/, "")
 			state = "custom"
 			for (i = 2; i <= NF; i++) {
-				if ($i ~ /^mdns/) { state = "set"; break }
+				if ($i ~ /^mdns/) { state = resolve ? "custom" : "set"; break }
+				if ($i == "resolve") resolve = 1
 				if ($i == "resolve" || $i == "dns") state = "off"
 			}
 		}
@@ -771,9 +821,13 @@ mdns_hosts_state() {
 	' "${LYONA_NSSWITCH_CONF:-/etc/nsswitch.conf}" 2>/dev/null || printf 'custom\n'
 }
 
-# mdns_minimal answers only .local names, and goes before resolve and dns,
-# whose "not found" would end the lookup. An entry for a library that is not
-# installed is not written.
+# mdns4_minimal answers only .local names, over IPv4: the variant that also
+# asks for IPv6 waits 5 seconds for each printer that has no IPv6 record. It
+# goes before resolve and dns, whose "not found" would end the lookup, and
+# after files, which Arch lists only after resolve: its own "not found" would
+# hide a .local name in /etc/hosts, and let the network answer for it. An
+# entry for a library that is not installed is not written. The first backup
+# is kept, and a symbolic link is followed, not replaced.
 configure_mdns_hosts() {
 	local conf=${LYONA_NSSWITCH_CONF:-/etc/nsswitch.conf}
 	pacman -Qq nss-mdns >/dev/null 2>&1 || {
@@ -781,12 +835,15 @@ configure_mdns_hosts() {
 		return 0
 	}
 	case $(mdns_hosts_state) in
-	set) ok ".local names already resolve over mDNS ($conf)." ;;
-	custom) info "The hosts: line in $conf is not one lyona knows, so it was left as it is; add 'mdns_minimal [NOTFOUND=return]' to it to resolve .local printer names." ;;
+	set) ok "The hosts: line in $conf already has an mDNS entry for .local names." ;;
+	custom) info "The hosts: line in $conf is not one lyona knows, so it was left as it is; to resolve .local printer names, put 'files mdns4_minimal [NOTFOUND=return]' on it, before any resolve or dns." ;;
 	*)
-		if sudo sed -i.lyona-backup -E \
-			'0,/^[[:space:]]*hosts:/{/^[[:space:]]*hosts:/s/[[:space:]](resolve|dns)([[:space:]]|$)/ mdns_minimal [NOTFOUND=return]&/}' "$conf"; then
-			ok ".local names resolve over mDNS ($conf; the old file is $conf.lyona-backup)."
+		if { [[ -e $conf.lyona.bak ]] || sudo cp -p -- "$conf" "$conf.lyona.bak"; } &&
+			sudo sed -i --follow-symlinks -E '0,/^[[:space:]]*hosts:/{/^[[:space:]]*hosts:/{
+				s/[[:space:]](resolve|dns)([[:space:]]|$)/ mdns4_minimal [NOTFOUND=return]&/
+				/[[:space:]:]files[[:space:]].*mdns4_minimal/!s/ mdns4_minimal/ files&/
+			}}' "$conf"; then
+			ok "mDNS lookup of .local names added to $conf (the original is $conf.lyona.bak)."
 		else
 			warn "$conf could not be changed; printers addressed by a .local name may not work."
 		fi
@@ -1273,13 +1330,7 @@ print_install_summary() {
 		masked) printf '  Bluetooth: bluetooth.service is masked, left as it is\n' ;;
 		*) printf '  Bluetooth: bluetooth.service enabled and started once bluez is installed\n' ;;
 		esac
-		if [[ $bluetooth == image ]]; then
-			printf '  Printing: services set up by the image installer\n'
-		else
-			printf '  Printing: %s enabled and started unless masked\n' "${PRINTING_UNITS[*]}"
-		fi
-		[[ $(mdns_hosts_state) != off ]] ||
-			printf '  Printer names (.local): mdns_minimal added to the hosts: line of /etc/nsswitch.conf (backed up first)\n'
+		print_printing_plan
 	fi
 	local time_sync
 	time_sync=$(time_sync_state)

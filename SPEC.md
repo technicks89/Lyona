@@ -633,9 +633,9 @@ Runtime dependencies are classified as:
   installer's question, or `--switch-to-networkmanager`), BlueZ, with `bluetooth.service`
   enabled when the unit is installed and not masked, and CUPS, with
   `cups.socket`, `cups.path` and `avahi-daemon.service` enabled by the same
-  rule and `mdns_minimal` on the `hosts:` line of `/etc/nsswitch.conf`, so
+  rule and `mdns4_minimal`, after `files`, on the `hosts:` line of `/etc/nsswitch.conf`, so
   network printers are found (#620).
-  `pam_gnome_keyring.so` ships in that package, and a display manager whose PAM
+  `pam_gnome_keyring.so` ships in `gnome-keyring`, and a display manager whose PAM
   stack loads it (as Arch's `lightdm` does) unlocks the login keyring at a
   password login. A `startx` session has no such stack; its keyring stays locked
   until first use. Diagnostics and System Health report a missing keyring as a

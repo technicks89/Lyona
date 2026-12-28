@@ -44,6 +44,14 @@ if ((${#packages[@]} == 0)); then
 	printf 'Arch package map returned no required, desktop, or system-management packages.\n' >&2
 	exit 1
 fi
+# Printing needs both (#620): without nss-mdns, install.sh leaves .local
+# printer names unresolved with only an information line.
+for package in cups nss-mdns; do
+	grep -Fxq "$package" <<<"$(dwm_packages arch system-management)" || {
+		printf 'system-management does not install %s, which printing needs.\n' "$package" >&2
+		exit 1
+	}
+done
 
 printf '%s\n' "${packages[@]}" >"$work/expected"
 : >"$work/available"

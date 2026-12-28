@@ -224,7 +224,8 @@ transports a password through QML or the provider.
 
 `cups.service`/`cups.socket` systemd unit state is the printer read owner;
 `system-config-printer` (Arch `extra`, package name unchanged from upstream)
-is the delegated mutation tool.
+is the delegated mutation tool. The status is the scheduler's only: it does
+not say whether `avahi-daemon.service`, which finds network printers, runs.
 
 The printer and firewall reads never make systemd load a unit (#548):
 `GetUnit` first, then `ListUnitsByNames` only for a loaded unit. A unit that
