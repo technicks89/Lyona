@@ -36,8 +36,6 @@ source /root/lyona-ui.sh
 # with them.
 # shellcheck source=scripts/dwm-packages.sh
 source "$REPO_SRC/scripts/dwm-packages.sh"
-# shellcheck source=scripts/dwm-printing.sh
-source "$REPO_SRC/scripts/dwm-printing.sh"
 # shellcheck source=lyona-nvidia.sh
 source /root/lyona-nvidia.sh
 # shellcheck source=lyona-wifi.sh
@@ -897,23 +895,9 @@ tail -n "+$((log_mark + 1))" "$LOG_FILE" | sed 's/\x1b\[[0-9;]*m//g' |
 # shellcheck disable=SC2034 # read by lyona-ui.sh's recovery menu
 LYONA_RECOVER_HINT="lyona is installed on $TARGET. Only the last steps failed; after rebooting, log in as $target_user."
 
-arch-chroot "$TARGET" bash -c '
-	find /usr/share/xsessions -mindepth 1 -maxdepth 1 -type f ! -name dwm.desktop -delete 2>/dev/null || true
-	find /usr/share/wayland-sessions -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null || true
-	if systemctl -q list-unit-files lightdm.service >/dev/null 2>&1; then
-		systemctl enable lightdm.service
-	fi
-	systemctl enable power-profiles-daemon.service 2>/dev/null || true
-	# bluez does not enable its own service (#380), nor do cups and avahi, which
-	# finds network printers (#620). A masked unit is left alone.
-	for unit in "$@"; do
-		if systemctl -q list-unit-files "$unit" >/dev/null 2>&1 &&
-			[[ $(systemctl is-enabled "$unit" 2>/dev/null) != masked* ]]; then
-			systemctl enable "$unit"
-		fi
-	done
-	systemctl set-default graphical.target
-' bash bluetooth.service "${LYONA_PRINTING_UNITS[@]}"
+# lyona's session alone, LightDM and the graphical target, as on the Raspberry
+# Pi image. install.sh enabled Bluetooth and printing itself.
+arch-chroot "$TARGET" bash -s <"$REPO_SRC/scripts/lyona-image-finish.sh"
 
 # Where the time went, the wizard's archinstall step included (#250).
 write_step_summary lyona-install lyona-postinstall >>"$LOG_FILE" 2>/dev/null || :

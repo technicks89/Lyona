@@ -167,6 +167,9 @@ check_root() {
 		problem "LightDM is not the display manager"
 	[[ $(readlink "$root/etc/systemd/system/default.target" 2>/dev/null) == */graphical.target ]] ||
 		problem "the default target is not graphical.target"
+	# Bluetooth (#380), which bluez does not enable itself: install.sh does.
+	[[ -L $root/etc/systemd/system/bluetooth.target.wants/bluetooth.service ]] ||
+		problem "bluetooth.service is not enabled"
 	# Printing (#620): CUPS and Avahi, which finds the printers, each enabled
 	# and kept by the image's preset, and .local names. A masked unit is a
 	# problem here: the image has to be able to print.
@@ -201,7 +204,7 @@ check_root() {
 		problem "systemd-firstboot is not masked"
 	file=$root/etc/systemd/system-preset/10-lyona-image.preset
 	if [[ -f $file ]]; then
-		for entry in lightdm.service NetworkManager.service lyona-firstboot.service; do
+		for entry in lightdm.service NetworkManager.service lyona-firstboot.service bluetooth.service; do
 			grep -qx "enable $entry" "$file" || problem "the image's preset does not enable $entry"
 		done
 		[[ $(grep -v '^#' "$file" | tail -n 1) == 'disable *' ]] ||
@@ -582,28 +585,17 @@ rm -f -- "$build_sudoers"
 	exit 1
 }
 
-# What install.sh leaves to the image in an image install (LYONA_SOURCE=iso),
-# as the install medium's postinstall does it: NetworkManager (the map's
-# network profile), only lyona's session, LightDM, power profiles, Bluetooth,
-# which bluez does not enable itself (#380), and printing. The Wi-Fi country
-# needs the user's timezone: the first boot sets it (ARM3-02).
-info "Enabling NetworkManager, LightDM, Bluetooth and printing..."
+# What install.sh leaves to the image in an image install (LYONA_SOURCE=iso):
+# NetworkManager (the map's network profile), then, as the install medium's
+# postinstall does it, only lyona's session, LightDM, power profiles and the
+# graphical target (lyona-image-finish.sh). install.sh enabled Bluetooth and
+# printing; --check-root names one that is not. The Wi-Fi country needs the
+# user's timezone: the first boot sets it (ARM3-02).
+info "Enabling NetworkManager and LightDM..."
 mapfile -t network < <(dwm_packages arch network)
 arch-chroot "$root" pacman -S --noconfirm --needed "${network[@]}"
 arch-chroot "$root" systemctl enable NetworkManager.service
-find "$root/usr/share/xsessions" -mindepth 1 -maxdepth 1 -type f ! -name dwm.desktop -delete 2>/dev/null || :
-find "$root/usr/share/wayland-sessions" -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null || :
-arch-chroot "$root" systemctl enable lightdm.service
-arch-chroot "$root" systemctl enable power-profiles-daemon.service 2>/dev/null || :
-# bluez does not enable its own service (#380), nor do cups and avahi, which
-# finds network printers (#620). A masked unit is left alone here; a masked printing unit is named by the check of the image.
-for unit in bluetooth.service "${LYONA_PRINTING_UNITS[@]}"; do
-	if arch-chroot "$root" systemctl -q list-unit-files "$unit" >/dev/null 2>&1 &&
-		[[ $(arch-chroot "$root" systemctl is-enabled "$unit" 2>/dev/null) != masked* ]]; then
-		arch-chroot "$root" systemctl enable "$unit"
-	fi
-done
-arch-chroot "$root" systemctl set-default graphical.target
+arch-chroot "$root" bash -s <"$repo_dir/scripts/lyona-image-finish.sh"
 
 # The first boot (ARM3-02): its wizard on tty1, then LightDM, which waits for
 # it. The console in the boot splash's palette, as on the install medium.

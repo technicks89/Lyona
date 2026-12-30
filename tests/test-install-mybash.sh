@@ -71,9 +71,14 @@ printf '%s\n' "$shell_profile" | grep -Fxq fastfetch ||
 # The shell profile comes with every other package, in one transaction (#247).
 grep -Eq '^		theme theme-gtk fonts shell theme-optional\)$' "$repo/install.sh" ||
 	fail 'install.sh does not install the shell profile with the other packages'
-# shellcheck disable=SC2016 # matching install.sh's literal text, not expanding it
+# shellcheck disable=SC2016 # matching the scripts' literal text, not expanding it
 profile_line=$(grep -nF 'if ! dwm_install_batch "${batch_flags[@]}" batch_required batch_optional; then' "$repo/install.sh" | cut -d: -f1)
-script_line=$(grep -n 'scripts/install-mybash' "$repo/install.sh" | cut -d: -f1)
+# shellcheck disable=SC2016
+script_line=$(grep -nF 'done 3< <(lyona_user_steps "$INSTALL_PROFILE")' "$repo/install.sh" | cut -d: -f1)
+[ -n "$script_line" ] || fail 'install.sh does not run the account steps (lyona-user-setup.sh)'
+# shellcheck disable=SC2016
+grep -Fq 'prompt) "$2/scripts/install-mybash" ;;' "$repo/scripts/lyona-user-setup.sh" ||
+	fail 'the account steps do not run install-mybash'
 [ "$profile_line" -lt "$script_line" ] ||
 	fail 'install.sh runs install-mybash before installing the shell packages'
 
@@ -251,7 +256,7 @@ grep -Eq '^MYBASH_REF="[0-9a-f]{40}"$' "$installer" ||
 grep -Fq 'checkout --quiet --detach "$MYBASH_REF"' "$installer" ||
 	fail 'install-mybash does not check out the pinned mybash commit'
 
-assert_contains "$repo/install.sh" 'scripts/install-mybash'
+assert_contains "$repo/scripts/lyona-user-setup.sh" 'scripts/install-mybash'
 grep -Fq 'install-mybash' "$repo/Makefile" ||
 	fail 'install-mybash is not installed onto PATH'
 

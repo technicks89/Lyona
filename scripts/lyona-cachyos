@@ -97,8 +97,38 @@ require_platform() {
 	}
 }
 
+# add_repos's first block, the plain server, is not a finished setup: a run that
+# was killed leaves it (#625), and the next one goes on from there.
 repos_configured() {
-	command grep -Eq '^\[cachyos(-[a-z0-9]+)*\]' "$pacman_conf"
+	command grep -Eq '^\[cachyos(-[a-z0-9]+)*\]' "$pacman_conf" &&
+		! command grep -Fxq -- "Server = $BOOTSTRAP_SERVER" "$pacman_conf"
+}
+
+# pacman.conf becomes SOURCE whole or not at all: written beside it, then renamed
+# over it, so a failed write leaves the file it had (#625).
+replace_pacman_conf() { # SOURCE
+	local staged=$pacman_conf.lyona-new
+	run_root install -m 0644 "$1" "$staged" && run_root mv -fT -- "$staged" "$pacman_conf" && return 0
+	run_root rm -f -- "$staged"
+	return 1
+}
+
+# While pacman.conf is half changed, Ctrl-C, a closed terminal or a stop puts
+# BACKUP back before this ends (#625).
+restore_if_interrupted() { # BACKUP
+	interrupted_backup=$1
+	trap 'restore_interrupted 129' HUP
+	trap 'restore_interrupted 130' INT
+	trap 'restore_interrupted 143' TERM
+}
+restore_interrupted() { # STATUS
+	trap '' HUP INT TERM
+	if replace_pacman_conf "$interrupted_backup"; then
+		err "Interrupted; restored $pacman_conf from $interrupted_backup."
+	else
+		err "Interrupted, and $pacman_conf could not be restored; its copy is $interrupted_backup."
+	fi
+	exit "$1"
 }
 
 detect_isa_level() {
@@ -147,6 +177,11 @@ repo_blocks_for_level() {
 	printf '[cachyos]\nInclude = /etc/pacman.d/cachyos-mirrorlist\n\n'
 }
 
+# pacman.conf without its CachyOS repositories.
+without_cachyos_repos() {
+	awk '/^\[/ { skip = ($0 ~ /^\[cachyos[^]]*\]$/) } !skip' "$pacman_conf"
+}
+
 write_repo_blocks() {
 	local blocks=$1 tmp
 	tmp=$(mktemp)
@@ -170,7 +205,11 @@ write_repo_blocks() {
 		return 1
 	fi
 
-	run_root install -m 0644 "$tmp" "$pacman_conf"
+	if ! replace_pacman_conf "$tmp"; then
+		rm -f "$tmp"
+		err "Could not write $pacman_conf."
+		return 1
+	fi
 	rm -f "$tmp"
 }
 
@@ -492,11 +531,26 @@ add_repos() {
 	fi
 
 	backup="$pacman_conf.lyona-backup-$(date +%Y%m%d%H%M%S)"
-	run_root install -m 0644 "$pacman_conf" "$backup"
+	# Without what an earlier, killed run left, in pacman.conf as well: whatever
+	# fails from here on leaves no unfinished setup.
+	if command grep -Fxq -- "Server = $BOOTSTRAP_SERVER" "$pacman_conf"; then
+		info "An earlier setup was interrupted; starting it again."
+		without_cachyos_repos | run_root install -m 0644 /dev/stdin "$backup" || return 1
+		restore_if_interrupted "$backup"
+		replace_pacman_conf "$backup" || {
+			trap - HUP INT TERM
+			err "Could not write $pacman_conf, which was left as it was; a copy without the unfinished setup is $backup."
+			return 1
+		}
+		trap - HUP INT TERM
+	else
+		run_root install -m 0644 "$pacman_conf" "$backup"
+	fi
 	info "Saved a copy of $pacman_conf to $backup."
 
 	import_key || return 1
 
+	restore_if_interrupted "$backup"
 	while true; do
 		write_repo_blocks "$(printf '[cachyos]\nServer = %s\n\n' "$BOOTSTRAP_SERVER")" || {
 			restore=true
@@ -525,11 +579,16 @@ add_repos() {
 		}
 		break
 	done
+	[[ $restore == true ]] || trap - HUP INT TERM
 	[[ $restore == true ]] || sync_packagekit || true
 
 	if [[ $restore == true ]]; then
-		run_root install -m 0644 "$backup" "$pacman_conf"
-		err "Restored $pacman_conf from $backup; no CachyOS repositories were added."
+		if replace_pacman_conf "$backup"; then
+			err "Restored $pacman_conf from $backup; no CachyOS repositories were added."
+		else
+			err "The setup failed, and $pacman_conf could not be restored; its copy is $backup."
+		fi
+		trap - HUP INT TERM
 		return 1
 	fi
 
@@ -577,15 +636,21 @@ raise_level() {
 	fi
 	backup="$pacman_conf.lyona-backup-$(date +%Y%m%d%H%M%S)"
 	run_root install -m 0644 "$pacman_conf" "$backup"
+	restore_if_interrupted "$backup"
 	if run_root pacman "${upgrade[@]}" && pacman_install cachyos/pacman &&
 		write_repo_blocks "$(repo_blocks_for_level "$level")" && run_root pacman "${upgrade[@]}"; then
+		trap - HUP INT TERM
 		ok "CachyOS repositories raised to $level."
 		sync_packagekit || true
 		return 0
 	fi
-	run_root install -m 0644 "$backup" "$pacman_conf"
+	if replace_pacman_conf "$backup"; then
+		err "Could not move to the $level repositories; restored $pacman_conf from $backup (baseline)."
+	else
+		err "Could not move to the $level repositories, and $pacman_conf could not be restored; its copy is $backup."
+	fi
+	trap - HUP INT TERM
 	sync_packagekit || true
-	err "Could not move to the $level repositories; restored $pacman_conf from $backup (baseline)."
 	return 1
 }
 

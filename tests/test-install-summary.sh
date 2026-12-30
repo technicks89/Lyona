@@ -337,8 +337,9 @@ lacks "$core" 'NetworkManager: '
 # of a unit not in STUB_ENABLED answers "disabled", and "not-found" is given.
 {
 	sed -n '/^bluetooth_state() {$/,/^}$/p' "$repo/install.sh"
-	sed -n '/^unit_setup_state() {/,/^}$/p' "$repo/install.sh"
-	sed -n '/^configure_bluetooth() {$/,/^}$/p' "$repo/install.sh"
+	for fn in offline_install enable_unit unit_runs unit_setup_state configure_bluetooth; do
+		sed -n "/^$fn() {/,/^}\$/p" "$repo/install.sh"
+	done
 } >"$work/bt.sh"
 grep -q '^configure_bluetooth() {$' "$work/bt.sh" || fail 'configure_bluetooth not found in install.sh'
 bt_case() { # ENABLED [ACTIVE]: prints the state, then what configure did
@@ -362,8 +363,13 @@ bt_case() { # ENABLED [ACTIVE]: prints the state, then what configure did
 [[ $(bt_case 'bluetooth.service=masked') == masked ]] || fail 'a masked bluetooth.service was not left alone'
 [[ $(bt_case 'bluetooth.service=not-found') == missing ]] ||
 	fail 'bluetooth.service was enabled without bluez installed'
-[[ $(LYONA_SOURCE=iso bt_case '') == image ]] || fail 'the image install judged bluetooth by the live medium'
-[[ $(STUB_CHROOT=1 bt_case '') == image ]] || fail 'a chroot was not left to the image installer'
+# An image or a chroot (#625): enabled there, and nothing started.
+[[ $(LYONA_SOURCE=iso bt_case '') == $'off\nenv SYSTEMD_OFFLINE=1 systemctl enable bluetooth.service' ]] ||
+	fail "the image install did not just enable bluetooth.service: $(LYONA_SOURCE=iso bt_case '')"
+[[ $(STUB_CHROOT=1 bt_case 'bluetooth.service=enabled') == enabled ]] ||
+	fail 'an enabled bluetooth.service was started in a chroot'
+[[ $(LYONA_SOURCE=iso bt_case 'bluetooth.service=masked') == masked ]] ||
+	fail 'a masked bluetooth.service was changed in an image'
 has "$recommended" '  Bluetooth: '
 lacks "$core" 'Bluetooth: '
 
@@ -371,7 +377,7 @@ lacks "$core" 'Bluetooth: '
 # entry on the hosts: line of nsswitch.conf.
 {
 	cat "$repo/scripts/dwm-printing.sh"
-	for fn in unit_setup_state printing_unit_state configure_printing print_printing_plan \
+	for fn in offline_install enable_unit unit_runs unit_setup_state printing_unit_state configure_printing print_printing_plan \
 		configure_mdns_hosts; do
 		sed -n "/^$fn() {/,/^}\$/p" "$repo/install.sh"
 	done
@@ -409,7 +415,10 @@ printing_on='cups.socket=enabled cups.path=enabled avahi-daemon.service=enabled'
 	fail "cups.service is masked, but its socket or path was changed: $(print_case 'cups.service=masked')"
 [[ $(print_case 'cups.service=masked avahi-daemon.service=masked') == '' ]] ||
 	fail 'a masked avahi-daemon, or nsswitch.conf with it, was changed'
-[[ $(STUB_CHROOT=1 print_case '') == mdns ]] || fail 'a chroot was not left to the image installer, or got no mDNS entry'
+[[ $(STUB_CHROOT=1 print_case '') == "$(printf 'env SYSTEMD_OFFLINE=1 systemctl enable %s\n' cups.socket cups.path avahi-daemon.service)"$'\nmdns' ]] ||
+	fail "a chroot did not get its printing units enabled, or the mDNS entry: $(STUB_CHROOT=1 print_case '')"
+[[ $(STUB_CHROOT=1 print_case 'cups.service=masked avahi-daemon.service=masked') == '' ]] ||
+	fail 'masked printing units were changed in a chroot'
 
 plan=$(print_run print_printing_plan '')
 grep -Fq 'cups.socket cups.path avahi-daemon.service, enabled and started once installed' <<<"$plan" ||
@@ -421,8 +430,6 @@ grep -Fq 'avahi-daemon.service, already enabled' <<<"$plan" || fail "the plan do
 plan=$(print_run print_printing_plan 'cups.service=masked avahi-daemon.service=masked')
 [[ $plan == '  Printing: cups.socket cups.path avahi-daemon.service, masked, left as they are' ]] ||
 	fail "the plan for masked units is wrong: $plan"
-[[ $(STUB_CHROOT=1 print_run print_printing_plan '' | head -n 1) == '  Printing: services set up by the image installer' ]] ||
-	fail 'the plan does not leave the image install its own services'
 
 mdns_run() { # [PACMAN_STATUS]: configure_mdns_hosts on $work/nsswitch.conf
 	# shellcheck disable=SC2016 # expanded by the inner bash

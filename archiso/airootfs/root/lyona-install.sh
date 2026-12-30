@@ -78,7 +78,7 @@ wait_for_network() {
 ask_wifi_passphrase() { # SSID-FOR-DISPLAY
 	local passphrase
 	while true; do
-		passphrase=$(gum input --password --header "Passphrase for $1:") || return 1
+		passphrase=$(gum input --password --header "Passphrase for $1 (keyboard: ${KEYMAP:-$ACTIVE_KEYMAP}):") || return 1
 		wifi_valid_passphrase "$passphrase" && break
 		# To the terminal: stdout is the passphrase.
 		say --foreground $COLOR_DANGER "A WPA passphrase is 8 to 63 characters." >&2
@@ -140,7 +140,7 @@ connect_hidden_wifi() { # STATION
 	}
 	display=$(wifi_display_name "$ssid")
 	while true; do
-		passphrase=$(gum input --password --header "Passphrase for $display (empty for an open network):") ||
+		passphrase=$(gum input --password --header "Passphrase for $display (keyboard: ${KEYMAP:-$ACTIVE_KEYMAP}; empty for an open network):") ||
 			return 1
 		# Empty is an open network.
 		if [[ -z $passphrase ]] || wifi_valid_passphrase "$passphrase"; then
@@ -420,13 +420,35 @@ ask_encryption_password() {
 	ENCRYPTION_PASSWORD=$password1
 }
 
+# The names of the system's own accounts and groups, which useradd refuses, or
+# which a package's account needs later. The medium has only some of them: the
+# rest are those of Arch's filesystem and systemd packages, and of what the
+# desktop installs.
+RESERVED_USERNAMES=" root bin daemon sys adm mem disk lp mail ftp http uucp proc nobody nogroup log network \
+ wheel users games audio video render input kvm tty utmp storage optical scanner power rfkill sgx clock \
+ dbus polkitd avahi colord cups git geoclue lightdm rtkit usbmux uuidd tss alpm dhcpcd dnsmasq gamemode \
+ openvpn nm-openconnect nm-openvpn ntp passim plugdev fwupd flatpak sddm gdm greeter saned tcpdump \
+ systemd-coredump systemd-journal systemd-journal-remote systemd-network systemd-oom systemd-resolve \
+ systemd-timesync brltty brlapi lyona-build i2c vboxsf sshd seat "
+
+# Whether NAME is a system account's or group's, here or on the new system.
+username_taken() { # NAME
+	[[ $RESERVED_USERNAMES == *" $1 "* ]] ||
+		getent passwd "$1" >/dev/null 2>&1 || getent group "$1" >/dev/null 2>&1
+}
+
 ask_user_creds() {
 	local username password1 password2
 
 	while true; do
 		username=$(gum input --header "Username:") || cancelled
-		[[ $username =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && break
-		say --foreground $COLOR_DANGER "invalid username: $username"
+		if ! [[ $username =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+			say --foreground $COLOR_DANGER "invalid username: $username"
+		elif username_taken "$username"; then
+			say --foreground $COLOR_DANGER "$username is a name the system uses itself; choose another."
+		else
+			break
+		fi
 	done
 	USERNAME=$username
 
@@ -676,9 +698,12 @@ export -f rank_mirrors
 # and Arch Linux ARM has no reflector: on aarch64 the mirrors come from the
 # mirrorlist this medium booted with, Arch Linux ARM's own. It enables the
 # geo-balanced mirror.archlinuxarm.org and lists a few mirrors per country,
-# commented out under "### Country" headings, all of them HTTP (pacman checks
-# every package's signature). Its first copy is kept: the chosen list replaces
-# the live one, and a Retry of the wizard reads the countries again.
+# commented out under "### Country" headings, all of them HTTP. pacman checks
+# every package's signature, but not the databases', so whoever sits between
+# could hide an update: the mirrors with a valid HTTPS certificate are used over
+# HTTPS, and come first in their country (#625). The geo-balanced one has none.
+# The list's first copy is kept: the chosen one replaces the live one, and a
+# Retry of the wizard reads the countries again.
 export LYONA_ALARM_MIRRORLIST=${LYONA_ALARM_MIRRORLIST:-/etc/pacman.d/mirrorlist.archlinuxarm}
 # shellcheck disable=SC2016 # pacman expands $arch and $repo
 export ALARM_GEO_SERVER='http://mirror.archlinuxarm.org/$arch/$repo'
@@ -702,18 +727,30 @@ alarm_mirrorlist() {
 	fi
 }
 
+# The hosts with a valid certificate (checked 2026-12-28; the image build,
+# ci-archlinuxarm-image.sh, downloads from the same ones).
+export ALARM_HTTPS_HOSTS='ca.us.mirror.archlinuxarm.org fl.us.mirror.archlinuxarm.org de3.mirror.archlinuxarm.org'
+
 # alarm_mirrors: each country mirror, as CODE<TAB>NAME<TAB>URL, with the
-# country's ISO 3166 code from iso3166.tab. A country not named there is left
-# out.
+# country's ISO 3166 code from iso3166.tab, HTTPS ones before the others. A
+# country not named there is left out.
 alarm_mirrors() {
-	awk -F'\t' -v OFS='\t' '
+	awk -F'\t' -v OFS='\t' -v https="$ALARM_HTTPS_HOSTS" '
+		BEGIN { n = split(https, hosts, " "); for (i = 1; i <= n; i++) secure[hosts[i]] = 1 }
 		FNR == NR { if (!/^#/ && NF >= 2) code[$2] = $1; next }
 		/^### / { name = substr($0, 5); sub(/[[:space:]]+$/, "", name); next }
 		name != "" && match($0, /^#?[[:space:]]*Server[[:space:]]*=[[:space:]]*/) {
 			url = substr($0, RLENGTH + 1)
 			sub(/[[:space:]]+$/, "", url)
-			if (name in code) print code[name], name, url
-		}' "$LYONA_ZONEINFO/iso3166.tab" "$(alarm_mirrorlist)"
+			host = url
+			sub(/^[a-z]+:\/\//, "", host)
+			sub(/\/.*/, "", host)
+			if (host in secure) sub(/^http:/, "https:", url)
+			if (!(name in code)) next
+			if (url ~ /^https:/) print code[name], name, url
+			else plain[++count] = code[name] OFS name OFS url
+		}
+		END { for (i = 1; i <= count; i++) print plain[i] }' "$LYONA_ZONEINFO/iso3166.tab" "$(alarm_mirrorlist)"
 }
 
 # alarm_geo_server: the geo-balanced server, the first one before any country;
@@ -1309,19 +1346,19 @@ main() {
 	[[ -x $POSTINSTALL ]] || fail "$POSTINSTALL not found or not executable."
 
 	apply_console_theme
-	# The first screen, straight after the splash: the network check can take
-	# a few seconds, which used to leave the console blank.
-	show_logo
-	say --foreground $COLOR_DIM "Checking the network connection..."
-	log_step "require_network"
-	require_network
-	log_step "require_network done"
-
+	# The keyboard first (#625): the Wi-Fi passphrase is typed with it.
 	log_step "welcome"
 	welcome
 	log_step "ask_keymap"
 	ask_keymap
 	log_step "ask_keymap done: KEYMAP=$KEYMAP"
+
+	# Said before the check, which can take a few seconds.
+	show_logo
+	say --foreground $COLOR_DIM "Checking the network connection..."
+	log_step "require_network"
+	require_network
+	log_step "require_network done"
 
 	show_logo
 	log_step "ask_disk"

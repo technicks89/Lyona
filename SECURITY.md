@@ -36,6 +36,14 @@ its own, explicitly worded polkit action.
 
 ## Hardening Notes
 
+- **2026-12-28** — The aarch64 install medium uses the Arch Linux ARM mirrors
+  that have a valid certificate (`ca.us`, `fl.us` and `de3`) over HTTPS, first
+  in their country (#625). The rest, and the geo-balanced default, serve HTTP
+  only and stay as the fallback. pacman checks every package's signature, but
+  Arch Linux ARM does not sign its databases, so on HTTP whoever controls the
+  network path can hold back updates or see what is downloaded; it cannot
+  install a changed package. Moving an installed system to one of the three is
+  a `Server` line in `/etc/pacman.d/mirrorlist`.
 - **2026-12-28** — Avahi runs by default on recommended and full, on x86_64 and
   aarch64, so network printers are found (#620). It listens on UDP port 5353
   and announces the computer's name and addresses on each network it joins,

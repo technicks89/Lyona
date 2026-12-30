@@ -41,13 +41,15 @@ installFont" 2>&1) || fail "a failed font install failed the install: $out"
 [[ $(cat "$work/home/sudo.log") == 'pacman -S --needed --noconfirm ttf-meslo-nerd' ]] ||
 	fail "install-mybash ran: $(cat "$work/home/sudo.log")"
 
-# The wallpapers: a full commit, and fetched by it rather than cloned.
-grep -Eq '^WALLPAPERS_REF="[0-9a-f]{40}"$' "$repo/install.sh" || fail 'the wallpapers are not pinned to a commit'
-# shellcheck disable=SC2016 # the literal text in install.sh
-grep -Fq 'fetch --quiet --depth 1 "$WALLPAPERS_URL" "$WALLPAPERS_REF"' "$repo/install.sh" ||
-	fail 'install.sh does not fetch the pinned wallpaper commit'
-if grep -n 'git clone.*nord-background' "$repo/install.sh" | grep . >/dev/null; then
-	fail 'install.sh still clones the wallpapers unpinned'
+# The wallpapers: a full commit, and fetched by it rather than cloned, by the
+# one copy of the step (lyona-user-setup.sh).
+setup=$repo/scripts/lyona-user-setup.sh
+grep -Eq '^LYONA_WALLPAPERS_REF="[0-9a-f]{40}"$' "$setup" || fail 'the wallpapers are not pinned to a commit'
+# shellcheck disable=SC2016 # the literal text
+grep -Fq 'fetch --quiet --depth 1 "$LYONA_WALLPAPERS_URL" "$LYONA_WALLPAPERS_REF"' "$setup" ||
+	fail 'lyona-user-setup.sh does not fetch the pinned wallpaper commit'
+if grep -n 'nord-background' "$repo/install.sh" "$repo/rpi/lyona-firstboot.sh" | grep . >/dev/null; then
+	fail 'the wallpapers are fetched outside lyona-user-setup.sh'
 fi
 
 printf 'Installer download pins: PASS\n'

@@ -30,6 +30,13 @@ if [ -n "${LYONA_TEST_PACMAN_FAIL:-}" ]; then
 	*" $LYONA_TEST_PACMAN_FAIL "*) exit 1 ;;
 	esac
 fi
+# Ctrl-C, a closed terminal or a stop during the run: a signal to the helper.
+# KILL leaves it no time to clean up, as a power cut does.
+if [ -n "${LYONA_TEST_SIGNAL:-}" ] && [ "$1" != -Qq ]; then
+	kill -s "$LYONA_TEST_SIGNAL" "$PPID"
+	# A terminal's Ctrl-C reaches pacman too.
+	[ "$LYONA_TEST_SIGNAL" != INT ] || kill -s INT "$$"
+fi
 exit 0
 EOF
 cat >"$bin/pacman-key" <<'EOF'
@@ -142,6 +149,8 @@ fail() {
 run_helper() {
 	local case_dir=$1
 	shift
+	# INT as a terminal has it: run-tests runs this in the background, where it
+	# is ignored, and a shell cannot trap an ignored signal.
 	PATH="$bin:$PATH" \
 		LYONA_TEST_LOG="$case_dir/calls.log" \
 		LYONA_TEST_PACMAN_FAIL="${pacman_fail:-}" \
@@ -161,7 +170,7 @@ run_helper() {
 		LYONA_CACHYOS_GRUB_DEFAULTS="$case_dir/etc-default-grub" \
 		LYONA_CACHYOS_LDSO="$case_dir/ldso" \
 		LYONA_CACHYOS_NONINTERACTIVE=1 \
-		"$helper" "$@"
+		env --default-signal=INT "$helper" "$@"
 }
 
 new_case() {
@@ -913,5 +922,155 @@ set -e
 [[ $status -ne 0 ]] || fail 'install.sh accepted an invalid DWM_INSTALL_CACHYOS_REPOS'
 grep -Fq 'Unsupported CACHYOS_REPOS_APPROVED value' "$work/summary-bogus.out" ||
 	fail 'install.sh did not reject the invalid value' "$work/summary-bogus.out"
+
+# --- add-repos interrupted (#625) ------------------------------------------------
+for signal in HUP INT TERM; do
+	case_dir=$work/interrupted-$signal
+	mkdir -p "$case_dir/boot"
+	fixture_pacman_conf "$case_dir/pacman.conf"
+	cp "$case_dir/pacman.conf" "$case_dir/before"
+	if LYONA_TEST_SIGNAL=$signal run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1; then
+		fail "add-repos interrupted by $signal reported success" "$case_dir/out"
+	fi
+	cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
+		fail "add-repos interrupted by $signal left pacman.conf changed" "$case_dir/pacman.conf"
+	grep -Fq 'Interrupted; restored' "$case_dir/out" || fail "$signal was not explained" "$case_dir/out"
+done
+# Killed: the half-made setup is not taken for a finished one, and the next run
+# finishes it, with a backup that does not have it.
+case_dir=$work/interrupted-KILL
+mkdir -p "$case_dir/boot"
+fixture_pacman_conf "$case_dir/pacman.conf"
+! LYONA_TEST_SIGNAL=KILL run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'a killed add-repos reported success' "$case_dir/out"
+grep -Fxq '[cachyos]' "$case_dir/pacman.conf" || fail 'the killed run left no half-made setup to test'
+rm -f "$case_dir"/pacman.conf.lyona-backup-*
+run_helper "$case_dir" status >"$case_dir/out" 2>&1 || :
+! grep -Fxq 'cachyos-repos: configured' "$case_dir/out" ||
+	fail 'a half-made CachyOS setup counts as configured' "$case_dir/out"
+run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 || fail 'add-repos failed after a killed run' "$case_dir/out"
+if ! grep -Fxq 'Include = /etc/pacman.d/cachyos-mirrorlist' "$case_dir/pacman.conf" ||
+	grep -Fq 'cdn77.cachyos.org' "$case_dir/pacman.conf"; then
+	fail 'add-repos after a killed run did not finish the setup' "$case_dir/pacman.conf"
+fi
+status=0
+grep -q '^\[cachyos' "$case_dir"/pacman.conf.lyona-backup-* || status=$?
+[[ $status == 1 ]] || fail 'the backup after a killed run is missing, or holds the half-made setup'
+# Also when that next run fails at the signing key.
+case_dir=$work/interrupted-key
+mkdir -p "$case_dir/boot"
+fixture_pacman_conf "$case_dir/pacman.conf"
+! LYONA_TEST_SIGNAL=KILL run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'a killed add-repos reported success' "$case_dir/out"
+grep -Fxq '[cachyos]' "$case_dir/pacman.conf" || fail 'the killed run left no half-made setup to test'
+! cachyos_key_fp=0000000000000000000000000000000000000000 run_helper "$case_dir" add-repos \
+	>"$case_dir/out" 2>&1 || fail 'add-repos went on with a wrong signing key' "$case_dir/out"
+! grep -q '^\[cachyos' "$case_dir/pacman.conf" ||
+	fail 'a failed key import kept the half-made setup' "$case_dir/pacman.conf"
+# Interrupted while it writes the clean pacman.conf back: the first install of
+# that file, in place or staged beside it, leaves half of it and is stopped.
+case_dir=$work/interrupted-retry
+mkdir -p "$case_dir/boot"
+fixture_pacman_conf "$case_dir/pacman.conf"
+# The first run set Architecture, which stays: the clean copy is made from it.
+sed 's/^Architecture = .*/Architecture = auto/' "$case_dir/pacman.conf" >"$case_dir/before"
+! LYONA_TEST_SIGNAL=KILL run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'a killed add-repos reported success' "$case_dir/out"
+real_install=$(command -v install)
+cat >"$bin/install" <<STUB
+#!/bin/sh
+for target do :; done
+if [ "\${target%.lyona-new}" = "$case_dir/pacman.conf" ] && [ ! -e "$case_dir/torn" ]; then
+	: >"$case_dir/torn"
+	printf '[options]\n' >"\$target"
+	kill -s TERM "\$PPID"
+	exit 0
+fi
+exec "$real_install" "\$@"
+STUB
+chmod +x "$bin/install"
+! run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'an interrupted retry reported success' "$case_dir/out"
+rm -f "$bin/install"
+[[ -e $case_dir/torn ]] || fail 'the retry never wrote the clean pacman.conf'
+cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
+	fail 'an interrupted retry left pacman.conf half written' "$case_dir/pacman.conf"
+[[ ! -e $case_dir/pacman.conf.lyona-new ]] || fail 'an interrupted retry left its staged file'
+# When that write fails (a full disk), pacman.conf is left whole and the backup named.
+case_dir=$work/failed-retry
+mkdir -p "$case_dir/boot"
+fixture_pacman_conf "$case_dir/pacman.conf"
+! LYONA_TEST_SIGNAL=KILL run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'a killed add-repos reported success' "$case_dir/out"
+rm -f "$case_dir"/pacman.conf.lyona-backup-*
+cp "$case_dir/pacman.conf" "$case_dir/before"
+cat >"$bin/install" <<STUB
+#!/bin/sh
+for target do :; done
+if [ "\${target%.lyona-new}" = "$case_dir/pacman.conf" ]; then
+	printf '[options]\n' >"\$target"
+	exit 1
+fi
+exec "$real_install" "\$@"
+STUB
+chmod +x "$bin/install"
+! run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'a retry that could not write pacman.conf reported success' "$case_dir/out"
+rm -f "$bin/install"
+cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
+	fail 'a failed write left pacman.conf changed' "$case_dir/pacman.conf"
+[[ ! -e $case_dir/pacman.conf.lyona-new ]] || fail 'a failed write left its staged file'
+backup=$(compgen -G "$case_dir/pacman.conf.lyona-backup-*") || fail 'a failed write kept no backup'
+grep -Fq "$backup" "$case_dir/out" || fail 'a failed write did not name the backup' "$case_dir/out"
+# The same for every other write of pacman.conf, by add-repos and raise-level:
+# the writes from FROM to TO (counted from 1) fail halfway.
+failing_writes() { # FROM TO CASE_DIR HELPER_ARGS...
+	local from=$1 to=$2 case_dir=$3 status=0
+	shift 3
+	rm -f "$case_dir/writes" "$case_dir"/pacman.conf.lyona-backup-*
+	cat >"$bin/install" <<STUB
+#!/bin/sh
+for target do :; done
+if [ "\${target%.lyona-new}" = "$case_dir/pacman.conf" ]; then
+	printf 'write\n' >>"$case_dir/writes"
+	n=\$(wc -l <"$case_dir/writes")
+	if [ "\$n" -ge $from ] && [ "\$n" -le $to ]; then
+		printf '[options]\n' >"\$target"
+		exit 1
+	fi
+fi
+exec "$real_install" "\$@"
+STUB
+	chmod +x "$bin/install"
+	run_helper "$case_dir" "$@" >"$case_dir/out" 2>&1 || status=$?
+	rm -f "$bin/install"
+	[[ $status != 0 ]] || fail "$1 reported success although pacman.conf could not be written" "$case_dir/out"
+	[[ ! -e $case_dir/pacman.conf.lyona-new ]] || fail "$1 left its staged file after a failed write"
+	backup=$(compgen -G "$case_dir/pacman.conf.lyona-backup-*") || fail "$1 kept no backup after a failed write"
+	grep -Fq "$backup" "$case_dir/out" || fail "$1 did not name the backup after a failed write" "$case_dir/out"
+}
+for write in 1 2; do
+	case_dir=$(new_case "failed-write-$write")
+	cp "$case_dir/pacman.conf" "$case_dir/before"
+	failing_writes "$write" "$write" "$case_dir" add-repos
+	cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
+		fail "add-repos did not restore pacman.conf when write $write failed" "$case_dir/pacman.conf"
+done
+# The restore fails too: the file is still whole, and the message says so.
+case_dir=$(new_case failed-restore)
+failing_writes 2 99 "$case_dir" add-repos
+grep -Fxq '[multilib]' "$case_dir/pacman.conf" ||
+	fail 'a failed restore left pacman.conf half written' "$case_dir/pacman.conf"
+grep -Fq 'could not be restored' "$case_dir/out" || fail 'a failed restore was not reported' "$case_dir/out"
+for last in 1 99; do
+	case_dir=$(new_case "failed-raise-$last")
+	run_helper "$case_dir" add-repos --no-upgrade --baseline >"$case_dir/out" 2>&1 ||
+		fail 'add-repos --baseline failed' "$case_dir/out"
+	cp "$case_dir/pacman.conf" "$case_dir/before"
+	failing_writes 1 "$last" "$case_dir" raise-level
+	cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
+		fail 'raise-level left pacman.conf changed after a failed write' "$case_dir/pacman.conf"
+done
+grep -Fq 'could not be restored' "$case_dir/out" || fail 'a failed restore was not reported' "$case_dir/out"
 
 printf 'CachyOS repository and kernel helper: PASS\n'
