@@ -30,6 +30,13 @@ if [ -n "${LYONA_TEST_PACMAN_FAIL:-}" ]; then
 	*" $LYONA_TEST_PACMAN_FAIL "*) exit 1 ;;
 	esac
 fi
+# Ctrl-C, a closed terminal or a stop during the run: a signal to the helper.
+# KILL leaves it no time to clean up, as a power cut does.
+if [ -n "${LYONA_TEST_SIGNAL:-}" ] && [ "$1" != -Qq ]; then
+	kill -s "$LYONA_TEST_SIGNAL" "$PPID"
+	# A terminal's Ctrl-C reaches pacman too.
+	[ "$LYONA_TEST_SIGNAL" != INT ] || kill -s INT "$$"
+fi
 exit 0
 EOF
 cat >"$bin/pacman-key" <<'EOF'
@@ -142,6 +149,8 @@ fail() {
 run_helper() {
 	local case_dir=$1
 	shift
+	# INT as a terminal has it: run-tests runs this in the background, where it
+	# is ignored, and a shell cannot trap an ignored signal.
 	PATH="$bin:$PATH" \
 		LYONA_TEST_LOG="$case_dir/calls.log" \
 		LYONA_TEST_PACMAN_FAIL="${pacman_fail:-}" \
@@ -161,7 +170,7 @@ run_helper() {
 		LYONA_CACHYOS_GRUB_DEFAULTS="$case_dir/etc-default-grub" \
 		LYONA_CACHYOS_LDSO="$case_dir/ldso" \
 		LYONA_CACHYOS_NONINTERACTIVE=1 \
-		"$helper" "$@"
+		env --default-signal=INT "$helper" "$@"
 }
 
 new_case() {
@@ -913,5 +922,50 @@ set -e
 [[ $status -ne 0 ]] || fail 'install.sh accepted an invalid DWM_INSTALL_CACHYOS_REPOS'
 grep -Fq 'Unsupported CACHYOS_REPOS_APPROVED value' "$work/summary-bogus.out" ||
 	fail 'install.sh did not reject the invalid value' "$work/summary-bogus.out"
+
+# --- add-repos interrupted (#625) ------------------------------------------------
+for signal in HUP INT TERM; do
+	case_dir=$work/interrupted-$signal
+	mkdir -p "$case_dir/boot"
+	fixture_pacman_conf "$case_dir/pacman.conf"
+	cp "$case_dir/pacman.conf" "$case_dir/before"
+	if LYONA_TEST_SIGNAL=$signal run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1; then
+		fail "add-repos interrupted by $signal reported success" "$case_dir/out"
+	fi
+	cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
+		fail "add-repos interrupted by $signal left pacman.conf changed" "$case_dir/pacman.conf"
+	grep -Fq 'Interrupted; restored' "$case_dir/out" || fail "$signal was not explained" "$case_dir/out"
+done
+# Killed: the half-made setup is not taken for a finished one, and the next run
+# finishes it, with a backup that does not have it.
+case_dir=$work/interrupted-KILL
+mkdir -p "$case_dir/boot"
+fixture_pacman_conf "$case_dir/pacman.conf"
+! LYONA_TEST_SIGNAL=KILL run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'a killed add-repos reported success' "$case_dir/out"
+grep -Fxq '[cachyos]' "$case_dir/pacman.conf" || fail 'the killed run left no half-made setup to test'
+rm -f "$case_dir"/pacman.conf.lyona-backup-*
+run_helper "$case_dir" status >"$case_dir/out" 2>&1 || :
+! grep -Fxq 'cachyos-repos: configured' "$case_dir/out" ||
+	fail 'a half-made CachyOS setup counts as configured' "$case_dir/out"
+run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 || fail 'add-repos failed after a killed run' "$case_dir/out"
+if ! grep -Fxq 'Include = /etc/pacman.d/cachyos-mirrorlist' "$case_dir/pacman.conf" ||
+	grep -Fq 'cdn77.cachyos.org' "$case_dir/pacman.conf"; then
+	fail 'add-repos after a killed run did not finish the setup' "$case_dir/pacman.conf"
+fi
+status=0
+grep -q '^\[cachyos' "$case_dir"/pacman.conf.lyona-backup-* || status=$?
+[[ $status == 1 ]] || fail 'the backup after a killed run is missing, or holds the half-made setup'
+# Also when that next run fails at the signing key.
+case_dir=$work/interrupted-key
+mkdir -p "$case_dir/boot"
+fixture_pacman_conf "$case_dir/pacman.conf"
+! LYONA_TEST_SIGNAL=KILL run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'a killed add-repos reported success' "$case_dir/out"
+grep -Fxq '[cachyos]' "$case_dir/pacman.conf" || fail 'the killed run left no half-made setup to test'
+! cachyos_key_fp=0000000000000000000000000000000000000000 run_helper "$case_dir" add-repos \
+	>"$case_dir/out" 2>&1 || fail 'add-repos went on with a wrong signing key' "$case_dir/out"
+! grep -q '^\[cachyos' "$case_dir/pacman.conf" ||
+	fail 'a failed key import kept the half-made setup' "$case_dir/pacman.conf"
 
 printf 'CachyOS repository and kernel helper: PASS\n'

@@ -47,8 +47,10 @@ cancelled() {
 
 # --- 1. This machine's own state ------------------------------------------------
 
-# The root partition, to the end of the card or drive. The image's is just
-# large enough for its files. Nothing when it already fills the disk.
+# The root partition, then its filesystem, to the end of the card or drive. The
+# image's is just large enough for its files. The filesystem also when the
+# partition already fills the disk: a first boot that stopped between the two
+# would leave it small for good (#625), and one that fills it is left alone.
 grow_root() {
 	local source partition disk number start size disk_size
 	source=$(findmnt -no SOURCE /) || return 1
@@ -62,11 +64,11 @@ grow_root() {
 	# Sectors of 512 bytes: less than 16 MiB left over is full.
 	if ((disk_size - start - size < 32768)); then
 		printf 'The root partition already fills /dev/%s.\n' "$disk"
-		return 0
+	else
+		printf 'Growing /dev/%s to the end of /dev/%s...\n' "$partition" "$disk"
+		printf ', +\n' | sfdisk --no-reread --no-tell-kernel -N "$number" "/dev/$disk" || return 1
+		partx -u -n "$number" "/dev/$disk" || return 1
 	fi
-	printf 'Growing /dev/%s to the end of /dev/%s...\n' "$partition" "$disk"
-	printf ', +\n' | sfdisk --no-reread --no-tell-kernel -N "$number" "/dev/$disk"
-	partx -u -n "$number" "/dev/$disk"
 	resize2fs "$source"
 }
 
@@ -80,26 +82,34 @@ make_keyring() {
 	pacman-key --populate archlinuxarm
 }
 
+# None of these stops the first boot (#625): without its user nobody can log in
+# to put them right.
 make_machine_state() {
-	run_logged "Growing the root partition to the card..." grow_root
-	run_logged "Making this Pi's package keyring..." make_keyring
+	run_logged "Growing the root partition to the card..." grow_root ||
+		note_firstboot_warning "The root partition was not grown to the card, so there is little free space; the reason is in $LOG_FILE."
+	run_logged "Making this Pi's package keyring..." make_keyring ||
+		note_firstboot_warning "The package keyring was not made; before installing packages, run sudo pacman-key --init && sudo pacman-key --populate archlinuxarm."
 	if command -v ssh-keygen >/dev/null 2>&1; then
-		run_logged "Making this Pi's SSH host keys..." ssh-keygen -A
+		run_logged "Making this Pi's SSH host keys..." ssh-keygen -A ||
+			note_firstboot_warning "The SSH host keys were not made; to use SSH, run sudo ssh-keygen -A."
 	fi
 	# systemd makes the machine-id itself when the file says uninitialized;
 	# this is for a boot where that did not happen.
 	if [[ ! -s $FB_ROOT/etc/machine-id || $(<"$FB_ROOT/etc/machine-id") == uninitialized ]]; then
-		systemd-machine-id-setup
+		systemd-machine-id-setup ||
+			note_firstboot_warning "The machine ID was not made; run sudo systemd-machine-id-setup."
 	fi
 }
 
 # A run that stopped after it created its user: that user, and its sudo rule,
 # are removed, and the questions asked again.
 undo_half_made_user() {
-	local user
+	local user uid
 	[[ -s $FB_PENDING_USER ]] || return 0
 	user=$(<"$FB_PENDING_USER")
-	if [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && getent passwd "$user" >/dev/null 2>&1; then
+	# Never a system account (#625): useradd gives a user 1000 or more.
+	uid=$(getent passwd "$user" 2>/dev/null | cut -d: -f3) || uid=
+	if [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ && $uid =~ ^[0-9]+$ ]] && ((uid >= 1000 && uid < 60000)); then
 		printf 'Removing %s, which an interrupted first boot created...\n' "$user"
 		userdel -r "$user" || :
 	fi
@@ -249,13 +259,14 @@ firstboot_summary() {
 
 ask_questions() {
 	apply_console_theme
+	# The keyboard first (#625): the Wi-Fi passphrase is typed with it.
+	firstboot_welcome
+	log_step "ask_keymap"
+	ask_keymap
 	show_logo
 	say --foreground "$COLOR_DIM" "Checking the network connection..."
 	log_step "require_network"
 	require_network
-	firstboot_welcome
-	log_step "ask_keymap"
-	ask_keymap
 	show_logo
 	log_step "ask_user_creds"
 	ask_user_creds
@@ -306,6 +317,11 @@ apply_system_answers() {
 create_user() {
 	local rule=$FB_ROOT/etc/sudoers.d/10-lyona-wheel
 	mkdir -p -- "$FB_STATE"
+	# Only a user this creates is recorded as this run's to remove.
+	if getent passwd "$USERNAME" >/dev/null 2>&1; then
+		printf '%s already exists.\n' "$USERNAME" >&2
+		return 1
+	fi
 	printf '%s\n' "$USERNAME" >"$FB_PENDING_USER"
 	useradd -m -G wheel -s /bin/bash "$USERNAME"
 	printf '%s:%s\n' "$USERNAME" "$PASSWORD" | chpasswd
@@ -324,36 +340,20 @@ as_user() {
 		HOME="$USER_HOME" USER="$USERNAME" LOGNAME="$USERNAME" "$@"
 }
 
-# install.sh's wallpapers, from its own pinned repository and commit (the same
-# fetch, beside the folder, then moved in whole).
-user_wallpapers() {
-	local url ref
-	url=$(awk -F'"' '$1 == "WALLPAPERS_URL=" { print $2; exit }' "$LYONA_SRC/install.sh")
-	ref=$(awk -F'"' '$1 == "WALLPAPERS_REF=" { print $2; exit }' "$LYONA_SRC/install.sh")
-	[[ -n $url && -n $ref ]] || return 1
+# One step of the account's setup, as the user (lyona-user-setup.sh).
+user_step() { # STEP SOURCE PROFILE
 	# shellcheck disable=SC2016 # expanded by the user's shell
-	as_user bash -c '
-		set -e
-		bg=$HOME/Pictures/backgrounds
-		[[ ! -d $bg ]] || exit 0
-		mkdir -p "$HOME/Pictures"
-		tmp=$(mktemp -d "$HOME/Pictures/.wallpapers.XXXXXX")
-		trap "rm -rf -- \"\$tmp\"" EXIT
-		git -C "$tmp" init --quiet
-		git -C "$tmp" fetch --quiet --depth 1 "$1" "$2"
-		git -C "$tmp" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
-		rm -rf -- "$tmp/.git"
-		mv -- "$tmp" "$bg"
-		trap - EXIT
-	' bash "$url" "$ref"
+	as_user XDG_CONFIG_HOME="$USER_HOME/.config" XDG_DATA_HOME="$USER_HOME/.local/share" \
+		XDG_STATE_HOME="$USER_HOME/.local/state" \
+		bash -c '. "$2/scripts/lyona-user-setup.sh" && lyona_user_step "$@"' bash "$@"
 }
 
-# lyona's per-user half, as install.sh's full profile does it in the home: the
-# prompt (mybash), the user folders, the wallpapers, then make install-user,
-# which lyona-update also runs. The source is the user's own copy, where
-# install.sh keeps it (~/.local/src/lyona).
+# lyona's per-user half, as install.sh does it in the home: the account's steps
+# (lyona-user-setup.sh), then make install-user, which lyona-update also runs.
+# The source is the user's own copy, where install.sh keeps it
+# (~/.local/src/lyona).
 install_user_half() {
-	local checkout commit profile
+	local checkout commit profile step
 	USER_HOME=$(getent passwd "$USERNAME" | cut -d: -f6)
 	[[ -n $USER_HOME && -d $USER_HOME ]] || return 1
 	export USER_HOME
@@ -366,28 +366,26 @@ install_user_half() {
 		commit=
 	profile=$(awk -F= '$1 == "LYONA_INSTALL_PROFILE" { print $2; exit }' "$FB_ROOT/etc/lyona-iso-release" 2>/dev/null) ||
 		profile=
-	if ! run_logged "Setting up the shell prompt..." as_user "$checkout/scripts/install-mybash"; then
-		note_firstboot_warning "The shell prompt (mybash) was not set up; after logging in, run ~/.local/src/lyona/scripts/install-mybash."
+	# The profile the image was built with, which make install-user reads back:
+	# without it a full image's account was treated as recommended (found on the
+	# Pi 4).
+	if [[ -z $profile ]]; then
+		profile=full
+		log_step "no install profile in lyona-iso-release; using $profile"
 	fi
-	as_user xdg-user-dirs-update || :
-	if ! run_logged "Downloading the wallpapers..." user_wallpapers; then
-		note_firstboot_warning "The wallpapers were not downloaded; add your own to ~/Pictures/backgrounds."
-	fi
-	# The build, as install.sh does it before make install-user: config.h from
-	# the defaults, then make, which builds the helpers install-user uses
-	# (lyona-toml: without it the theme step failed, ARM3-02).
+	# config.h from the defaults, as install.sh leaves one, and the TOML reader,
+	# which the steps below use (without it the theme step failed, ARM3-02). The
+	# image has the rest built and installed.
 	# shellcheck disable=SC2016 # "$1" is the inner shell's: the checkout
-	run_logged "Building lyona for $USERNAME..." as_user bash -c \
-		'cd "$1" && scripts/configure-build.sh --non-interactive && make clean && make' bash "$checkout"
-	# The profile the image was built with, recorded for the account as
-	# install.sh records it (#273): make install-user reads it back, and without
-	# it treated a full image's account as recommended (found on the Pi 4).
-	if [[ -z $profile ]] ||
-		! run_logged "Recording the $profile profile..." as_user \
-			XDG_CONFIG_HOME="$USER_HOME/.config" XDG_DATA_HOME="$USER_HOME/.local/share" \
-			XDG_STATE_HOME="$USER_HOME/.local/state" "$checkout/scripts/lyona-reconcile-user" --profile "$profile"; then
-		note_firstboot_warning "The install profile was not recorded; after logging in, run ~/.local/src/lyona/scripts/lyona-reconcile-user --profile full."
-	fi
+	run_logged "Preparing lyona for $USERNAME..." as_user bash -c \
+		'cd "$1" && scripts/configure-build.sh --non-interactive && make clean && make lyona-toml' bash "$checkout"
+	# shellcheck source=scripts/lyona-user-setup.sh
+	source "$LYONA_SRC/scripts/lyona-user-setup.sh"
+	while IFS= read -r step <&3; do
+		# shellcheck disable=SC2088 # a path to read, not to open
+		run_logged "$(lyona_user_step_label "$step")..." user_step "$step" "$checkout" "$profile" ||
+			note_firstboot_warning "$(lyona_user_step_warning "$step" '~/.local/src/lyona' "$profile")"
+	done 3< <(lyona_user_steps "$profile")
 	run_logged "Installing lyona for $USERNAME..." as_user make -C "$checkout" install-user \
 		USER_HOME="$USER_HOME" OWNER="$USERNAME" \
 		XDG_CONFIG_HOME="$USER_HOME/.config" XDG_DATA_HOME="$USER_HOME/.local/share" \
@@ -420,10 +418,13 @@ finish() {
 	fi
 }
 
-# A failure after the questions: the same run again, or power off. Either way
-# the next start removes the half-made user first.
+# A failure: the same run again, or power off. Either way the next start removes
+# the half-made user first.
 firstboot_failed() {
 	local choice
+	# In a $(...): its own status says it failed, to the shell that has the
+	# terminal.
+	((BASH_SUBSHELL == 0)) || exit 1
 	trap - ERR
 	show_logo
 	say --foreground "$COLOR_DANGER" --bold "Setting up lyona failed."
@@ -445,10 +446,11 @@ main() {
 	fi
 	require_gum
 	: >>"$LOG_FILE"
+	# From here on a failure says so and offers to start again (#625).
+	trap firstboot_failed ERR
 	undo_half_made_user
 	make_machine_state
 	ask_questions
-	trap firstboot_failed ERR
 	# run_logged runs each step in a new bash: what the steps use is exported.
 	# Not the password: create_user runs here, so it is in no process's
 	# arguments or environment.
@@ -461,7 +463,7 @@ main() {
 }
 
 export FB_ROOT FB_STATE FB_SYS_BLOCK LYONA_SRC LYONA_ZONEINFO
-export -f grow_root make_keyring apply_system_answers set_regdom timezone_country as_user user_wallpapers
+export -f grow_root make_keyring apply_system_answers set_regdom timezone_country as_user user_step
 
 if [[ ${LYONA_FIRSTBOOT_LIB:-0} != 1 ]]; then
 	main "$@"

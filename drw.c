@@ -231,16 +231,20 @@ drw_fontset_free(Fnt *font)
 	}
 }
 
-void
+/* Returns 0, with a message, when the color cannot be allocated. */
+int
 drw_clr_create(Drw *drw, Clr *dest, const char *clrname)
 {
 	if (!drw || !dest || !clrname)
-		return;
+		return 0;
 
 	if (!XftColorAllocName(drw->dpy, DefaultVisual(drw->dpy, drw->screen),
 	                       DefaultColormap(drw->dpy, drw->screen),
-	                       clrname, dest))
-		die("error, cannot allocate color '%s'", clrname);
+	                       clrname, dest)) {
+		fprintf(stderr, "dwm: cannot allocate color '%s'\n", clrname);
+		return 0;
+	}
+	return 1;
 }
 
 Clr *
@@ -253,7 +257,10 @@ drw_scm_create(Drw *drw, const char *clrnames[], size_t clrcount)
 		return NULL;
 
 	for (i = 0; i < clrcount; i++)
-		drw_clr_create(drw, &ret[i], clrnames[i]);
+		if (!drw_clr_create(drw, &ret[i], clrnames[i])) {
+			drw_scm_free(drw, ret, i);
+			return NULL;
+		}
 	return ret;
 }
 

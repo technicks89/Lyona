@@ -79,11 +79,17 @@ typedef struct {
 	/* The keys used when no hotkeys.toml loads: a terminal and quit. */
 	const Key *emergencykeys;
 	size_t nemergencykeys;
+	/* Whether X can use a color as themes.toml writes it. */
+	int (*validcolor)(const char *name);
 } ConfigEnv;
+
+/* The longest color dwm takes, with its NUL: names are up to about 20
+ * characters. */
+#define CONFIG_COLOR_MAX 64
 
 /* themes.toml's active theme, for dwm.c to apply. */
 typedef struct {
-	char colors[2][3][8];   /* [SchemeNorm, SchemeSel][fg, bg, border] */
+	char colors[2][3][CONFIG_COLOR_MAX]; /* [SchemeNorm, SchemeSel][fg, bg, border] */
 	long borderpx;          /* at 96 dpi; -1 when themes.toml does not set it */
 	/* Floating-window title strips (#496): 0 or 1, and a tag mask; -1 when
 	 * the value in themes.toml is invalid, so the last valid one is kept.

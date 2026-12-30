@@ -155,63 +155,47 @@ grep -Fxq "PRESETS=('default')" "$fallback_root/etc/mkinitcpio.d/linux-cachyos.p
 		exit 1
 	}
 
-# The services enabled in the target's last chroot (#380): bluetooth.service
-# when bluez provides it, nothing when it does not. The block runs against a
-# systemctl stub that logs its calls and knows STUB_UNITS.
-awk '/^arch-chroot "\$TARGET" bash -c '"'"'$/ { f = 1; next } f && /^'"'"' bash / { exit } f { print }' \
-	"$postinstall" >"$work/services.sh"
-grep -Fq 'systemctl set-default graphical.target' "$work/services.sh" ||
-	fail 'the postinstall service block was not found'
-mkdir -p "$work/services-bin"
+# The image's last system settings (#625): one script for the install medium and
+# the Raspberry Pi image, against a systemctl stub that logs its calls and knows
+# STUB_UNITS. The Bluetooth and printing units are install.sh's
+# (test-install-summary.sh).
+finish=$repo/scripts/lyona-image-finish.sh
+# shellcheck disable=SC2016 # the literal text in the scripts
+{
+	grep -Fxq 'arch-chroot "$TARGET" bash -s <"$REPO_SRC/scripts/lyona-image-finish.sh"' "$postinstall" &&
+		grep -Fxq 'arch-chroot "$root" bash -s <"$repo_dir/scripts/lyona-image-finish.sh"' \
+			"$repo/scripts/build-lyona-rpi-image.sh"
+} || fail 'the install medium and the Raspberry Pi image do not both run lyona-image-finish.sh'
+sessions=$work/sessions
+mkdir -p "$work/services-bin" "$sessions/xsessions" "$sessions/wayland-sessions"
 cat >"$work/services-bin/systemctl" <<'STUB'
 #!/bin/sh
-set -eu
 printf '%s\n' "$*" >>"$SERVICES_LOG"
 if [ "$1" = -q ] && [ "$2" = list-unit-files ]; then
 	for unit in $STUB_UNITS; do [ "$unit" = "$3" ] && exit 0; done
 	exit 1
 fi
-if [ "$1" = is-enabled ]; then
-	[ "$2" != "${STUB_MASKED:-}" ] || echo masked
-	exit 1
-fi
+[ "$2" != power-profiles-daemon.service ] || exit 1
 exit 0
 STUB
 chmod +x "$work/services-bin/systemctl"
-# The units it is given: bluetooth, then dwm-printing.sh's.
-# shellcheck disable=SC2016 # the literal text in the script
-grep -Fxq "' bash bluetooth.service \"\${LYONA_PRINTING_UNITS[@]}\"" "$postinstall" ||
-	fail 'the postinstall service block is not given the bluetooth and printing units'
-# shellcheck source=scripts/dwm-printing.sh
-. "$repo/scripts/dwm-printing.sh"
-service_units=(bluetooth.service "${LYONA_PRINTING_UNITS[@]}")
-[[ ${LYONA_PRINTING_UNITS[*]} == 'cups.socket cups.path avahi-daemon.service' ]] ||
-	fail "the printing units changed: ${LYONA_PRINTING_UNITS[*]}"
-services_case() { # UNITS: prints the systemctl enable calls
+finish_case() { # UNITS: prints the systemctl enable and set-default calls
 	: >"$work/services.log"
-	PATH="$work/services-bin:$PATH" SERVICES_LOG="$work/services.log" STUB_UNITS="$1" \
-		bash "$work/services.sh" "${service_units[@]}" >/dev/null 2>&1 || :
-	grep '^enable ' "$work/services.log" || :
+	: >"$sessions/xsessions/dwm.desktop"
+	: >"$sessions/xsessions/xfce.desktop"
+	: >"$sessions/wayland-sessions/other.desktop"
+	sed "s|/usr/share/|$sessions/|" "$finish" |
+		PATH="$work/services-bin:$PATH" SERVICES_LOG="$work/services.log" STUB_UNITS="$1" bash -s ||
+		fail 'lyona-image-finish.sh failed'
+	grep -v '^-q ' "$work/services.log"
 }
-grep -Fxq 'enable bluetooth.service' <<<"$(services_case 'lightdm.service bluetooth.service')" ||
-	fail 'lyona-postinstall.sh does not enable bluetooth.service when bluez provides it'
-if grep -Fq 'bluetooth' <<<"$(services_case 'lightdm.service')"; then
-	fail 'lyona-postinstall.sh enables bluetooth.service without bluez installed'
-fi
-if grep -Fq 'bluetooth' <<<"$(STUB_MASKED=bluetooth.service services_case 'bluetooth.service')"; then
-	fail 'lyona-postinstall.sh enables bluetooth.service when it is masked'
-fi
-# Printing (#620), by the same rule.
-for unit in cups.socket cups.path avahi-daemon.service; do
-	grep -Fxq "enable $unit" <<<"$(services_case "lightdm.service $unit")" ||
-		fail "lyona-postinstall.sh does not enable $unit when it is installed"
-	if grep -Fq "$unit" <<<"$(STUB_MASKED=$unit services_case "lightdm.service $unit")"; then
-		fail "lyona-postinstall.sh enables $unit when it is masked"
-	fi
-	if grep -Fq "$unit" <<<"$(services_case 'lightdm.service')"; then
-		fail "lyona-postinstall.sh enables $unit when it is not installed"
-	fi
-done
+[[ $(finish_case lightdm.service) == $'enable lightdm.service\nenable power-profiles-daemon.service\nset-default graphical.target' ]] ||
+	fail "lyona-image-finish.sh ran: $(cat "$work/services.log")"
+[[ $(cd "$sessions" && find . -type f) == ./xsessions/dwm.desktop ]] ||
+	fail "lyona-image-finish.sh left the sessions: $(find "$sessions" -type f)"
+calls=$(finish_case '') || fail 'lyona-image-finish.sh failed without LightDM'
+[[ $calls == *'set-default graphical.target'* && $calls != *lightdm* ]] ||
+	fail 'lyona-image-finish.sh enables a LightDM that is not installed'
 
 step_total=$(awk '/^set_total_steps /{print $2; exit}' "$postinstall")
 # Every step, also any that runs as `if ! run_logged` (Sync Sprint 16 R16-29).

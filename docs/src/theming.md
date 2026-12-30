@@ -81,7 +81,9 @@ borderpx = 1   # 0 = no border, 1 = thin (default), 2-3 = thicker
 
 ## What Each Theme Controls
 
-Each `[theme.name]` section sets colors for all components:
+Each `[theme.name]` section sets colors for all components. A dwm color that X
+does not know (`#rrggbb` or a color name) keeps the last valid one, and dwm
+names it in a notification:
 
 | Key | Applies To |
 |-----|-----------|

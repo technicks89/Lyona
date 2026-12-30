@@ -704,16 +704,17 @@ load_themes_toml(const char *user_path, const char *default_path, ConfigTheme *t
 	from_config = 1;
 	skip_reset();
 
-	char *c_normfg = theme->colors[0][0], *c_normbg = theme->colors[0][1];
-	char *c_normborder = theme->colors[0][2];
-	char *c_selfg = theme->colors[1][0], *c_selbg = theme->colors[1][1];
-	char *c_selborder = theme->colors[1][2];
-	copystr(c_normborder, 8, "#3B4252");
-	copystr(c_normbg,     8, "#434C5E");
-	copystr(c_normfg,     8, "#D8DEE9");
-	copystr(c_selborder,  8, "#81A1C1");
-	copystr(c_selbg,      8, "#434C5E");
-	copystr(c_selfg,      8, "#ECEFF4");
+	/* What a color the file leaves out is, and what one it gets wrong stays
+	 * until a valid one was read. [normal, selected][fg, bg, border] */
+	static const char *const default_colors[2][3] = {
+		{ "#D8DEE9", "#434C5E", "#3B4252" },
+		{ "#ECEFF4", "#434C5E", "#81A1C1" },
+	};
+	static const char *const color_fields[2][3] = {
+		{ "normfgcolor", "normbgcolor", "normbordercolor" },
+		{ "selfgcolor",  "selbgcolor",  "selbordercolor" },
+	};
+	static char valid_colors[2][3][CONFIG_COLOR_MAX];
 
 	char color_section[TOML_MAX_STR] = "colors";
 	const TomlValue *vtheme = toml_get(&doc, "active", "theme");
@@ -729,19 +730,23 @@ load_themes_toml(const char *user_path, const char *default_path, ConfigTheme *t
 		}
 	}
 
-#define TRY_COLOR(field, dest) do { \
-	const TomlValue *_v = toml_get(&doc, color_section, field); \
-	if (_v && _v->type == TOML_STRING && strlen(_v->s) >= 4) { \
-		strncpy(dest, _v->s, 7); dest[7] = '\0'; \
-	} } while (0)
+	for (int s = 0; s < 2; s++)
+		for (int f = 0; f < 3; f++) {
+			const TomlValue *v = toml_get(&doc, color_section, color_fields[s][f]);
+			char *valid = valid_colors[s][f];
 
-	TRY_COLOR("normbordercolor", c_normborder);
-	TRY_COLOR("normbgcolor",     c_normbg);
-	TRY_COLOR("normfgcolor",     c_normfg);
-	TRY_COLOR("selbordercolor",  c_selborder);
-	TRY_COLOR("selbgcolor",      c_selbg);
-	TRY_COLOR("selfgcolor",      c_selfg);
-#undef TRY_COLOR
+			if (!v)
+				copystr(valid, CONFIG_COLOR_MAX, default_colors[s][f]);
+			else if (v->type == TOML_STRING && strlen(v->s) < CONFIG_COLOR_MAX
+			         && env->validcolor(v->s))
+				copystr(valid, CONFIG_COLOR_MAX, v->s);
+			else {
+				note_skip("themes", "%s is not a color", color_fields[s][f]);
+				if (!valid[0])
+					copystr(valid, CONFIG_COLOR_MAX, default_colors[s][f]);
+			}
+			copystr(theme->colors[s][f], CONFIG_COLOR_MAX, valid);
+		}
 
 	theme->borderpx = -1;
 	const TomlValue *vbpx = toml_get(&doc, "appearance", "borderpx");

@@ -153,10 +153,10 @@ Server = http://mirror.archlinuxarm.org/$arch/$repo
 # Server = http://at.mirror.example/$arch/$repo
 
 ### Germany
-## Aachen
-# Server = http://de3.mirror.archlinuxarm.org/$arch/$repo
 ## Berlin
 # Server = http://de.mirror.archlinuxarm.org/$arch/$repo
+## Aachen
+# Server = http://de3.mirror.archlinuxarm.org/$arch/$repo
 
 ### United States
 ## California
@@ -190,7 +190,7 @@ answers() {
 }
 # servers: the hosts the live mirrorlist downloads from, in order.
 servers() {
-	sed -n 's|^Server = http://\([^/]*\)/.*|\1|p' "$work/mirrorlist" | tr '\n' ' '
+	sed -n 's|^Server = https\{0,1\}://\([^/]*\)/.*|\1|p' "$work/mirrorlist" | tr '\n' ' '
 }
 : >"$work/answers"
 cp "$work/alarm-mirrorlist" "$work/mirrorlist"
@@ -243,9 +243,10 @@ if "archlinuxarm-keyring" in c["packages"]:
 # --- Arch Linux ARM's mirrors (ARM2-04) ------------------------------------
 
 wizard aarch64 'alarm_mirrors' || fail "listing Arch Linux ARM's mirrors failed: $(cat "$work/out.log")"
-expected=$(printf '%s\t%s\t%s\n' DE Germany 'http://de3.mirror.archlinuxarm.org/$arch/$repo' \
-	DE Germany 'http://de.mirror.archlinuxarm.org/$arch/$repo' \
-	US 'United States' 'http://ca.us.mirror.archlinuxarm.org/$arch/$repo')
+# The ones with a valid certificate over HTTPS, before the others (#625).
+expected=$(printf '%s\t%s\t%s\n' DE Germany 'https://de3.mirror.archlinuxarm.org/$arch/$repo' \
+	US 'United States' 'https://ca.us.mirror.archlinuxarm.org/$arch/$repo' \
+	DE Germany 'http://de.mirror.archlinuxarm.org/$arch/$repo')
 [[ $(cat "$work/out.log") == "$expected" ]] || fail "Arch Linux ARM's mirrors were read as: $(cat "$work/out.log")"
 wizard aarch64 'alarm_geo_server'
 [[ $(cat "$work/out.log") == 'http://mirror.archlinuxarm.org/$arch/$repo' ]] ||
@@ -291,6 +292,8 @@ fi
 wizard aarch64 'select_alarm_mirrors DE' || fail "choosing the mirrors failed: $(cat "$work/out.log")"
 [[ $(servers) == 'de3.mirror.archlinuxarm.org de.mirror.archlinuxarm.org mirror.archlinuxarm.org ' ]] ||
 	fail "the mirrors chosen for DE are: $(servers)"
+grep -Fxq 'Server = https://de3.mirror.archlinuxarm.org/$arch/$repo' "$work/mirrorlist" ||
+	fail "Germany's HTTPS mirror is not used over HTTPS: $(cat "$work/mirrorlist")"
 [[ -e $work/marker ]] || fail 'the chosen mirrorlist is not marked for the postinstall'
 grep -Fxq 'Using 2 Arch Linux ARM mirrors in DE, then mirror.archlinuxarm.org.' "$work/out.log" ||
 	fail "choosing the mirrors said: $(cat "$work/out.log")"

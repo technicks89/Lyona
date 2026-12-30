@@ -357,8 +357,10 @@ grep -Fq 'scripts/lyona-reconcile-user' "$repo/Makefile" || fail 'make install-u
 # A failure is a warning there too, so the rest of install-user (stamp-user) runs.
 grep -A1 -F 'scripts/lyona-reconcile-user ||' "$repo/Makefile" | grep -F 'Warning:' >/dev/null ||
 	fail 'make install-user stops when lyona-reconcile-user fails'
-# shellcheck disable=SC2016 # the literal text in install.sh
-[[ $(grep -cF '"$REPO_DIR/scripts/lyona-reconcile-user" --profile "$INSTALL_PROFILE"' "$repo/install.sh") == 2 ]] ||
+# shellcheck disable=SC2016 # the literal text
+grep -Fq 'profile) "$2/scripts/lyona-reconcile-user" --profile "$3" ;;' "$repo/scripts/lyona-user-setup.sh" ||
+	fail 'the account steps do not record the profile'
+[[ $(grep -cE '^[[:space:]]+run_user_step profile$' "$repo/install.sh") == 2 ]] ||
 	fail 'install.sh does not record the profile in both the recommended and the core path'
 
 printf 'Reconcile user state (profile, defaults, hotkeys and window rules migration): PASS\n'

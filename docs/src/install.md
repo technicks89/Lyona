@@ -59,8 +59,11 @@ with the CyberRe boot menu theme, and the lyona boot splash.
    Secure Boot firmware by default where it is installed; turn it off in the
    machine's firmware settings, or create the machine with
    `virt-install --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no`.
-   The `lyona-install` wizard starts on its own. It checks the network first.
-   With no wired connection and a Wi-Fi card, it offers to
+   The `lyona-install` wizard starts on its own. It asks for the keyboard
+   layout first, from a list you can type in to search (for example "German" or
+   `fr`). It applies at once, so the passwords you type next use it, as they
+   will at the disk-encryption prompt and the login screen. Then it checks the
+   network. With no wired connection and a Wi-Fi card, it offers to
    connect to Wi-Fi. It lists the networks it finds, with signal strength and
    security, plus **Other (hidden network)**, and asks for the passphrase.
    Open and WPA personal networks are supported, but enterprise (802.1X) and
@@ -68,9 +71,6 @@ with the CyberRe boot menu theme, and the lyona boot splash.
    is online. If a Wi-Fi chip has no driver on the image (some Broadcom chips
    in older Macs need `broadcom-wl`), the wizard says so; install over a cable
    or USB tethering instead. Then it asks:
-   - the keyboard layout, from a list you can type in to search (for example
-     "German" or `fr`). It applies at once, so the passwords you type next use
-     it, as they will at the disk-encryption prompt and the login screen;
    - the disk to install to, which it erases;
    - the filesystem: btrfs (the default) or ext4, either optionally encrypted
      with LUKS, which then asks for the encryption password;
@@ -91,8 +91,9 @@ with the CyberRe boot menu theme, and the lyona boot splash.
      when it has some, else the geo-balanced `mirror.archlinuxarm.org`, which
      is also kept after a country's as a fallback. **Choose another** lists
      the countries Arch Linux ARM has mirrors in. They are used in the order
-     listed, not ranked by speed. Arch Linux ARM's mirrors serve HTTP only;
-     pacman checks every package's signature;
+     listed, not ranked by speed. The mirrors in Germany and the United States
+     that offer HTTPS are used over it and come first in their country; the
+     others serve HTTP only. pacman checks every package's signature;
    - before anything is downloaded, the installer waits for the medium's
      package keyring to be set up, and stops if it has no keys. It also checks
      that the first mirror's name resolves; if it does not, it names the
@@ -282,8 +283,8 @@ with no user yet, and its first boot asks the questions.
 3. **Boot the Pi** with a display, a keyboard and, if you can, a network
    cable. The first boot grows the root partition to the card and makes this
    machine's own package keyring and SSH host keys. Then a wizard on the
-   screen asks for the network (it offers Wi-Fi when there is no cable), the
-   keyboard layout, your user name and password, the hostname and the
+   screen asks for the keyboard layout, the network (it offers Wi-Fi when there
+   is no cable), your user name and password, the hostname and the
    timezone. It needs a network connection to finish. It shows a summary to
    confirm, where **Change the answers** asks them again.
 4. **It finishes on its own:** it creates your user and sets up your account,
@@ -302,8 +303,9 @@ and two displays on a Pi 4.
 
 ### What is different on ARM
 
-- **Packages** come from Arch Linux ARM's repositories and mirrors. Its
-  mirrors serve HTTP only, and pacman checks every package's signature.
+- **Packages** come from Arch Linux ARM's repositories and mirrors. Most of
+  its mirrors, the default one included, serve HTTP only; pacman checks every
+  package's signature.
 - **The kernel** is `linux-aarch64` from the generic image, or `linux-rpi` on a
   Raspberry Pi. The CachyOS repositories and kernel are x86_64 only.
 - **No gaming profile:** Steam, Gamescope and GameMode need the 32-bit
@@ -704,7 +706,7 @@ CachyOS build that understands the ISA-specific mirrorlists, adds the
 repository set matching this CPU (`znver4`, `x86-64-v4`, `x86-64-v3`, or the
 plain `cachyos` repository) above `[core]`, and upgrades the system to the
 optimized packages. `pacman.conf` is backed up first and restored if any step
-fails.
+fails or is interrupted.
 
 The kernel step installs `linux-cachyos` and makes it bootable: GRUB configurations are regenerated, and systemd-boot installs
 get a copy of the existing loader entry pointing at the new kernel image. Any

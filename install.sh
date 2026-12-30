@@ -8,6 +8,8 @@ source "$REPO_DIR/scripts/dwm-utils.sh"
 # shellcheck source=scripts/dwm-packages.sh
 # shellcheck disable=SC1091
 source "$REPO_DIR/scripts/dwm-packages.sh"
+# shellcheck source=scripts/lyona-user-setup.sh
+source "$REPO_DIR/scripts/lyona-user-setup.sh"
 # shellcheck source=scripts/dwm-printing.sh
 # shellcheck disable=SC1091
 source "$REPO_DIR/scripts/dwm-printing.sh"
@@ -141,10 +143,6 @@ esac
 
 BG_DIR="$HOME/Pictures/backgrounds"
 ARCH="$DISTRO_MACHINE"
-# The wallpapers, pinned to a reviewed commit (Sync Sprint 16 R16-16): they are
-# fetched while sudo is cached. Re-pin after looking at what changed.
-WALLPAPERS_URL="https://github.com/technicks89/nord-background.git"
-WALLPAPERS_REF="8f3dc598c132eaabdba7e7af5dc0acb45fbaa2b3"
 INSTALL_PROFILE="${DWM_INSTALL_PROFILE:-full}"
 # Herdr was replaced by tmux (#552); the options and DWM_INSTALL_HERDR are
 # accepted, and said to do nothing, in the 2026.12 releases.
@@ -667,17 +665,38 @@ bluetooth_state() {
 	unit_setup_state bluetooth.service
 }
 
+# Whether this installs into a system that is not running: an install image
+# (LYONA_SOURCE=iso), whose arch-chroot systemd-detect-virt cannot see, or any
+# other chroot. Units are enabled there, but nothing is started or asked
+# whether it runs.
+offline_install() {
+	[[ ${LYONA_SOURCE:-} == iso ]] || systemd-detect-virt --chroot >/dev/null 2>&1
+}
+
+# Enables UNIT, and starts it on a running system. SYSTEMD_OFFLINE has
+# systemctl work on the unit files, without asking a manager.
+enable_unit() { # UNIT
+	if offline_install; then
+		sudo env SYSTEMD_OFFLINE=1 systemctl enable "$1"
+	else
+		sudo systemctl enable --now "$1"
+	fi
+}
+
+# Whether UNIT runs, or cannot yet.
+unit_runs() { # UNIT
+	offline_install || systemctl is-active --quiet "$1" 2>/dev/null
+}
+
 # Whether install.sh has to enable UNIT, which its package leaves disabled.
-# Prints image, enabled, masked, missing or off.
+# Prints enabled, masked, missing or off.
 unit_setup_state() { # UNIT
 	local state
-	# The image install: its postinstall enables it in the target, and in its
-	# chroot systemctl answers for the live medium.
-	if [[ ${LYONA_SOURCE:-} == iso ]] || systemd-detect-virt --chroot >/dev/null 2>&1; then
-		printf 'image\n'
-		return 0
+	if offline_install; then
+		state=$(SYSTEMD_OFFLINE=1 systemctl is-enabled "$1" 2>/dev/null) || :
+	else
+		state=$(systemctl is-enabled "$1" 2>/dev/null) || :
 	fi
-	state=$(systemctl is-enabled "$1" 2>/dev/null) || :
 	# enabled-runtime is gone at the next reboot, the very bug: it is "off", so
 	# it is enabled for good.
 	case $state in
@@ -692,9 +711,8 @@ configure_bluetooth() {
 	local state
 	state=$(bluetooth_state)
 	case $state in
-	image) ok "Bluetooth is set up by the image installer." ;;
 	enabled)
-		if systemctl is-active --quiet bluetooth.service 2>/dev/null; then
+		if unit_runs bluetooth.service; then
 			ok "Bluetooth (bluetooth.service) is already enabled."
 		else
 			info "Starting bluetooth.service, which is enabled but not running..."
@@ -709,8 +727,8 @@ configure_bluetooth() {
 	missing) info "bluetooth.service was not found (bluez is not installed), so Bluetooth was left off." ;;
 	*)
 		info "Enabling Bluetooth (bluetooth.service)..."
-		if sudo systemctl enable --now bluetooth.service; then
-			ok "bluetooth.service enabled and started."
+		if enable_unit bluetooth.service; then
+			ok "bluetooth.service enabled."
 		else
 			warn "bluetooth.service could not be enabled; the panel and Settings show no Bluetooth adapter until it is (sudo systemctl enable --now bluetooth.service)."
 		fi
@@ -740,12 +758,8 @@ configure_printing() {
 	for unit in "${LYONA_PRINTING_UNITS[@]}"; do
 		state=$(printing_unit_state "$unit")
 		case $state in
-		image)
-			ok "The printing services are set up by the image installer."
-			break
-			;;
 		enabled)
-			if systemctl is-active --quiet "$unit" 2>/dev/null; then
+			if unit_runs "$unit"; then
 				ok "Printing ($unit) is already enabled."
 			elif sudo systemctl start "$unit"; then
 				ok "$unit, which was enabled but not running, started."
@@ -762,8 +776,8 @@ configure_printing() {
 			;;
 		missing) info "$unit was not found, so it was left off." ;;
 		*)
-			if sudo systemctl enable --now "$unit"; then
-				ok "$unit enabled and started."
+			if enable_unit "$unit"; then
+				ok "$unit enabled."
 			else
 				warn "$unit could not be enabled; printers may not be found until it is (sudo systemctl enable --now $unit)."
 			fi
@@ -784,10 +798,6 @@ print_printing_plan() {
 	for unit in "${LYONA_PRINTING_UNITS[@]}"; do
 		state=$(printing_unit_state "$unit")
 		case $state in
-		image)
-			printf '  Printing: services set up by the image installer\n'
-			break
-			;;
 		enabled) on+=" $unit" ;;
 		masked) masked+=" $unit" ;;
 		*) off+=" $unit" ;;
@@ -821,6 +831,14 @@ configure_mdns_hosts() {
 		fi
 		;;
 	esac
+}
+
+# One step of the account's setup (lyona-user-setup.sh), a failure of which is
+# a warning.
+run_user_step() { # STEP
+	info "$(lyona_user_step_label "$1")..."
+	lyona_user_step "$1" "$REPO_DIR" "$INSTALL_PROFILE" ||
+		warn "$(lyona_user_step_warning "$1" "$REPO_DIR" "$INSTALL_PROFILE")"
 }
 
 # The closing line on starting the session (#426). `make install-user` keeps an
@@ -1297,7 +1315,6 @@ print_install_summary() {
 		local bluetooth
 		bluetooth=$(bluetooth_state)
 		case $bluetooth in
-		image) printf '  Bluetooth: set up by the image installer\n' ;;
 		enabled) printf '  Bluetooth: bluetooth.service, already enabled\n' ;;
 		masked) printf '  Bluetooth: bluetooth.service is masked, left as it is\n' ;;
 		*) printf '  Bluetooth: bluetooth.service enabled and started once bluez is installed\n' ;;
@@ -1736,8 +1753,7 @@ if install_recommended_profile; then
 	# the browser, media and image defaults, the AppImage handler and the
 	# hotkeys migration. Before Gear Lever, which may take AppImages over; make
 	# install-user runs it again, which changes nothing.
-	"$REPO_DIR/scripts/lyona-reconcile-user" --profile "$INSTALL_PROFILE" ||
-		warn "The account's defaults were not all reconciled; run scripts/lyona-reconcile-user to try again."
+	run_user_step profile
 	gearlever_state=${XDG_STATE_HOME:-$HOME/.local/state}/lyona
 	if install_gearlever_profile; then
 		info "Setting up Gear Lever for AppImage management..."
@@ -1764,8 +1780,7 @@ if install_recommended_profile; then
 	fi
 else
 	warn "Skipping recommended desktop dependencies for core profile."
-	"$REPO_DIR/scripts/lyona-reconcile-user" --profile "$INSTALL_PROFILE" ||
-		warn "The account's defaults were not all reconciled; run scripts/lyona-reconcile-user to try again."
+	run_user_step profile
 fi
 
 if command -v picom >/dev/null 2>&1; then
@@ -1778,19 +1793,14 @@ else
 	warn "Skipping optional desktop extras for $INSTALL_PROFILE profile."
 fi
 
-if install_recommended_profile; then
-	# Replaces ~/.bashrc with a link, keeping the previous file as a
-	# timestamped ~/.bashrc.bak.*, so this stays inside the recommended profile rather than
-	# running for a core install.
-	step_timer "mybash"
-	info "Installing the mybash shell configuration..."
-	if "$REPO_DIR/scripts/install-mybash"; then
-		ok "mybash shell configuration installed; open a new shell to pick it up."
-	else
-		warn "The mybash shell configuration was not installed; the default bash prompt remains."
-	fi
-
-fi
+# The rest of the account, by the install profile (lyona-user-setup.sh). mybash
+# replaces ~/.bashrc with a link, keeping the previous file as a timestamped
+# ~/.bashrc.bak.*, so it is not in the core profile.
+while IFS= read -r step <&3; do
+	[[ $step != profile ]] || continue
+	step_timer "Account: $step"
+	run_user_step "$step"
+done 3< <(lyona_user_steps "$INSTALL_PROFILE")
 
 step_timer "Terminal"
 terminal=""
@@ -1815,35 +1825,6 @@ fi
 # left where it is: it is the user's to remove.
 if [[ -x $HOME/.local/bin/herdr ]]; then
 	info "Herdr is no longer used: dwm-terminal opens tmux with DWM_TMUX=1. Remove ~/.local/bin/herdr when you no longer want it."
-fi
-
-if install_optional_profile && command -v xdg-user-dirs-update &>/dev/null; then
-	xdg-user-dirs-update
-fi
-
-if install_optional_profile; then
-	step_timer "Wallpapers"
-	mkdir -p "$HOME/Pictures"
-	if [ ! -d "$BG_DIR" ]; then
-		info "Downloading wallpapers..."
-		# Shallow, and without the repository itself: a full clone left ~139
-		# MiB of history sitting in the wallpaper folder for every tool that
-		# walks it, and nothing here ever pulls updates. Fetched beside it and
-		# moved in whole, so a failed download leaves no folder behind.
-		bg_tmp=
-		if bg_tmp=$(mktemp -d "$HOME/Pictures/.wallpapers.XXXXXX") &&
-			git -C "$bg_tmp" init --quiet &&
-			git -C "$bg_tmp" fetch --quiet --depth 1 "$WALLPAPERS_URL" "$WALLPAPERS_REF" 2>/dev/null &&
-			git -C "$bg_tmp" -c advice.detachedHead=false checkout --quiet FETCH_HEAD &&
-			rm -rf -- "$bg_tmp/.git" && mv -- "$bg_tmp" "$BG_DIR"; then
-			ok "Wallpapers downloaded to $BG_DIR"
-		else
-			[[ -z $bg_tmp ]] || rm -rf -- "$bg_tmp"
-			warn "Failed to download wallpapers. Add your own to $BG_DIR."
-		fi
-	else
-		ok "Wallpapers already present."
-	fi
 fi
 
 step_timer "Display manager"

@@ -10,6 +10,10 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Changed
 
+- The installer, the install images and the Raspberry Pi's first boot share one
+  copy of the account steps (`scripts/lyona-user-setup.sh`) and of the image's
+  last settings (`scripts/lyona-image-finish.sh`), and `install.sh` enables
+  Bluetooth and printing in an image itself (#625).
 - Administrator prompts, `sudo` and the login wait 30 seconds for a finger
   before the password prompt, not 10, when turned on in Settings >
   Fingerprint. A use that is already on keeps 10 seconds until it is turned
@@ -22,6 +26,29 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- dwm no longer crashes or stops in four cases (#625): `Super` + `Shift` + `J`
+  or `K` on a workspace with no window; a color in `themes.toml` that is not
+  one, which now keeps the last valid color and is named in the notification,
+  as other config mistakes are; a window property of an unexpected type; and
+  closing a window that had swallowed its terminal, once the monitor both were
+  on is gone. Unplugging a monitor with no windows on it now updates what dwm
+  tells the panel.
+- Setting up a Raspberry Pi cannot remove or take over a system account (#625).
+  The first boot and the install wizard refuse a user name the system uses
+  itself, such as `git` or `mail`, and an interrupted first boot removes only a
+  user it made.
+- The Raspberry Pi's first boot (#625) grows the filesystem also when it was
+  interrupted after growing the partition; goes on, with a warning, when the
+  card, the package keyring or the SSH host keys cannot be set up, instead of
+  leaving no user to log in with; offers **Start again** for a failure before
+  the questions too; and no longer builds programs the image already has.
+- The install wizard and the first boot ask for the keyboard layout before the
+  Wi-Fi passphrase, and the passphrase question names the layout (#625).
+- On the aarch64 install medium, the Arch Linux ARM mirrors with a valid
+  certificate are used over HTTPS and come first in their country (#625).
+- Interrupting `lyona-cachyos add-repos` puts `pacman.conf` back, and a run
+  that was killed is finished by the next one instead of being taken for a
+  complete setup (#625).
 - Network printers are found (#620). CUPS and Avahi were installed with the
   desktop but never enabled, so the printer tool found no driverless (IPP
   Everywhere, AirPrint) printer. The installer, the x86_64 and aarch64

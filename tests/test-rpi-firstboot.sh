@@ -11,8 +11,8 @@ set -euo pipefail
 # - applies the keymap, hostname, timezone, NTP and Wi-Fi country;
 # - creates the user in wheel, with the %wheel sudo rule, the password on
 #   chpasswd's stdin and in no process's arguments;
-# - installs lyona's per-user half as that user (mybash, user folders,
-#   install.sh's pinned wallpapers, make install-user, the first-login keys);
+# - installs lyona's per-user half as that user (the account's steps that
+#   install.sh runs too, make install-user, the first-login keys);
 # - writes the done marker and disables itself.
 # Then: a second start does nothing; an interrupted run's user is removed
 # before the questions; a cancelled question starts them again; a failed step
@@ -58,7 +58,7 @@ stub_log() { # NAME [EXIT]
 	chmod +x "$work/bin/$1"
 }
 for command in sfdisk partx resize2fs pacman-key ssh-keygen systemd-machine-id-setup \
-	localectl hostnamectl timedatectl userdel visudo loadkeys xdg-user-dirs-update chown sleep; do
+	localectl hostnamectl timedatectl visudo loadkeys xdg-user-dirs-update chown sleep; do
 	stub_log "$command"
 done
 # localectl also lists the keymaps the wizard checks the choice against.
@@ -86,8 +86,14 @@ printf 'useradd %s\n' "$*" >>"$STUB_DIR/calls.log"
 mkdir -p "$STUB_DIR/home/${*: -1}"
 printf '%s\n' "${*: -1}" >"$STUB_DIR/users"
 EOF
+cat >"$work/bin/userdel" <<'EOF'
+#!/bin/bash
+printf 'userdel %s\n' "$*" >>"$STUB_DIR/calls.log"
+rm -f "$STUB_DIR/users"
+EOF
 cat >"$work/bin/getent" <<'EOF'
 #!/bin/bash
+[[ $1 == passwd && $2 == git ]] && { echo 'git:x:970:970::/:/usr/bin/git-shell'; exit 0; }
 [[ $1 == passwd && -s $STUB_DIR/users ]] && grep -Fqx "$2" "$STUB_DIR/users" || exit 2
 printf '%s:x:1000:1000::%s:/bin/bash\n' "$2" "$STUB_DIR/home/$2"
 EOF
@@ -143,12 +149,12 @@ esac
 EOF
 chmod +x "$work/bin/gum"
 
-# The image's source: install.sh's wallpaper pins, the mybash script, the
+# The image's source: the account's steps, the mybash script, the
 # wizard's files, and the release stamp's commit.
 src=$work/src
 mkdir -p "$src/scripts" "$src/archiso/airootfs/root"
 cp "$wizard_dir"/lyona-{install,ui,nvidia,wifi}.sh "$src/archiso/airootfs/root/"
-grep -E '^WALLPAPERS_(URL|REF)=' "$repo/install.sh" >"$src/install.sh"
+stage_helpers checkout "$src/scripts" lyona-user-setup.sh
 printf '#!/bin/sh\necho mybash >>"$STUB_DIR/calls.log"\n' >"$src/scripts/install-mybash"
 printf '#!/bin/sh\necho "configure-build $*" >>"$STUB_DIR/calls.log"\n' >"$src/scripts/configure-build.sh"
 # lyona-reconcile-user: logged with the state directory it writes to;
@@ -156,9 +162,8 @@ printf '#!/bin/sh\necho "configure-build $*" >>"$STUB_DIR/calls.log"\n' >"$src/s
 printf '#!/bin/sh\necho "reconcile $* XDG_STATE_HOME=$XDG_STATE_HOME" >>"$STUB_DIR/calls.log"\n[ -z "${STUB_RECONCILE_FAIL:-}" ]\n' \
 	>"$src/scripts/lyona-reconcile-user"
 chmod +x "$src/scripts/install-mybash" "$src/scripts/configure-build.sh" "$src/scripts/lyona-reconcile-user"
-wallpapers_url=$(awk -F'"' '$1 == "WALLPAPERS_URL=" { print $2 }' "$repo/install.sh")
-wallpapers_ref=$(awk -F'"' '$1 == "WALLPAPERS_REF=" { print $2 }' "$repo/install.sh")
-[[ -n $wallpapers_url && -n $wallpapers_ref ]] || fail "install.sh's wallpaper pins were not found."
+# shellcheck source=scripts/lyona-user-setup.sh
+. "$repo/scripts/lyona-user-setup.sh"
 
 # A fresh first boot's state: the private root, /sys with a 32 GiB card and a
 # root partition of 6 GiB, and the answers.
@@ -236,21 +241,22 @@ called 'mybash'
 called 'xdg-user-dirs-update '
 [[ -f $home/Pictures/backgrounds/wallpaper.png && ! -e $home/Pictures/backgrounds/.git ]] ||
 	fail "the wallpapers were not put in ~/Pictures/backgrounds without their repository."
-grep -Eq "^git -C $home/Pictures/\.wallpapers\.[^ ]+ fetch --quiet --depth 1 $wallpapers_url $wallpapers_ref\$" \
-	"$work/calls.log" || fail "the wallpapers were not fetched from install.sh's pinned repository and commit."
-# Built first, as install.sh does: config.h from the defaults, make clean, make.
+grep -Eq "^git -C $home/Pictures/\.wallpapers\.[^ ]+ fetch --quiet --depth 1 $LYONA_WALLPAPERS_URL $LYONA_WALLPAPERS_REF\$" \
+	"$work/calls.log" || fail "the wallpapers were not fetched from the pinned repository and commit."
+# config.h and the TOML reader first; the image has the rest built (#625).
 called 'configure-build --non-interactive'
 called 'make clean'
-called 'make '
+called 'make lyona-toml'
+if grep -Eqx 'make ( *|all)' "$work/calls.log"; then fail "the first boot builds all of lyona again."; fi
 [[ $(grep -n '^configure-build ' "$work/calls.log" | cut -d: -f1) -lt $(grep -n '^make -C .* install-user ' "$work/calls.log" | cut -d: -f1) ]] ||
-	fail "lyona was not built before make install-user."
+	fail "config.h was not made before make install-user."
 called "make -C $home/.local/src/lyona install-user USER_HOME=$home OWNER=pi XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share XDG_STATE_HOME=$home/.local/state LYONA_SOURCE=iso LYONA_COMMIT=abc1234"
 grep -Eq "^runuser -u pi -- env -u DBUS_SESSION_BUS_ADDRESS HOME=$home USER=pi LOGNAME=pi make " "$work/calls.log" ||
 	fail "make install-user did not run as the user."
 # The image's profile recorded for the account, as the user, before make
 # install-user reads it back (found on the Pi 4: it was not recorded).
 called "reconcile --profile full XDG_STATE_HOME=$home/.local/state"
-grep -Eq "^runuser -u pi -- env -u DBUS_SESSION_BUS_ADDRESS HOME=$home USER=pi LOGNAME=pi .* $home/\.local/src/lyona/scripts/lyona-reconcile-user --profile full\$" \
+grep -Eq "^runuser -u pi -- env -u DBUS_SESSION_BUS_ADDRESS HOME=$home USER=pi LOGNAME=pi .* profile $home/\.local/src/lyona full\$" \
 	"$work/calls.log" || fail "the profile was not recorded as the user."
 [[ $(grep -n '^reconcile ' "$work/calls.log" | cut -d: -f1) -lt $(grep -n '^make -C .* install-user ' "$work/calls.log" | cut -d: -f1) ]] ||
 	fail "the profile was not recorded before make install-user."
@@ -277,7 +283,8 @@ printf '%s\n' $((67108864 - 1056768)) >"$work/sys/mmcblk0p2/size"
 standard_answers
 run || fail "the first boot failed on a full card: $(cat "$work/out.log")"
 not_called 'sfdisk'
-not_called 'resize2fs'
+# Its filesystem still: a run that stopped after sfdisk left it small (#625).
+called 'resize2fs /dev/mmcblk0p2'
 
 # --- An interrupted run: its user is removed, then the questions again ----------
 reset_case
@@ -290,6 +297,54 @@ called 'userdel -r pi'
 [[ $(grep -n '^userdel -r pi$' "$work/calls.log" | cut -d: -f1) -lt $(grep -n '^useradd ' "$work/calls.log" | cut -d: -f1) ]] ||
 	fail "the half-made user was not removed before the new one was created."
 [[ -e $work/root/var/lib/lyona/firstboot-done ]] || fail "the first boot after an interrupted one is not done."
+
+# --- Never a system account (#625) ----------------------------------------------
+# Recorded by an older image, or typed: neither removed nor taken.
+reset_case
+mkdir -p "$work/root/var/lib/lyona"
+printf 'git\n' >"$work/root/var/lib/lyona/firstboot-user"
+answers $'0\tGerman (de)' $'0\tgit' $'0\tpi' $'0\tsecret-pass-42' $'0\tsecret-pass-42' \
+	$'0\tlyona-pi' $'1\t' $'0\tEurope/Berlin' $'0\t'
+run || fail "the first boot failed on a system account's name: $(cat "$work/out.log")"
+not_called 'userdel'
+grep -Fq 'git is a name the system uses itself' "$work/out.log" || fail "a system account's name was not refused."
+called 'useradd -m -G wheel -s /bin/bash pi'
+out=$(env PATH="$work/bin:$PATH" STUB_DIR="$work" TERM=linux LYONA_FIRSTBOOT_LIB=1 LYONA_SRC="$src" \
+	LYONA_FIRSTBOOT_ROOT="$work/root" LOG_FILE="$work/log" \
+	bash -c '. "$1"; USERNAME=git PASSWORD=x; create_user || echo refused' bash "$firstboot" 2>&1)
+[[ $out == *refused* && ! -e $work/root/var/lib/lyona/firstboot-user ]] ||
+	fail "an existing account was recorded as the first boot's to remove: $out"
+
+# --- A failure before the questions (#625) -----------------------------------------
+# Of the machine's own state: warnings, and the user is still made.
+reset_case
+stub_log resize2fs 1
+stub_log pacman-key 1
+stub_log ssh-keygen 1
+standard_answers
+run || fail "the first boot stopped at a failed resize: $(cat "$work/out.log")"
+for text in 'root partition was not grown' 'package keyring was not made' 'SSH host keys were not made'; do
+	grep -Fq "$text" "$work/out.log" || fail "not warned: $text"$'\n'"$(cat "$work/out.log")"
+done
+called 'useradd -m -G wheel -s /bin/bash pi'
+[[ -e $work/root/var/lib/lyona/firstboot-done ]] || fail "the first boot is not done after a failed resize."
+stub_log resize2fs
+stub_log pacman-key
+stub_log ssh-keygen
+# Of anything else: the same choice as after the questions, not a dead console.
+reset_case
+mkdir -p "$work/root/var/lib/lyona/firstboot-user"
+printf 'x\n' >"$work/root/var/lib/lyona/firstboot-user/file"
+answers $'0\tPower off'
+run || :
+called 'systemctl poweroff'
+grep -Fq 'Setting up lyona failed.' "$work/out.log" || fail "an early failure was not shown: $(cat "$work/out.log")"
+
+# --- The keyboard before the Wi-Fi passphrase (#625) ---------------------------------
+for script in "$firstboot" "$wizard_dir/lyona-install.sh"; do
+	awk '/^(ask_questions|main)\(\) \{$/ { k = n = 0 } /^\t+ask_keymap$/ { k = NR } /^\t+require_network$/ { n = NR; if (k) ok = 1 }
+		END { exit !ok }' "$script" || fail "${script##*/} asks for the network before the keyboard."
+done
 
 # --- A cancelled question starts them again ---------------------------------------
 reset_case
@@ -329,7 +384,7 @@ not_called 'systemctl poweroff'
 reset_case
 standard_answers
 run STUB_RECONCILE_FAIL=1 || fail "a failed profile record failed the first boot."$'\n'"$(cat "$work/out.log")"
-grep -Fq 'The install profile was not recorded' "$work/out.log" ||
+grep -Fq "The account's defaults were not all reconciled" "$work/out.log" ||
 	fail "a failed profile record was not shown as a warning."$'\n'"$(cat "$work/out.log")"
 called "make -C $home/.local/src/lyona install-user USER_HOME=$home OWNER=pi XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share XDG_STATE_HOME=$home/.local/state LYONA_SOURCE=iso LYONA_COMMIT=abc1234"
 [[ -e $work/root/var/lib/lyona/firstboot-done ]] || fail "a failed profile record left the first boot not done."
@@ -365,6 +420,7 @@ profile=$work/root/etc/NetworkManager/system-connections/lyona-wifi.nmconnection
 [[ -f $profile && $(stat -c %a "$profile") == 600 ]] || fail "the Wi-Fi profile is missing or not mode 600."
 { grep -Fqx 'ssid=Home:Net' "$profile" && grep -Fqx 'psk=wifi-pass-123' "$profile"; } ||
 	fail "the Wi-Fi profile does not hold the network and its passphrase."
+grep -Fq 'Passphrase for Home:Net (keyboard: us)' "$work/gum.log" || fail "the passphrase question does not name the keyboard."
 called "nmcli connection load $profile"
 grep -Eq '^nmcli --wait 30 connection up uuid [0-9a-f-]{36}$' "$work/calls.log" || fail "the profile was not brought up."
 ! grep -Fq 'wifi-pass-123' "$work/calls.log" || fail "the Wi-Fi passphrase is in nmcli's arguments."

@@ -1670,17 +1670,7 @@ freeicon(Client *c)
 Atom
 getatomprop(Client *c, Atom prop)
 {
-	int di;
-	unsigned long dl;
-	unsigned char *p = NULL;
-	Atom da, atom = None;
-
-	if (XGetWindowProperty(dpy, c->cw.win, prop, 0L, sizeof atom, False, XA_ATOM,
-		&da, &di, &dl, &dl, &p) == Success && p) {
-		atom = *(Atom *)p;
-		XFree(p);
-	}
-	return atom;
+	return getwinatomprop(c->cw.win, prop);
 }
 
 int
@@ -1756,17 +1746,9 @@ setatomprop(Client *c, Atom prop, Atom atom, int enabled)
 Atom
 getwinatomprop(Window win, Atom prop)
 {
-	int di;
-	unsigned long dl;
-	unsigned char *p = NULL;
-	Atom da, atom = None;
+	Atom atom = None;
 
-	if (XGetWindowProperty(dpy, win, prop, 0L, sizeof atom, False, XA_ATOM,
-		&da, &di, &dl, &dl, &p) == Success && p) {
-		atom = *(Atom *)p;
-		XFree(p);
-	}
-	return atom;
+	return getwinatomproplist(win, prop, &atom, 1, NULL) ? atom : None;
 }
 
 #if SHOWWINICON
@@ -2484,6 +2466,9 @@ movemouse(const Arg *arg)
 void
 movestack(const Arg *arg) {
 	Client *c = NULL, *p = NULL, *pc = NULL, *i;
+
+	if (!selmon->sel)
+		return;
 
 	if(arg->i > 0) {
 
@@ -3983,11 +3968,21 @@ static const Key emergency_keys[] = {
 	{ MODKEY|ShiftMask, XK_q, quit,  { 0 },                      NULL },
 };
 
+/* Whether X knows the colour: "#rgb" to "#rrrrggggbbbb", or a name. */
+static int
+validcolor(const char *name)
+{
+	XColor color;
+
+	return XParseColor(dpy, DefaultColormap(dpy, screen), name, &color) != 0;
+}
+
 static const ConfigEnv configenv = {
 	configfuncs, LENGTH(configfuncs),
 	layouts, LENGTH(layouts),
 	LENGTH(tags), MODKEY,
 	emergency_keys, LENGTH(emergency_keys),
+	validcolor,
 };
 
 /* The colours and border width themes.toml gives, on the schemes and every
@@ -4016,6 +4011,7 @@ applyconfigtheme(const ConfigTheme *theme)
 		};
 		int i;
 		for (i = 0; i < 2; i++) {
+			/* NULL when X could not allocate one: the old colors stay. */
 			Clr *newscm = drw_scm_create(drw, new_clrs[i], 3);
 			if (newscm) {
 				drw_scm_free(drw, scheme[i], 3);
@@ -4273,7 +4269,8 @@ setup(void)
 		};
 		scheme = ecalloc(2, sizeof(Clr *));
 		for (i = 0; i < 2; i++)
-			scheme[i] = drw_scm_create(drw, init_clrs[i], 3);
+			if (!(scheme[i] = drw_scm_create(drw, init_clrs[i], 3)))
+				die("dwm: cannot allocate the built-in colors");
 	}
 
 	// updatebars();
@@ -4797,7 +4794,9 @@ unmanage(Client *c, int destroyed)
 		#endif
 		free(s->swallowing);
 		s->swallowing = NULL;
-		arrange(m);
+		/* Not c's monitor: it is the one the two were on when s swallowed
+		 * c, and may be gone by now. */
+		arrange(s->mon);
 		focus(NULL);
 		return;
 	}
@@ -5956,8 +5955,9 @@ updategeom(void)
 
 		for (i = nn; i < n; i++) {
 			for (m = mons; m && m->next; m = m->next);
+			/* Also without windows: what dwm publishes names it. */
+			dirty = 1;
 			while ((c = m->clients)) {
-				dirty = 1;
 				m->clients = c->next;
 				detachstack(c);
 				c->mon = mons;
