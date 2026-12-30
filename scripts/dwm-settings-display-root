@@ -95,7 +95,8 @@ run_setup() {
 	command -v runuser >/dev/null 2>&1 || die "runuser is unavailable"
 	copy=$(mktemp) || die "could not create a scratch file"
 	chmod 600 "$copy"
-	if ! runuser -u "$user" -- cat -- "$xauthority" >"$copy" 2>/dev/null; then
+	# Written by root's own cat: the user's process never holds root's copy open.
+	if ! runuser -u "$user" -- cat -- "$xauthority" 2>/dev/null | cat >"$copy"; then
 		# No authority file is a valid setup (xhost, a local server); the copy
 		# stays empty and X decides.
 		: >"$copy"

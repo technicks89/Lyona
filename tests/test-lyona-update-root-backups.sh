@@ -777,11 +777,29 @@ make_ran=$work/make-ran-it
 hostile_state=$home/'$(shell touch '$make_ran')'
 runuser -u "$user" -- mkdir -p "$hostile_state/lyona/updates"
 runuser -u "$user" -- cp "$tarball" "$hostile_state/lyona/updates/"
+# What each cat writes to: one run as another user must write to a pipe, never to
+# a file of root's.
+cat_log=/tmp/lyona-cat-calls
+install -m 0666 /dev/null "$cat_log"
+/usr/bin/cp -p /usr/bin/cat /usr/bin/cat.real
+# shellcheck disable=SC2016 # expanded by the stand-in cat
+printf '#!/bin/bash\nprintf "%%s %%s %%s\\n" "$(id -u)" "$(readlink /proc/$$/fd/1)" "$*" >>%s\nexec /usr/bin/cat.real "$@"\n' \
+	"$cat_log" >"$work/cat"
+install -m 0755 "$work/cat" /usr/bin/cat
+install_status=0
 run_helper install-unverified release "$hostile_state/lyona/updates/${tarball##*/}" "$sha" "$version" \
-	"$config_h" "$new_id" 3 >"$work/install.out" 2>&1 || {
-		tail -40 "$work/install.out" >&2
-		fail 'install-unverified release failed'
-	}
+	"$config_h" "$new_id" 3 >"$work/install.out" 2>&1 || install_status=$?
+/usr/bin/mv -f /usr/bin/cat.real /usr/bin/cat
+((install_status == 0)) || {
+	tail -40 "$work/install.out" >&2
+	fail 'install-unverified release failed'
+}
+for read_as_user in "${tarball##*/}" "${config_h##*/}" dwm.o dwm; do
+	grep -Eq "^[1-9][0-9]* pipe:\S+ -- .*/${read_as_user//./\\.}\$" "$cat_log" ||
+		fail "$read_as_user was not read through a pipe as its owner: $(cat "$cat_log")"
+done
+! grep -E '^[1-9][0-9]* /\S* -- ' "$cat_log" || fail "a user's process held a copy of root's open for writing"
+rm -f "$cat_log"
 [[ ! -e $make_ran ]] || fail "the name of the user's state folder was run as a command by root's make"
 grep -q succeeded "$hostile_state/lyona/update.log" || fail 'the install was not logged in the state folder used'
 

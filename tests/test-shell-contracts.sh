@@ -329,6 +329,19 @@ if grep -q 'HOME="$home"' "$repo/scripts/dwm-settings-display-root"; then
 	fail 'dwm-settings-display-root still gives the setup the user'"'"'s HOME'
 fi
 
+# What a root helper reads as another user goes through a pipe to root's own
+# cat: with "runuser ... cat >FILE" that user's process holds root's file open
+# for writing, past the check made on it.
+copies=0
+for root_helper in lyona-update-root dwm-settings-display-root dwm-system-health-root dwm-settings-fingerprint-root; do
+	grep -E '(runuser|setpriv).* cat -- ' "$repo/scripts/$root_helper" >"$work/user-reads" || continue
+	copies=$((copies + $(wc -l <"$work/user-reads")))
+	if grep -Ev '\| cat >"' "$work/user-reads"; then
+		fail "$root_helper gives another user's process a file of root's to write"
+	fi
+done
+[ "$copies" -ge 5 ] || fail "only $copies reads as another user were found in the root helpers (the extraction missed them)"
+
 # Sync Sprint 16 R16-46: one root-helper lookup, in the installed prefix only.
 # No script lists other prefixes, and the lookup derives PREFIX/libexec/lyona
 # from the caller's PREFIX/bin, or from the installed command on PATH when run
