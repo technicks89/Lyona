@@ -104,6 +104,15 @@ repos_configured() {
 		! command grep -Fxq -- "Server = $BOOTSTRAP_SERVER" "$pacman_conf"
 }
 
+# pacman.conf becomes SOURCE whole or not at all: written beside it, then renamed
+# over it, so a failed write leaves the file it had (#625).
+replace_pacman_conf() { # SOURCE
+	local staged=$pacman_conf.lyona-new
+	run_root install -m 0644 "$1" "$staged" && run_root mv -fT -- "$staged" "$pacman_conf" && return 0
+	run_root rm -f -- "$staged"
+	return 1
+}
+
 # While pacman.conf is half changed, Ctrl-C, a closed terminal or a stop puts
 # BACKUP back before this ends (#625).
 restore_if_interrupted() { # BACKUP
@@ -114,8 +123,11 @@ restore_if_interrupted() { # BACKUP
 }
 restore_interrupted() { # STATUS
 	trap '' HUP INT TERM
-	run_root install -m 0644 "$interrupted_backup" "$pacman_conf" &&
+	if replace_pacman_conf "$interrupted_backup"; then
 		err "Interrupted; restored $pacman_conf from $interrupted_backup."
+	else
+		err "Interrupted, and $pacman_conf could not be restored; its copy is $interrupted_backup."
+	fi
 	exit "$1"
 }
 
@@ -521,8 +533,9 @@ add_repos() {
 		info "An earlier setup was interrupted; starting it again."
 		without_cachyos_repos | run_root install -m 0644 /dev/stdin "$backup" || return 1
 		restore_if_interrupted "$backup"
-		run_root install -m 0644 "$backup" "$pacman_conf" || {
+		replace_pacman_conf "$backup" || {
 			trap - HUP INT TERM
+			err "Could not write $pacman_conf, which was left as it was; a copy without the unfinished setup is $backup."
 			return 1
 		}
 		trap - HUP INT TERM
