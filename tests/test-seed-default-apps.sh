@@ -317,12 +317,16 @@ rm -f "$work/bin/ln"
 grep -Eq '^	mapfile -t batch_optional < <\(dwm_collect_packages browser media ' "$repo/install.sh" ||
 	fail 'install.sh does not install the media profile with the other packages'
 # shellcheck disable=SC2016 # matching install.sh's literal text, not expanding it
-media_line=$(grep -nF 'if ! dwm_install_batch "${batch_flags[@]}" batch_required batch_optional; then' "$repo/install.sh" | head -n 1 | cut -d: -f1)
-# The seed and the AppImage handler run in lyona-reconcile-user (#273): the
-# first call of it in install.sh is where they happen.
-seed_line=$(grep -n 'scripts/lyona-reconcile-user" --profile' "$repo/install.sh" | head -n 1 | cut -d: -f1)
+media_line=$(grep -nF 'if ! dwm_install_batch "${batch_flags[@]}" batch_required batch_optional; then' "$repo/install.sh" | head -n 1 | cut -d: -f1) || :
+# The seed and the AppImage handler run in lyona-reconcile-user (#273), the
+# profile step of the account's setup (lyona-user-setup.sh, #625): the first
+# run of that step in install.sh is where they happen.
+# shellcheck disable=SC2016 # matching the script's literal text, not expanding it
+grep -Fq 'profile) "$2/scripts/lyona-reconcile-user" --profile "$3" ;;' "$repo/scripts/lyona-user-setup.sh" ||
+	fail 'the profile step does not run lyona-reconcile-user'
+seed_line=$(grep -nE '^[[:space:]]+run_user_step profile$' "$repo/install.sh" | head -n 1 | cut -d: -f1) || :
 # shellcheck disable=SC2016 # matching install.sh's literal text, not expanding it
-gearlever_line=$(grep -n 'if "$REPO_DIR/scripts/install-gearlever"; then' "$repo/install.sh" | head -n 1 | cut -d: -f1)
+gearlever_line=$(grep -n 'if "$REPO_DIR/scripts/install-gearlever"; then' "$repo/install.sh" | head -n 1 | cut -d: -f1) || :
 [[ -n $media_line && -n $seed_line && -n $gearlever_line ]] ||
 	fail 'install.sh no longer installs media, seeds defaults and sets up Gear Lever'
 ((media_line < seed_line && seed_line < gearlever_line)) ||
