@@ -192,7 +192,44 @@ start_operation_log() {
 	command -v tee >/dev/null 2>&1 || return 0
 	(umask 077 && : >"$log_file") 2>/dev/null || return 0
 	printf '%s %s started\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$operation" >>"$log_file" 2>/dev/null || return 0
-	exec > >(tee -a "$log_file") 2> >(tee -a "$log_file" >&2)
+	# Without the lock (take_update_lock): tee lives as long as anything writes
+	# to it, which a restarted Quickshell may.
+	exec > >(exec 9>&- && exec tee -a "$log_file") 2> >(exec 9>&- && exec tee -a "$log_file" >&2)
+}
+
+# One apply or rollback at a time (#627): two would unpack into the same folder
+# and restore over each other. Taken before the status file and the log are
+# touched, so a second one never replaces the first one's. File descriptor 9
+# holds it, and is closed (9>&-) for what may outlive this run: a restarted
+# Quickshell would hold the lock for as long as it runs.
+take_update_lock() {
+	command -v flock >/dev/null 2>&1 || return 0
+	mkdir -p -- "$state_home/lyona" 2>/dev/null || :
+	if ! { exec 9>>"$state_home/lyona/update.lock"; } 2>/dev/null; then
+		warn "could not open $state_home/lyona/update.lock; not checking for another update"
+		return 0
+	fi
+	flock -n 9 || die "another update or rollback is running; try again when it has finished"
+}
+
+# What earlier updates that failed or were not confirmed left in the updates
+# area (#627): unpacked releases, about 100 MB each once built, downloads and
+# partial files. VERSION's own are kept, and so are the files named after it.
+prune_staged_updates() { # VERSION [FILE...]
+	local version=$1 entry name kept
+	shift
+	for entry in "$updates_root"/* "$updates_root"/.lyona-*; do
+		[[ -e $entry && ! -L $entry ]] || continue
+		for kept in "$@"; do
+			[[ -z $kept || ! $entry -ef $kept ]] || continue 2
+		done
+		name=${entry##*/}
+		case $name in
+		"$version" | "lyona-$version.tar.gz" | "lyona-$version.sigstore.json") ;;
+		lyona-*.tar.gz | lyona-*.sigstore.json | .lyona-*) [[ ! -f $entry ]] || rm -f -- "$entry" ;;
+		*) ! { [[ -d $entry ]] && valid_version "$name"; } || rm -rf -- "$entry" ;;
+		esac
+	done
 }
 
 # Set as an EXIT trap by cmd_apply/cmd_rollback once they have real work to
@@ -201,6 +238,10 @@ start_operation_log() {
 # status_written) even though it fires from die()'s exit, several call
 # frames below where they were declared -- there is no need to thread them
 # through explicitly.
+# The backup of this run, while the system install it was made for has not
+# begun: useless to a rollback, which would pick it first (#627). Set by
+# cmd_apply just before the privileged step.
+unused_backup_dir=
 report_status_failure() {
 	# install_verify_exit_status: set by lyona-install-verify.sh's own trap
 	# chaining when it is sourced mid-apply/rollback, since $? by the time this
@@ -208,6 +249,11 @@ report_status_failure() {
 	# actually triggered the trap. Falls back to $? directly when this fires
 	# as the sole EXIT trap (a failure before the library is ever sourced).
 	local exit_status=${install_verify_exit_status:-$?}
+	# Only for die's 1 and a cancel's 4. After a signal the privileged step may
+	# have gone on, and its backup is then the way back.
+	if [[ -n $unused_backup_dir && $exit_status =~ ^[14]$ ]]; then
+		rm -rf -- "$unused_backup_dir"
+	fi
 	[[ ${status_written:-false} == true ]] && return 0
 	# The reason die() gave, when it was die() that ended the run; the phase's
 	# own text only for an exit nothing explained (#333).
@@ -514,7 +560,9 @@ resolve_release() {
 		[[ -n $release_commit ]] || release_commit=unknown
 	fi
 
-	save_cache "$requested_channel" 2>/dev/null || :
+	# Not without the checksum (#627): apply refuses such a release, and a
+	# lookup that failed once would be remembered until the cache expires.
+	[[ $release_checksum == unknown ]] || save_cache "$requested_channel" 2>/dev/null || :
 	return 0
 }
 
@@ -653,8 +701,14 @@ trusted_root_helper() {
 # say "Not authorized" before the sudo prompt. sudo asks on the SSH terminal.
 privileged_optional=false
 ssh_sudo_noted=false
+# What the sudo prompt says is about to happen, as the polkit dialog does, and
+# whether it is asked even when sudo remembers the password (#627): an
+# unverified or older release is approved for itself.
+privileged_what=
+privileged_ask_again=false
 run_privileged() {
 	local helper pkexec_status=0
+	local -a sudo_options=()
 	helper=$(trusted_root_helper) || die "trusted privileged update helper is unavailable"
 	if [[ -n ${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-} ]]; then
 		if [[ ${ssh_sudo_noted:-false} != true ]]; then
@@ -685,7 +739,10 @@ run_privileged() {
 	if ! [[ -t 0 ]] && ! sudo -n true 2>/dev/null; then
 		optional_privileged_unavailable "authorization is needed and there is no polkit agent or terminal to ask on; run lyona-update from a terminal" || return 4
 	fi
-	sudo "$helper" "$@"
+	[[ -z ${privileged_what:-} ]] || sudo_options+=(-p "$privileged_what
+[sudo] password for %p: ")
+	[[ ${privileged_ask_again:-false} != true || ! -t 0 ]] || sudo_options+=(-k)
+	sudo "${sudo_options[@]}" "$helper" "$@"
 }
 
 # The step cannot be authorized at all: the end of the update, or, for an
@@ -823,8 +880,7 @@ check_release_packages() {
 # this is the one place an update installs packages (the exception to S12-11,
 # decided with the maintainer on 2026-12-10). After the update is confirmed,
 # through the root helper, which installs only these packages, on their own
-# prompt; then the staged tree is built again, so it has lyona-upgrade-all as
-# the root helper's build will, and the installed files match it. Best effort:
+# prompt; the root helper's build then has lyona-upgrade-all. Best effort:
 # refused, or pacman failing, leaves the warning, and the update goes on
 # without lyona-upgrade-all, as before.
 # Arguments: STAGING_DIR.
@@ -837,6 +893,7 @@ install_upgrade_all_packages() {
 	write_status "$status_phase" "$status_detail" "$status_target" pending ''
 	warn "$status_detail: $upgrade_all_missing"
 	privileged_optional=true
+	privileged_what="Install lyona-upgrade-all's build packages: $upgrade_all_missing"
 	run_privileged install-build-packages "${packages[@]}" || status=$?
 	privileged_optional=false
 	if ((status != 0)); then
@@ -856,11 +913,6 @@ install_upgrade_all_packages() {
 		return 0
 	fi
 	upgrade_all_missing='' upgrade_all_note=''
-	status_phase=building status_detail="Building lyona-upgrade-all"
-	write_status "$status_phase" "$status_detail" "$status_target" pending ''
-	warn "$status_detail"
-	staging_make -C "$staging" all ||
-		die "lyona-upgrade-all failed to build for $requested_version; the live install is untouched"
 }
 
 # Arguments: MAP GROUP.... Prints the named groups' packages that are not
@@ -998,6 +1050,7 @@ cmd_apply() {
 		[[ -f $bundle_path && ! -L $bundle_path ]] || die "signature bundle not found: $bundle_path"
 	fi
 
+	take_update_lock
 	local status_phase=downloading status_detail='Preparing to apply' status_target='' status_written=false status_quiet=false
 	local status_operation=apply
 	trap report_status_failure EXIT
@@ -1106,6 +1159,7 @@ cmd_apply() {
 	status_detail="Unpacking lyona-$requested_version.tar.gz"
 	write_status "$status_phase" "$status_detail" "$status_target" pending ''
 	staging_dir=$updates_root/$requested_version
+	prune_staged_updates "$requested_version" "$file_path" "$bundle_path"
 	rm -rf "$staging_dir"
 	mkdir -p "$staging_dir"
 	if ! tar -xzf "$tarball" -C "$staging_dir" --strip-components=1; then
@@ -1163,7 +1217,10 @@ cmd_apply() {
 	if ! staging_make -C "$staging_dir" clean >/dev/null; then
 		die "failed to clean the staging tree"
 	fi
-	if ! staging_make -C "$staging_dir" all; then
+	# Without lyona-upgrade-all (#627): it takes longer than the rest together,
+	# minutes on a Raspberry Pi, and the root helper compiles it again from its
+	# own verified copy, before it touches the system.
+	if ! staging_make -C "$staging_dir" WITH_UPGRADE_ALL=no all; then
 		[[ -z $live_config_h ]] ||
 			warn "this build used $live_config_h; if $requested_version added compile-time options, merge them in from its config.def.h"
 		die "build failed for $requested_version; the live install is untouched"
@@ -1206,8 +1263,18 @@ cmd_apply() {
 
 	install_upgrade_all_packages "$staging_dir"
 
+	# What the root helper's build will do about lyona-upgrade-all, for
+	# verify_install: a release from before #569 has none to look for.
+	local upgrade_all_expected=unknown
+	if grep -q '^upgrade-all-if-headers:' "$staging_dir/Makefile"; then
+		upgrade_all_expected=installed
+		# Not by this shell's WITH_UPGRADE_ALL, which pkexec and sudo drop.
+		[[ -z $upgrade_all_missing ]] || upgrade_all_expected=absent
+	fi
+	# The system files are root's to back up (its own half, below).
 	# shellcheck source=scripts/lyona-install-verify.sh
-	LYONA_INSTALL_REPO_DIR=$staging_dir . "$lyona_lib/lyona-install-verify.sh"
+	LYONA_INSTALL_REPO_DIR=$staging_dir LYONA_INSTALL_UPGRADE_ALL=$upgrade_all_expected \
+		LYONA_INSTALL_BACKUP_SYSTEM=0 . "$lyona_lib/lyona-install-verify.sh"
 	prepare_expected_files
 
 	status_phase=installing status_detail='Backing up the live installation'
@@ -1217,6 +1284,7 @@ cmd_apply() {
 	# The same id names the privileged helper's own copy of the system files,
 	# which it takes, as root, just before installing (Sync Sprint 12 S12-01).
 	local backup_id=${backup_dir##*/}
+	unused_backup_dir=$backup_dir
 
 	# A verified release is installed on the routine prompt, where the root
 	# helper checks the signature again; anything else on its own, explicit
@@ -1229,19 +1297,28 @@ cmd_apply() {
 		install_subcommand=install-downgrade
 		status_detail="Installing $requested_version, OLDER than the installed $installed_version (authentication required)"
 		warn "$requested_version is older than the installed $installed_version; the next prompt asks to install an OLDER release"
+		privileged_what="Install lyona $requested_version, which is OLDER than the installed $installed_version"
+		privileged_ask_again=true
 	else
 		status_detail="Installing $requested_version (authentication required)"
+		privileged_what="Install lyona $requested_version"
 	fi
 	write_status "$status_phase" "$status_detail" "$status_target" pending ''
 	warn "$status_detail"
 	if [[ $signature_verified == true ]]; then
 		run_privileged "$install_subcommand" release "$tarball" "$checksum" "$requested_version" "$config_h_arg" \
-			"$backup_id" "$bundle_path" || privileged_status=$?
+			"$backup_id" "$bundle_path" "$keep_backups" || privileged_status=$?
 	else
+		privileged_what="Install lyona $requested_version, which is NOT VERIFIED: its signature was not checked"
+		privileged_ask_again=true
 		warn "$requested_version's signature was not checked; the next prompt asks to install an UNVERIFIED update"
-		run_privileged install-unverified release "$tarball" "$checksum" "$requested_version" "$config_h_arg" "$backup_id" ||
+		run_privileged install-unverified release "$tarball" "$checksum" "$requested_version" "$config_h_arg" "$backup_id" "$keep_backups" ||
 			privileged_status=$?
 	fi
+	# Only the helper's own refusal (1) is known to come before it writes.
+	((privileged_status == 1)) || unused_backup_dir=
+	# Ended by a signal: how far it got is unknown, as for a part-way install.
+	((privileged_status < 128)) || privileged_status=3
 	# The helper exits 3 once install-system has begun writing (#333): the live
 	# install may now mix two releases, and only the backup it took first puts
 	# that right.
@@ -1252,7 +1329,7 @@ cmd_apply() {
 	fi
 	if ! make -C "$staging_dir" install-user \
 		USER_HOME="$HOME" OWNER="$(id -un)" \
-		XDG_CONFIG_HOME="$config_home" XDG_DATA_HOME="$data_home" XDG_STATE_HOME="$state_home"; then
+		XDG_CONFIG_HOME="$config_home" XDG_DATA_HOME="$data_home" XDG_STATE_HOME="$state_home" 9>&-; then
 		die "the user-level install step failed after the system files were already updated; run lyona-update rollback"
 	fi
 
@@ -1264,7 +1341,7 @@ cmd_apply() {
 	status_phase=restarting status_detail='Restarting Quickshell'
 	write_status "$status_phase" "$status_detail" "$status_target" pending ''
 	warn "$status_detail"
-	runtime_verify 1 || warn "runtime validation reported a problem; see above"
+	runtime_verify 1 9>&- || warn "runtime validation reported a problem; see above"
 
 	prune_backups
 	# The staged tree, the tarball and the signature bundles are not needed once
@@ -1350,6 +1427,10 @@ verify_backup_checksums() {
 	[[ -f $sums_file && ! -L $sums_file ]] || die "backup has no checksum manifest: $backup_dir"
 	for archive in "$backup_dir"/*.tar; do
 		[[ -f $archive ]] || continue
+		# Backups from before #627 have a copy of the system files here, which a
+		# rollback never reads (root restores its own): damage to it is no reason
+		# to refuse one.
+		[[ ${archive##*/} != system-files.tar ]] || continue
 		(cd "$backup_dir" && sha256sum --quiet --check <(grep -F "$(basename "$archive")" SHA256SUMS)) ||
 			die "backup checksum verification failed: $archive"
 	done
@@ -1443,6 +1524,8 @@ cmd_rollback() {
 		return 0
 	fi
 
+	# Before the backup is chosen: a running update may be making the newest one.
+	take_update_lock
 	if [[ -z $backup_id ]]; then
 		backup_id=$(list_backup_ids | head -n1)
 		[[ -n $backup_id ]] || die "no backups are available"
@@ -1517,6 +1600,7 @@ cmd_rollback() {
 	warn "restoring system files (this step requires authentication)"
 	# System files come from the privileged helper's own root-held copy, named by
 	# id; this directory only holds the user-side trees.
+	privileged_what="Restore the lyona backup $backup_id"
 	run_privileged restore-system "$backup_id" ||
 		die "the privileged restore step failed or was declined"
 
@@ -1540,8 +1624,8 @@ cmd_rollback() {
 		# restored release's by now: one before beta.7 has no start-quickshell,
 		# and its restart-quickshell starts a shell when none runs.
 		if [[ -n $stopped_quickshell ]] &&
-			! "$script_dir/dwm-quickshell-controlcenter" action start-quickshell >/dev/null 2>&1 &&
-			! "$script_dir/dwm-quickshell-controlcenter" action restart-quickshell >/dev/null 2>&1; then
+			! "$script_dir/dwm-quickshell-controlcenter" action start-quickshell >/dev/null 2>&1 9>&- &&
+			! "$script_dir/dwm-quickshell-controlcenter" action restart-quickshell >/dev/null 2>&1 9>&-; then
 			warn 'Quickshell did not start again; log out and back in to start it.'
 			rollback_note="Quickshell did not start again; log out and back in to start it.${rollback_note:+ $rollback_note}"
 		fi
@@ -1585,7 +1669,7 @@ cmd_rollback() {
 	if [[ -z ${DISPLAY:-} ]]; then
 		printf 'Log in now to start using %s.\n' "${restored_version:-the restored version}"
 	else
-		runtime_verify 1 || warn "runtime validation reported a problem; see above"
+		runtime_verify 1 9>&- || warn "runtime validation reported a problem; see above"
 	fi
 
 	status_written=true

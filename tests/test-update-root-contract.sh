@@ -75,4 +75,45 @@ for key in LYONA_PREFIX LYONA_MANPREFIX LYONA_DATADIR LYONA_XSESSIONSDIR; do
 	grep -Fq "'$key=%s" "$repo/Makefile" || fail "stamp-system no longer writes $key, which the helper reads"
 done
 
+# What the user's half reads (#627): the installed lyona-update and its library
+# build, install and check the new tree the same way. Taken from the same tag.
+for part in lyona-update lyona-install-verify.sh; do
+	if [ -z "$tag" ] || ! git -C "$repo" show "$tag:scripts/$part" >"$work/previous-$part" 2>/dev/null; then
+		cp "$repo/scripts/$part" "$work/previous-$part"
+	fi
+done
+library=$work/previous-lyona-install-verify.sh
+# shellcheck disable=SC2016 # make expressions, as the library writes them
+grep -o "@printf \"%s.n\" \$([A-Z_]*)" "$library" | sed 's/^.* //' | sort -u >"$work/exprs"
+[ "$(wc -l <"$work/exprs")" -ge 6 ] || fail 'the library reads too few Makefile lists (the extraction missed them)'
+while IFS= read -r expr; do
+	[ -n "$(make_values "$expr" 2>/dev/null | tr -d '[:space:]')" ] ||
+		fail "the tree's Makefile expands $expr to nothing, which the installed lyona-update checks"
+	# shellcheck disable=SC2016 # the variable's name, in the document
+	name=$(printf '%s' "$expr" | tr -d '$()')
+	sed -n '/^\*\*The release-tree contract/,/^Default user locations/p' "$repo/SPEC.md" | grep -Fq "\`$name\`" ||
+		fail "SPEC.md's release-tree contract does not name $name"
+done <"$work/exprs"
+for target in all clean install-user; do
+	make -n -C "$repo" "$target" USER_HOME="$work" OWNER="$(id -un)" >/dev/null 2>"$work/make.err" ||
+		fail "the tree has no $target target: $(head -3 "$work/make.err")"
+done
+# The files both read by name.
+for file in config.mk config.def.h dwm.1 dwm.desktop config/themes.toml config/quickshell/shell.qml \
+	assets/cursors/Capitaine-Cursors assets/cursors/COPYING scripts/dwm-packages.sh \
+	scripts/configure-build.sh lyona-upgrade-all/lyona-upgrade-all.1; do
+	[ -e "$repo/$file" ] || fail "the tree lacks $file, which the installed lyona-update reads"
+done
+# shellcheck disable=SC2016 # expanded by the inner bash
+for group in build runtime desktop system-management terminal build-upgrade-all; do
+	grep -Eq "(dwm_packages|missing_packages).*[[:space:]]$group([[:space:])\"]|\$)" "$work/previous-lyona-update" || continue
+	bash -c '. "$1" && [ -n "$(dwm_packages arch "$2")" ]' bash "$repo/scripts/dwm-packages.sh" "$group" ||
+		fail "scripts/dwm-packages.sh has no $group group, which the installed lyona-update reads"
+done
+for binary in dwm lyona-toml dwm-xwatch; do
+	grep -Eq "repo_dir/$binary\"" "$library" || continue
+	make -pqn -C "$repo" all 2>/dev/null | grep -Eq "^all:(.* )?$binary( |\$)" ||
+		fail "make all does not build $binary, which the installed lyona-update checks"
+done
+
 printf 'Update root helper contract: PASS\n'

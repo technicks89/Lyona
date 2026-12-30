@@ -242,7 +242,8 @@ offline file you vouch for with `--sha256`, is installed on its digest alone,
 says so, and asks through a different prompt: "...install a lyona update whose
 signature was NOT verified". Approve either only for an update you started, and
 that one only for a file you checked yourself.
-7. Verify every installed file matches what was staged.
+7. Verify every installed file matches what was staged, and that the installed
+   `lyona-upgrade-all` is this release's: only the privileged step compiles it.
 8. Rewrite the provenance record (`/etc/lyona-release`,
    `$XDG_STATE_HOME/lyona/install.state`) — last, and only after step 7
    succeeds, so an interrupted update never claims success.
@@ -250,7 +251,9 @@ that one only for a file you checked yourself.
    session restart.
 
 Declining the privileged-step confirmation, or a build failure, leaves the
-live install completely untouched and exits non-zero. Should the system install
+live install completely untouched, removes the backup it had made, and exits
+non-zero. Only one update or rollback runs at a time; a second one stops and
+says so. Should the system install
 itself stop part-way (a full disk, say), the update says so, names the backup
 it took first, and tells you to run `lyona-update rollback`, which restores the
 release installed before. Whatever the failure, its reason is what the progress
@@ -272,6 +275,23 @@ before it:
 sudo pacman -S --needed wireless-regdb iw xorg-xmessage
 ```
 
+### The login screen, boot splash and Raspberry Pi boot files
+
+An update also brings these to the new release, where they are installed:
+
+- the login screen: `/etc/lightdm/lightdm.conf`,
+  `/etc/lightdm/slick-greeter.conf` and lyona's pictures in
+  `/usr/share/pixmaps`
+- the boot splash: `/usr/share/plymouth/themes/lyona/` and
+  `/etc/plymouth/plymouthd.conf`. A new one shows after the next kernel update,
+  or after `sudo mkinitcpio -P`.
+- on a Raspberry Pi: `/boot/lyona.txt`. Your own settings belong in
+  `/boot/custom.txt`, which lyona never changes.
+
+A file you have changed is kept, and the update's log names it ("Keeping ...").
+A rollback puts the old files back, but also keeps one you changed since the
+update.
+
 ### Watching an update
 
 An apply takes a few minutes and restarts Quickshell part way through, so the
@@ -285,8 +305,9 @@ progress is shown outside Settings and survives that restart:
   itself after 20 seconds, a failed one never does. Click it to bring the popup
   back. When the shell restarts mid-update, both reappear on their own, still
   in progress or showing how it ended. A shell that starts up more than ten
-  minutes after an update ended does not show it, and neither does one left
-  "in progress" for over an hour by a crash.
+  minutes after an update ended does not show it. An update left "in progress"
+  by a crash or a power loss counts as unfinished after an hour: Settings ->
+  System says so, and you can update or roll back again.
 - A **notification** reports how an update or rollback ended. A failure is
   critical and names the log; declining the confirmation prompt is not
   treated as a failure and sends nothing.
@@ -295,6 +316,8 @@ progress is shown outside Settings and survives that restart:
   with no notification. Dismissing the dialog cancels from a terminal too.
   Started from a terminal, `lyona-update` asks for your password with `sudo`
   only when polkit could not authorize at all: no agent to ask, or not allowed.
+  That prompt names what you approve, and for a release that is older or not
+  verified it always asks for the password.
 - **Over SSH**, `lyona-update` asks with `sudo` from the start, since polkit
   does not authorize an SSH login (#609). Its runtime check is deferred: it
   does not restart the desktop's Quickshell, and it says
@@ -303,7 +326,8 @@ progress is shown outside Settings and survives that restart:
 - **Settings -> System** shows how the last update or rollback ended, its
   reason when it failed or was cancelled, for a day after it.
 - A successful update removes what it downloaded and built under
-  `~/.local/state/lyona/updates`; a failed one leaves it there, to look into.
+  `~/.local/state/lyona/updates`; a failed one leaves it there, to look into,
+  until the next update of another version removes it.
   Rollback uses the backups, not these files.
 - **View log** in the popup, or **View update log** under Settings -> System,
   shows the last 64 KiB of `$XDG_STATE_HOME/lyona/update.log`. Each apply or
@@ -413,10 +437,12 @@ files, which the privileged helper copies as root, just before installing, into
 `/var/lib/lyona/backups/<id>/`, readable only by root. A rollback restores the
 system files from that root-only copy and never from anything in your home
 directory, so nothing another program running as you could have changed is ever
-installed as root. The helper keeps the newest 5 system backups. The system
-half holds the commands, the privileged helpers, `PREFIX/lib/lyona` and
+installed as root. Both halves are kept for the newest 5 backups, or as many as
+`keep_backups` in `~/.config/lyona/update.conf` says (`0` keeps them all). The
+system half holds the commands, the privileged helpers, `PREFIX/lib/lyona` and
 `PREFIX/share/lyona` whole, the polkit actions, the cursor and GTK themes, the
-man page, the session file and `/etc/lyona-release`; a rollback puts them all
+man page, the session file, the GRUB theme, the autorandr hooks, the systemd
+units and `/etc/lyona-release`; a rollback puts them all
 back, and restores your install record
 (`~/.local/state/lyona/install.state`) with them, so a regression in the shared
 code is undone too (#324). The backup also lists the managed files the update
@@ -428,6 +454,9 @@ the backup holds one, replace the current ones, so nothing a newer version added
 is left behind. An older backup's data directory still holds that version's
 session scripts and defaults, which the restored version needs; the next update
 removes them again.
+
+A rollback that fails part way, on a full disk for example, puts the system
+files back as they were before it.
 
 It refuses to restore a backup whose checksums do not match, or one taken against
 a different install environment (prefix, config, or data directory) than the one

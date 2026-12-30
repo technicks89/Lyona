@@ -92,6 +92,9 @@ Scope {
     property bool popupClosed: false
     readonly property int recentOutcomeMs: 10 * 60 * 1000
     readonly property int stalePendingMs: 60 * 60 * 1000
+    // An update or rollback this shell started is still running, however old
+    // its last status is (a password prompt nobody answered).
+    readonly property bool actionRunning: applyProcess.running || rollbackProcess.running
 
     // The last 64 KiB of the log lyona-update writes for apply and rollback.
     // Bounded on the reading side so a huge build log cannot balloon the shell.
@@ -366,6 +369,25 @@ Scope {
         if (!validProtocol) return;
         const ageMs = root.statusAgeMs(timestamp);
 
+        pendingExpiry.stop();
+        if (outcome === "pending" && ageMs > root.stalePendingMs && !root.actionRunning) {
+            // Left behind by a crash or a power loss: nothing is running, and
+            // busy would refuse every update and rollback for good (#627). If
+            // one does run, lyona-update refuses the second.
+            root.busy = false;
+            root.actionSucceeded = false;
+            root.actionCancelled = false;
+            root.lastOperation = operation;
+            root.markOutcome(ageMs);
+            root.phase = "idle";
+            root.progressDetail = "";
+            root.outcomeNote = "";
+            root.outcomeMessage = operation === "rollback"
+                ? "The last rollback did not finish" : "The last update did not finish";
+            root.progressShown = false;
+            return;
+        }
+
         if (outcome === "pending") {
             root.busy = true;
             // The running operation's own, not the last one's: an update
@@ -373,9 +395,10 @@ Scope {
             root.lastOperation = operation;
             root.phase = phaseValue.length > 0 ? phaseValue : "idle";
             root.progressDetail = phaseDetail;
-            // An update that is genuinely running writes a new status every
-            // few seconds; one this old was left behind by a crash.
-            root.progressShown = ageMs <= root.stalePendingMs;
+            root.progressShown = true;
+            // Judged again once it would be too old, in a shell left open.
+            pendingExpiry.interval = Math.max(1000, root.stalePendingMs - ageMs + 1000);
+            pendingExpiry.restart();
             return;
         }
 
@@ -402,7 +425,10 @@ Scope {
         // already done.
         root.progressShown = ageMs <= root.recentOutcomeMs && !root.beforeThisSession(timestamp);
         root.popupClosed = false;
-        if (outcome === "succeeded") Qt.callLater(root.refresh);
+        // The channel is asked again only right after an update: the file keeps
+        // its last success, and at login check_on_login decides (#627).
+        if (outcome === "succeeded")
+            Qt.callLater(ageMs <= root.recentOutcomeMs ? root.refresh : root.refreshInstalled);
     }
 
     // Whether TIMESTAMP is earlier than this login's start. Both are UTC whole
@@ -455,7 +481,9 @@ Scope {
     Component.onCompleted: {
         confFile.reload();
         statusFile.reload();
-        root.refresh();
+        // Not the channel check, which loginCheckJitter makes, and only with
+        // check_on_login (#627).
+        root.refreshInstalled();
         loginCheckJitter.restart();
     }
 
@@ -488,6 +516,12 @@ Scope {
         id: outcomeExpiry
         repeat: false
         onTriggered: root.outcomeRecent = false
+    }
+
+    Timer {
+        id: pendingExpiry
+        repeat: false
+        onTriggered: statusFile.reload()
     }
 
     FileView {
@@ -585,8 +619,10 @@ Scope {
 
     function processEnded(exitCode, errorText) {
         if (!root.busy || exitCode === 0) return;
-        const reason = root.lastLine(errorText);
-        if (reason.length === 0 && exitCode !== 4) return;
+        // One that ended without a word (killed) must not keep busy (#627).
+        const reason = root.lastLine(errorText) || (exitCode === 4 ? ""
+            : (root.lastOperation === "rollback" ? "The rollback stopped before it finished"
+                : "The update stopped before it finished"));
         root.busy = false;
         root.actionSucceeded = false;
         root.actionCancelled = exitCode === 4;

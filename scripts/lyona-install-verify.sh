@@ -140,6 +140,20 @@ upgrade_all_build=lyona-upgrade-all/build/lyona-upgrade-all
 if [ "${DWM_TEST_MODE:-0}" = 1 ] && [ -n "${LYONA_INSTALL_UPGRADE_ALL_BUILD:-}" ]; then
 	upgrade_all_build=$LYONA_INSTALL_UPGRADE_ALL_BUILD
 fi
+# lyona-update does not compile it in its own tree (#627), only the root helper
+# does, and says here what to expect: installed, absent, or unknown (a release
+# that has none, so whatever is there is not this check's). Empty: as the tree
+# was built, for a checkout.
+upgrade_all_expected=${LYONA_INSTALL_UPGRADE_ALL:-}
+# Whether backup_live_install copies the system files. Read here: a variable
+# set for the "." alone is gone once it returns.
+backup_system=${LYONA_INSTALL_BACKUP_SYSTEM:-1}
+# The fixed system paths install-system writes, whatever PREFIX is. Tests stage
+# them elsewhere.
+system_root=
+if [ "${DWM_TEST_MODE:-0}" = 1 ]; then
+	system_root=${LYONA_INSTALL_SYSTEM_ROOT:-}
+fi
 upgrade_all_target=$prefix/bin/lyona-upgrade-all
 upgrade_all_man_target=$manprefix/man1/lyona-upgrade-all.1
 # Its shell completions (#594), which install-system writes with the built
@@ -150,6 +164,8 @@ $data_root/fish/vendor_completions.d/lyona-upgrade-all.fish"
 expected_xsession=$work/dwm.desktop
 privileged_helpers_file=$work/privileged-helpers
 expected_privileged_dir=$work/privileged
+expected_extras_dir=$work/extras
+extras_file=$work/extra-files
 tree_diff=$work/tree.diff
 
 prepare_expected_files() {
@@ -211,6 +227,62 @@ prepare_expected_files() {
 			"$repo_dir/$privileged_helper" \
 			>"$expected_privileged_dir/${privileged_helper##*/}"
 	done <"$privileged_helpers_file"
+
+	prepare_expected_extras
+}
+
+# add_extra SOURCE TARGET LABEL [x]: one more file verify_install compares, x for
+# an executable. The substitution install-system makes goes into a copy.
+add_extra() {
+	extra_source=$repo_dir/$1
+	if [ -f "$extra_source" ] && grep -q '@PREFIX@' "$extra_source" 2>/dev/null; then
+		extra_count=$((extra_count + 1))
+		sed "s|@PREFIX@|$prefix|g" "$extra_source" >"$expected_extras_dir/$extra_count"
+		extra_source=$expected_extras_dir/$extra_count
+	fi
+	printf '%s\t%s\t%s\t%s\n' "$extra_source" "$2" "$3" "${4:-}" >>"$extras_file"
+}
+
+# The files outside the lists above (#627): what install-system writes one by
+# one, most of it outside PREFIX. tests/test-installed-files-covered.sh compares
+# this, and what the root helper backs up, with what install-system installs.
+prepare_expected_extras() {
+	mkdir -p "$expected_extras_dir"
+	: >"$extras_file"
+	extra_count=0
+	# Programs the tree has built. A release before one of them has no such file.
+	[ ! -e "$repo_dir/dwm-clipboard-observer" ] ||
+		add_extra dwm-clipboard-observer "$prefix/lib/lyona/dwm-clipboard-observer" "clipboard observer" x
+	[ ! -e "$repo_dir/dwm-window-thumb" ] ||
+		add_extra dwm-window-thumb "$prefix/bin/dwm-window-thumb" "window preview program" x
+	# Files by where install-system puts them; one the tree does not have is of a
+	# later or an earlier release.
+	while IFS='|' read -r extra_from extra_to extra_mode; do
+		[ -n "$extra_from" ] && [ -e "$repo_dir/$extra_from" ] || continue
+		add_extra "$extra_from" "$extra_to" "${extra_to##*/}" "$extra_mode"
+	done <<-EOF
+		config/picom/picom.conf|$prefix/share/lyona/xdg/picom/picom.conf|
+		config/tmux/tmux.conf|$prefix/share/lyona/xdg/tmux/tmux.conf|
+		config/shipped-files|$prefix/share/lyona/shipped-files|
+		lyona-appimage.desktop|$data_root/applications/lyona-appimage.desktop|
+		assets/grub/LICENSE|$data_root/licenses/lyona/grub-themes/LICENSE|
+		config/systemd/lyona-update.conf|$system_root/usr/lib/sysusers.d/lyona-update.conf|
+		config/systemd/packagekit-lyona-architectures.conf|$system_root/etc/systemd/system/packagekit.service.d/lyona-architectures.conf|
+		config/systemd/avahi-daemon-lyona-hostname.conf|$system_root/etc/systemd/system/avahi-daemon.service.d/lyona-hostname.conf|
+		config/systemd/lyona-avahi-hostname.path|$system_root/etc/systemd/system/lyona-avahi-hostname.path|
+		config/systemd/lyona-avahi-hostname.service|$system_root/etc/systemd/system/lyona-avahi-hostname.service|
+		config/autorandr/50-lyona-picom|$system_root/etc/xdg/autorandr/preswitch.d/50-lyona-picom|x
+		config/autorandr/60-lyona-locker|$system_root/etc/xdg/autorandr/preswitch.d/60-lyona-locker|x
+		config/autorandr/50-lyona-picom|$system_root/etc/xdg/autorandr/postswitch.d/50-lyona-picom|x
+		config/autorandr/60-lyona-locker|$system_root/etc/xdg/autorandr/postswitch.d/60-lyona-locker|x
+		config/autorandr/40-lyona-lid-sync|$system_root/etc/xdg/autorandr/block.d/40-lyona-lid-sync|x
+	EOF
+	for extra_policy in "$repo_dir"/config/polkit/*.policy; do
+		[ -f "$extra_policy" ] || continue
+		extra_name=${extra_policy##*/}
+		add_extra "config/polkit/$extra_name" \
+			"$system_root/usr/share/polkit-1/actions/$extra_name" "polkit action $extra_name"
+	done
 }
 
 verification_failed=0
@@ -270,8 +342,26 @@ verify_install() {
 	verify_executable "$repo_dir/dwm" "$binary_target" "dwm binary"
 	verify_executable "$repo_dir/lyona-toml" "$prefix/lib/lyona/lyona-toml" "TOML reader"
 	verify_executable "$repo_dir/dwm-xwatch" "$prefix/lib/lyona/dwm-xwatch" "X property watcher"
-	if [ -e "$repo_dir/$upgrade_all_build" ]; then
-		verify_executable "$repo_dir/$upgrade_all_build" "$upgrade_all_target" "lyona-upgrade-all"
+	# The program the completions come from: the tree's build, or, without one,
+	# the installed program itself, which must then be this release's.
+	upgrade_all_program=
+	case $upgrade_all_expected in
+	installed)
+		upgrade_all_program=$upgrade_all_target
+		if [ "$("$upgrade_all_target" --version 2>/dev/null)" != "lyona-upgrade-all $version" ]; then
+			printf 'MISMATCH: lyona-upgrade-all is missing or not %s (%s)\n' "$version" "$upgrade_all_target" >&2
+			verification_failed=1
+		fi
+		;;
+	absent | unknown) ;;
+	*)
+		[ ! -e "$repo_dir/$upgrade_all_build" ] || {
+			upgrade_all_program=$repo_dir/$upgrade_all_build
+			verify_executable "$upgrade_all_program" "$upgrade_all_target" "lyona-upgrade-all"
+		}
+		;;
+	esac
+	if [ -n "$upgrade_all_program" ]; then
 		verify_file "$expected_upgrade_all_man" "$upgrade_all_man_target" "lyona-upgrade-all man page"
 		for completion_shell in bash zsh fish; do
 			case $completion_shell in
@@ -279,11 +369,11 @@ verify_install() {
 			zsh) completion_target=$data_root/zsh/site-functions/_lyona-upgrade-all ;;
 			fish) completion_target=$data_root/fish/vendor_completions.d/lyona-upgrade-all.fish ;;
 			esac
-			"$repo_dir/$upgrade_all_build" --gen-completion "$completion_shell" >"$work/completion.$completion_shell" 2>/dev/null ||
+			"$upgrade_all_program" --gen-completion "$completion_shell" >"$work/completion.$completion_shell" 2>/dev/null ||
 				rm -f "$work/completion.$completion_shell"
 			verify_file "$work/completion.$completion_shell" "$completion_target" "lyona-upgrade-all $completion_shell completion"
 		done
-	else
+	elif [ "$upgrade_all_expected" != unknown ]; then
 		# Not built: an installed one is an earlier release's, which
 		# install-system removes (#580).
 		# shellcheck disable=SC2086 # the completion paths have no spaces
@@ -361,6 +451,36 @@ verify_install() {
 			"$prefix/share/lyona/config/${default_source##*/}" \
 			"shipped default ${default_source##*/}"
 	done <"$default_sources_file"
+
+	while IFS='	' read -r extra_source extra_target extra_label extra_mode; do
+		[ -n "$extra_source" ] || continue
+		if [ "$extra_mode" = x ]; then
+			verify_executable "$extra_source" "$extra_target" "$extra_label"
+		else
+			verify_file "$extra_source" "$extra_target" "$extra_label"
+		fi
+	done <"$extras_file"
+	# The GTK themes are generated, by the tree's own script: a directory each.
+	# Here, not in prepare_expected_files: it needs the tree's lyona-toml, which
+	# dev-sync-install.sh builds only after that.
+	mkdir -p "$work/gtk-themes"
+	if [ -x "$repo_dir/scripts/lyona-gtk-theme" ] &&
+		! "$repo_dir/scripts/lyona-gtk-theme" generate-all "$repo_dir/config/themes.toml" \
+			"$work/gtk-themes" >/dev/null; then
+		printf 'MISSING SOURCE: the GTK themes to compare could not be generated\n' >&2
+		verification_failed=1
+	fi
+	for gtk_theme in "$work"/gtk-themes/*/; do
+		[ -d "$gtk_theme" ] || continue
+		gtk_theme=${gtk_theme%/}
+		verify_tree "$gtk_theme" "$data_root/themes/${gtk_theme##*/}" "GTK theme ${gtk_theme##*/}"
+	done
+	for grub_theme_source in "$repo_dir"/assets/grub/*/; do
+		[ -d "$grub_theme_source" ] || continue
+		grub_theme_source=${grub_theme_source%/}
+		verify_tree "$grub_theme_source" "$data_root/grub/themes/${grub_theme_source##*/}" \
+			"GRUB theme ${grub_theme_source##*/}"
+	done
 
 	verify_file "$expected_man" "$man_target" "dwm man page"
 	verify_file "$expected_xsession" "$xsession_target" "dwm X session"
@@ -475,7 +595,9 @@ backup_live_install() {
 		add_system_backup_path "$data_root/icons/${cursor_source##*/}"
 	done
 	add_system_backup_path "$data_root/licenses/lyona/capitaine-cursors/COPYING"
-	if [ -s "$system_manifest" ]; then
+	# lyona-update leaves the system files to the root helper, which keeps its own
+	# copy (#627): one here was never restored, only read and stored twice.
+	if [ -s "$system_manifest" ] && [ "$backup_system" != 0 ]; then
 		tar -C / -cpf "$backup_dir/system-files.tar" -T "$system_manifest"
 	fi
 

@@ -430,6 +430,11 @@ install:
 		echo "==> DESTDIR set; skipping user configuration."; \
 	fi
 
+# A failed copy stops the install (#627): -e inside the loops, which otherwise
+# report only their last command, and pipefail for "sed | install". An install
+# that went on would record itself as complete.
+install-system: SHELL := /bin/bash
+install-system: .SHELLFLAGS := -e -o pipefail -c
 install-system:
 	@test -x dwm || { echo "dwm is not built. Run make before install-system." >&2; exit 1; }
 	@test -x ${THUMB} || { echo "${THUMB} is not built. Run make before install-system." >&2; exit 1; }
@@ -518,6 +523,9 @@ install-system:
 	@# The tmux configuration dwm-terminal starts tmux with (DWM_TMUX=1, #552)
 	@# when the user has none of their own: read from here, never copied.
 	install -Dm644 config/tmux/tmux.conf ${DESTDIR}${SHARE_DIR}/xdg/tmux/tmux.conf
+	@# Which greeter, splash and boot files are lyona's own (#627): a rollback
+	@# puts back only those, never one changed since.
+	install -Dm644 config/shipped-files ${DESTDIR}${SHARE_DIR}/shipped-files
 	@# autorandr runs these around a layout change, so Picom is stopped for
 	@# it (#386). Hooks of autorandr's own system-wide folder: harmless when
 	@# autorandr is not installed.
@@ -587,6 +595,13 @@ install-system:
 		elif ! getent passwd ${BUILD_USER} >/dev/null 2>&1; then \
 			useradd -r -d /nonexistent -s /usr/bin/nologin -c 'lyona update build' ${BUILD_USER}; \
 		fi; \
+	fi
+	@# The greeter, boot splash and Raspberry Pi boot files, unless changed
+	@# (#627). They are looks and boot settings: a failure is a warning.
+	if [ -z "${DESTDIR}" ]; then \
+		echo "==> Refreshing the login screen and boot files..."; \
+		scripts/lyona-refresh-shipped . / || \
+			echo "The login screen and boot files were not all refreshed; the old ones stay." >&2; \
 	fi
 	$(MAKE) stamp-system
 
@@ -876,6 +891,7 @@ uninstall:
 	done
 	rm -f ${DESTDIR}${SHARE_DIR}/xdg/picom/picom.conf
 	rm -f ${DESTDIR}${SHARE_DIR}/xdg/tmux/tmux.conf
+	rm -f ${DESTDIR}${SHARE_DIR}/shipped-files
 	for phase in preswitch postswitch; do \
 		for hook in ${AUTORANDR_HOOKS}; do rm -f ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d/$$hook; done; \
 		rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d 2>/dev/null || true; \
@@ -998,6 +1014,14 @@ check-changelog-record:
 
 check-update-root-contract:
 	tests/test-update-root-contract.sh
+
+# What an update checks, and the login screen and boot files it refreshes (#627).
+.PHONY: check-installed-files check-refresh-shipped
+check-installed-files: all
+	tests/test-installed-files-covered.sh
+
+check-refresh-shipped:
+	tests/test-refresh-shipped.sh
 
 check-xvfb-runtime: all
 	status=0; tests/test-xvfb-runtime.sh || status=$$?; \
@@ -1258,7 +1282,7 @@ check-ci-parity:
 check-build-config:
 	tests/test-configure-build.sh
 
-check-dev-sync-install:
+check-dev-sync-install: ${TOML_TOOL}
 	tests/test-dev-sync-install.sh
 	tests/test-install-cleanup.sh
 	status=0; tests/test-install-verify-quickshell-restart.sh || status=$$?; \
@@ -1830,7 +1854,7 @@ check-install-manifest: all
 		for name in ${INSTALL_DEFAULT_NAMES}; do \
 			printf 'usr/share/lyona/config/%s\n' "$$name"; \
 		done; \
-		printf '%s\n' usr/share/lyona/xdg/picom/picom.conf usr/share/lyona/xdg/tmux/tmux.conf; \
+		printf '%s\n' usr/share/lyona/xdg/picom/picom.conf usr/share/lyona/xdg/tmux/tmux.conf usr/share/lyona/shipped-files; \
 		for phase in preswitch postswitch; do \
 			for hook in ${AUTORANDR_HOOKS}; do printf 'etc/xdg/autorandr/%s.d/%s\n' "$$phase" "$$hook"; done; \
 		done; \
@@ -2218,6 +2242,8 @@ check:
 	$(MAKE) check-ci-release-aarch64
 	$(MAKE) check-changelog-record
 	$(MAKE) check-update-root-contract
+	$(MAKE) check-installed-files
+	$(MAKE) check-refresh-shipped
 	$(MAKE) check-archiso
 	$(MAKE) check-rpi-image
 	$(MAKE) check-snapdragon

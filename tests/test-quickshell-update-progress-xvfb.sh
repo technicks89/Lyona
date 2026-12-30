@@ -80,4 +80,28 @@ if [ "$status" -ne 0 ] || ! grep -F 'Update progress: PASS' "$work/ui.log" ||
 	cat "$work/ui.log" >&2
 	exit 1
 fi
+
+# #627: a login asks the network only through check_on_login, off here: the
+# last update's success, from hours ago, must not make a check of its own. The
+# installed version is still read.
+# The fixture made every helper command "true"; now each is written down.
+# shellcheck disable=SC2016 # the script's own arguments
+printf '#!/bin/sh\nprintf "%%s %%s\\n" "$1" "$2" >>"%s"\n' "$work/calls" >"$work/record"
+chmod +x "$work/record"
+sed -i "s|return \[\"true\"\];|return [\"$work/record\", helper, action];|" "$work/qml/core/Commands.qml"
+grep -Fq "$work/record" "$work/qml/core/Commands.qml"
+: >"$work/calls"
+printf 'channel=stable\ncheck_on_login=false\n' >"$work/home/.config/lyona/update.conf"
+printf 'lyona-update-status-protocol\t1\t0\nphase\trestarting\tUpdate complete\ntarget\t2026.10.0\noutcome\tsucceeded\t\ntimestamp\t%s\ncomplete\tstatus\n' \
+	"$(date -u -d '5 hours ago' +%Y-%m-%dT%H:%M:%SZ)" >"$work/state/lyona/update.status"
+timeout --foreground --kill-after=2s 6s env DISPLAY=":$display_number" HOME="$work/home" \
+	XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/data" \
+	XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/runtime" \
+	QT_QPA_PLATFORMTHEME= QT_QUICK_BACKEND=software QSG_RHI_BACKEND=software \
+	quickshell --no-duplicate --path "$work/qml/shell.qml" >"$work/ui.log" 2>&1 || :
+if ! grep -q '^lyona-version ' "$work/calls" || grep -q '^lyona-update check' "$work/calls"; then
+	printf 'at login with check_on_login=false the shell ran:\n' >&2
+	cat "$work/calls" >&2
+	exit 1
+fi
 printf 'Update progress surfaces: PASS\n'
