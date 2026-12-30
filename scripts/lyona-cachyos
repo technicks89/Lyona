@@ -520,7 +520,12 @@ add_repos() {
 	if command grep -Fxq -- "Server = $BOOTSTRAP_SERVER" "$pacman_conf"; then
 		info "An earlier setup was interrupted; starting it again."
 		without_cachyos_repos | run_root install -m 0644 /dev/stdin "$backup" || return 1
-		run_root install -m 0644 "$backup" "$pacman_conf" || return 1
+		restore_if_interrupted "$backup"
+		run_root install -m 0644 "$backup" "$pacman_conf" || {
+			trap - HUP INT TERM
+			return 1
+		}
+		trap - HUP INT TERM
 	else
 		run_root install -m 0644 "$pacman_conf" "$backup"
 	fi

@@ -9,7 +9,7 @@ fails here too, where a normal build may get away with it. Checked:
    window open: Super+Shift+J crashed dwm (movestack).
 2. A color X does not know, in themes.toml: dwm keeps the last valid one, says
    which is wrong, and starts with one too. It used to exit, at each login. A
-   color name longer than 7 characters works.
+   color name longer than 7 characters works. Read from the windows' borders.
 3. A monitor without windows is removed: _DWM_MONITOR_DESKTOPS drops it.
 4. A terminal that swallowed a window on a monitor since removed is closed.
 """
@@ -225,6 +225,36 @@ class Session:
         self.clients.append(process)
         return process, int(process.stdout.readline())
 
+    def unfocused_border(self):
+        """Moves the focus, then the border color of the window without it."""
+        self.run('xdotool', 'key', 'super+j')
+        time.sleep(0.1)
+        active = re.search(r'0x[0-9a-f]+', self.run('xprop', '-root', '_NET_ACTIVE_WINDOW'))
+        others = [window for window in self.managed() if not active or window != int(active[0], 16)]
+        if not active or len(others) != 1:
+            return None
+        library = ctypes.CDLL(ctypes.util.find_library('X11'))
+        pointer, number, window = ctypes.c_void_p, ctypes.c_int, ctypes.c_ulong
+        library.XOpenDisplay.argtypes, library.XOpenDisplay.restype = [ctypes.c_char_p], pointer
+        library.XDefaultRootWindow.argtypes, library.XDefaultRootWindow.restype = [pointer], window
+        library.XTranslateCoordinates.argtypes = [pointer, window, window, number, number] + [pointer] * 3
+        library.XGetImage.argtypes = [pointer, window, number, number, ctypes.c_uint, ctypes.c_uint,
+                                      ctypes.c_ulong, number]
+        library.XGetImage.restype = pointer
+        library.XGetPixel.argtypes, library.XGetPixel.restype = [pointer, number, number], ctypes.c_ulong
+        library.XDestroyImage.argtypes = library.XCloseDisplay.argtypes = [pointer]
+        display = library.XOpenDisplay(self.display.encode())
+        root = library.XDefaultRootWindow(display)
+        x, y, child = number(), number(), window()
+        # The pixel just outside the window's own top left corner.
+        library.XTranslateCoordinates(display, others[0], root, -1, -1,
+                                      ctypes.byref(x), ctypes.byref(y), ctypes.byref(child))
+        image = library.XGetImage(display, root, x.value, y.value, 1, 1, 0xffffffff, 2)
+        color = library.XGetPixel(image, 0, 0) & 0xffffff
+        library.XDestroyImage(image)
+        library.XCloseDisplay(display)
+        return '#%06x' % color
+
     def managed(self):
         found = re.findall(r'0x[0-9a-f]+', self.run('xprop', '-root', '_NET_CLIENT_LIST'))
         return [int(window, 16) for window in found]
@@ -258,18 +288,31 @@ with tempfile.TemporaryDirectory(prefix='dwm-crashes-', dir=str(temp_root)) as t
             session.fail('only %d default bindings were found' % pressed)
         session.alive('the default bindings with no window open')
 
+    with Session(base, dwm) as session:
+        session.ready()
+        for name in ('first', 'second'):
+            _, window = session.client(name)
+            session.wait_for(lambda: window in session.managed(), 'the %s window was not managed' % name)
+
+        def border(color, message):
+            session.wait_for(lambda: session.unfocused_border() == color, message)
+        # Not the default, which an invalid color must not bring back.
+        session.set_color('normbordercolor', '#123456')
+        border('#123456', 'a valid border color is not shown')
         for value in ('#12345g', 'no-such-color'):
             before = session.notices.read_text().count('normbordercolor is not a color')
             session.set_color('normbordercolor', value)
             session.wait_for(lambda: session.notices.read_text().count('normbordercolor is not a color') > before,
                              'no notice for the color %s' % value)
             session.alive('the color %s' % value)
+            border('#123456', 'the color %s did not keep the last valid one' % value)
         before = session.notices.read_text()
         loads = session.log_path.read_text().count('loaded theme from config')
         session.set_color('normbordercolor', 'steelblue')
         session.wait_for(lambda: session.log_path.read_text().count('loaded theme from config') > loads,
                          'the color steelblue was not loaded')
         session.alive('the color steelblue')
+        border('#4682b4', 'the color steelblue is not shown')
         if session.notices.read_text() != before:
             session.fail('the color steelblue was refused: ' + session.notices.read_text())
 
