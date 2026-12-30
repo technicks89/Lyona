@@ -12,7 +12,9 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 - An update refreshes the LightDM greeter, the boot splash and the Raspberry Pi
   boot files too, where they are installed, and a rollback puts them back. A
-  file you have changed is kept (#627).
+  file you have changed is kept. Rolling back the first update to this release
+  leaves the new files in place, as the older release that runs it does not back
+  them up (#627).
 
 ### Changed
 

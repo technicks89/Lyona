@@ -290,7 +290,9 @@ An update also brings these to the new release, where they are installed:
 
 A file you have changed is kept, and the update's log names it ("Keeping ...").
 A rollback puts the old files back, but also keeps one you changed since the
-update.
+update. The first update that refreshes them is the exception: the older release
+still runs it and does not back these files up, so rolling back that one update
+leaves the new ones in place.
 
 ### Watching an update
 
