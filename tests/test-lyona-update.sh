@@ -323,6 +323,24 @@ printf 'channel=preview\ncheck_on_login=true\nauto_apply=false\nkeep_backups=5\n
 run_update check >/dev/null
 assert_contains "$config_home/lyona/update.conf" 'channel=preview'
 
+# #627: keep_backups reaches the root helper as a plain number, and one it would
+# refuse is refused here, before anything is built.
+for keep in 00005=5 0=0 000=0 08=8 000000000000000000000000012=12 999999999999999999=999999999999999999; do
+	got=$(bash -c 'eval "$(sed -n "/^read_config() {/,/^}/p" "$1")"
+		seed_config() { :; }; die() { echo refused; exit 1; }
+		config_file=$2 auto_apply=false keep_backups=5
+		printf "keep_backups=%s\n" "$3" >"$config_file"
+		read_config; printf "%s\n" "$keep_backups"' bash "$repo/scripts/lyona-update" "$work/keep.conf" "${keep%=*}")
+	assert_equals "${keep#*=}" "$got" "keep_backups=${keep%=*}"
+done
+for keep in 1000000000000000000 5x -1 ''; do
+	printf 'channel=preview\nauto_apply=false\nkeep_backups=%s\n' "$keep" >"$config_home/lyona/update.conf"
+	if run_update check >"$work/out" 2>&1; then
+		fail "keep_backups=$keep was accepted"
+	fi
+	assert_contains "$work/out" 'keep_backups must be a non-negative integer'
+done
+
 # ── check: a channel with nothing published is not "offline" (R16-02) ──
 # The stable channel answers 404 (curl --fail exits 22) while every release is
 # a pre-release: unknown, saying how to switch, not a network failure.

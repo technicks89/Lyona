@@ -680,13 +680,14 @@ install-system | install-unverified | install-downgrade)
 
 		# Into the locations this helper was installed for, so an update never
 		# moves the shared data (the cursors, the GRUB theme) to where a bare
-		# Makefile default puts them, and a later restore finds them.
+		# Makefile default puts them, and a later restore finds them. Never the
+		# state folder: its name is the user's, and make runs a $(shell ...) in a
+		# value as root (#627). install-system does not use it.
 		if ! "$make_path" -C "$verified_dir" install-system \
 			PREFIX="$install_prefix" MANPREFIX="$install_manprefix" \
 			DATADIR="$install_datadir" XSESSIONSDIR="$install_xsessionsdir" \
 			USER_HOME="$invoking_home" \
-			OWNER="$invoking_user" \
-			XDG_STATE_HOME="$state_home"; then
+			OWNER="$invoking_user"; then
 			log_outcome "$install_mode" "$requested_version" "$verified_dir" failed
 			die_part_way "install-system stopped part-way; the live install may now mix $requested_version with the release installed before. Its system files were backed up first as $backup_id: run lyona-update rollback to restore them"
 

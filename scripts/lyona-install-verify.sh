@@ -250,11 +250,6 @@ prepare_expected_extras() {
 	mkdir -p "$expected_extras_dir"
 	: >"$extras_file"
 	extra_count=0
-	# Programs the tree has built. A release before one of them has no such file.
-	[ ! -e "$repo_dir/dwm-clipboard-observer" ] ||
-		add_extra dwm-clipboard-observer "$prefix/lib/lyona/dwm-clipboard-observer" "clipboard observer" x
-	[ ! -e "$repo_dir/dwm-window-thumb" ] ||
-		add_extra dwm-window-thumb "$prefix/bin/dwm-window-thumb" "window preview program" x
 	# Files by where install-system puts them; one the tree does not have is of a
 	# later or an earlier release.
 	while IFS='|' read -r extra_from extra_to extra_mode; do
@@ -342,6 +337,14 @@ verify_install() {
 	verify_executable "$repo_dir/dwm" "$binary_target" "dwm binary"
 	verify_executable "$repo_dir/lyona-toml" "$prefix/lib/lyona/lyona-toml" "TOML reader"
 	verify_executable "$repo_dir/dwm-xwatch" "$prefix/lib/lyona/dwm-xwatch" "X property watcher"
+	# A release before one of these has no such file. Looked for here, not in
+	# prepare_expected_files: dev-sync-install.sh builds them only after that.
+	[ ! -e "$repo_dir/dwm-clipboard-observer" ] ||
+		verify_executable "$repo_dir/dwm-clipboard-observer" \
+			"$prefix/lib/lyona/dwm-clipboard-observer" "clipboard observer"
+	[ ! -e "$repo_dir/dwm-window-thumb" ] ||
+		verify_executable "$repo_dir/dwm-window-thumb" \
+			"$prefix/bin/dwm-window-thumb" "window preview program"
 	# The program the completions come from: the tree's build, or, without one,
 	# the installed program itself, which must then be this release's.
 	upgrade_all_program=

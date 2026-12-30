@@ -19,7 +19,9 @@ fi
 
 work=$(mktemp -d)
 xvfb_pid=
+shell_pid=
 cleanup() {
+	[ -z "$shell_pid" ] || kill "$shell_pid" 2>/dev/null || true
 	if [ -n "$xvfb_pid" ]; then
 		kill "$xvfb_pid" 2>/dev/null || true
 		wait "$xvfb_pid" 2>/dev/null || true
@@ -90,17 +92,50 @@ printf '#!/bin/sh\nprintf "%%s %%s\\n" "$1" "$2" >>"%s"\n' "$work/calls" >"$work
 chmod +x "$work/record"
 sed -i "s|return \[\"true\"\];|return [\"$work/record\", helper, action];|" "$work/qml/core/Commands.qml"
 grep -Fq "$work/record" "$work/qml/core/Commands.qml"
-: >"$work/calls"
-printf 'channel=stable\ncheck_on_login=false\n' >"$work/home/.config/lyona/update.conf"
+# The check at login waits 15 to 60 seconds; here three, and it says when.
+sed -i -e 's|interval: 15000 + Math.floor(Math.random() \* 45000)|interval: 3000|' \
+	-e 's|if (root.loginCheckDone .. !root.checkOnLogin) return;|console.log("login check timer fired"); &|' \
+	"$work/qml/system/UpdateModel.qml"
+grep -Fq 'interval: 3000' "$work/qml/system/UpdateModel.qml"
+grep -Fq 'login check timer fired' "$work/qml/system/UpdateModel.qml"
+# The first run's stages would end this shell when they time out.
+sed -i 's|if (waited > 8000)|if (true) return;\n            if (waited > 8000)|' "$work/qml/shell.qml"
+grep -Fq 'if (true) return;' "$work/qml/shell.qml"
 printf 'lyona-update-status-protocol\t1\t0\nphase\trestarting\tUpdate complete\ntarget\t2026.10.0\noutcome\tsucceeded\t\ntimestamp\t%s\ncomplete\tstatus\n' \
 	"$(date -u -d '5 hours ago' +%Y-%m-%dT%H:%M:%SZ)" >"$work/state/lyona/update.status"
-timeout --foreground --kill-after=2s 6s env DISPLAY=":$display_number" HOME="$work/home" \
-	XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/data" \
-	XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/runtime" \
-	QT_QPA_PLATFORMTHEME= QT_QUICK_BACKEND=software QSG_RHI_BACKEND=software \
-	quickshell --no-duplicate --path "$work/qml/shell.qml" >"$work/ui.log" 2>&1 || :
+login_run() { # true|false: starts the shell, and stops it once the timer has fired
+	: >"$work/calls"
+	printf 'channel=stable\ncheck_on_login=%s\n' "$1" >"$work/home/.config/lyona/update.conf"
+	timeout --kill-after=2s 60s env DISPLAY=":$display_number" HOME="$work/home" \
+		XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/data" \
+		XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/runtime" \
+		QT_QPA_PLATFORMTHEME= QT_QUICK_BACKEND=software QSG_RHI_BACKEND=software \
+		quickshell --no-duplicate --path "$work/qml/shell.qml" >"$work/ui.log" 2>&1 &
+	shell_pid=$!
+	i=0
+	while ! grep -Fq 'login check timer fired' "$work/ui.log" && [ "$i" -lt 400 ]; do
+		i=$((i + 1))
+		sleep 0.1
+	done
+	# What the timer starts is written down a moment later.
+	sleep 1
+	kill "$shell_pid" 2>/dev/null || :
+	wait "$shell_pid" 2>/dev/null || :
+	if ! grep -Fq 'login check timer fired' "$work/ui.log"; then
+		cat "$work/ui.log" >&2
+		printf 'the check at login never came due\n' >&2
+		exit 1
+	fi
+}
+login_run false
 if ! grep -q '^lyona-version ' "$work/calls" || grep -q '^lyona-update check' "$work/calls"; then
 	printf 'at login with check_on_login=false the shell ran:\n' >&2
+	cat "$work/calls" >&2
+	exit 1
+fi
+login_run true
+if ! grep -q '^lyona-update check' "$work/calls"; then
+	printf 'at login with check_on_login=true the shell ran no update check:\n' >&2
 	cat "$work/calls" >&2
 	exit 1
 fi

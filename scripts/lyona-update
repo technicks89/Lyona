@@ -333,7 +333,11 @@ read_config() {
 	# unattended-apply implementation -- a stray "true" must be refused
 	# loudly rather than silently doing nothing.
 	[[ $auto_apply == false ]] || die "auto_apply=true is not supported yet; set it back to false in $config_file"
-	[[ $keep_backups =~ ^[0-9]+$ ]] || die "keep_backups must be a non-negative integer in $config_file"
+	# No leading zeros, which bash reads as octal, and no more digits than the
+	# root helper takes, or it would refuse only after the whole build (#627).
+	[[ $keep_backups =~ ^0*([0-9]{1,18})$ ]] ||
+		die "keep_backups must be a non-negative integer of at most 18 digits in $config_file"
+	keep_backups=$((10#${BASH_REMATCH[1]}))
 }
 
 cmd_set_channel() {

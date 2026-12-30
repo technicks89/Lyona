@@ -104,12 +104,17 @@ for file in config.mk config.def.h dwm.1 dwm.desktop config/themes.toml config/q
 	scripts/configure-build.sh lyona-upgrade-all/lyona-upgrade-all.1; do
 	[ -e "$repo/$file" ] || fail "the tree lacks $file, which the installed lyona-update reads"
 done
-# shellcheck disable=SC2016 # expanded by the inner bash
-for group in build runtime desktop system-management terminal build-upgrade-all; do
-	grep -Eq "(dwm_packages|missing_packages).*[[:space:]]$group([[:space:])\"]|\$)" "$work/previous-lyona-update" || continue
+# The package groups it asks the release's map for, as it names them itself.
+sed -n 's/.*(missing_packages "[^"]*" \([a-z0-9 -]*\)).*/\1/p' "$work/previous-lyona-update" |
+	tr ' ' '\n' | sort -u >"$work/groups"
+for group in build x11 runtime-required desktop build-upgrade-all terminal-primary; do
+	grep -Fxq "$group" "$work/groups" || fail "the package groups lyona-update reads were not all found: no $group"
+done
+while IFS= read -r group; do
+	# shellcheck disable=SC2016 # expanded by the inner bash
 	bash -c '. "$1" && [ -n "$(dwm_packages arch "$2")" ]' bash "$repo/scripts/dwm-packages.sh" "$group" ||
 		fail "scripts/dwm-packages.sh has no $group group, which the installed lyona-update reads"
-done
+done <"$work/groups"
 for binary in dwm lyona-toml dwm-xwatch; do
 	grep -Eq "repo_dir/$binary\"" "$library" || continue
 	make -pqn -C "$repo" all 2>/dev/null | grep -Eq "^all:(.* )?$binary( |\$)" ||

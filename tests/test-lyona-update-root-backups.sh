@@ -770,11 +770,20 @@ printf '# retired-before-update\n' >"$retired_cmd"
 retired_absent=$prefix/bin/power-management.sh
 rm -f "$retired_absent"
 
-# With three backups to keep, as keep_backups=3 passes it (#627).
-run_helper install-unverified release "$tarball" "$sha" "$version" "$config_h" "$new_id" 3 >"$work/install.out" 2>&1 || {
-	tail -40 "$work/install.out" >&2
-	fail 'install-unverified release failed'
-}
+# With three backups to keep, as keep_backups=3 passes it (#627), and from a
+# state folder whose name make would run as root, were it given to make.
+make_ran=$work/make-ran-it
+# shellcheck disable=SC2016 # the text itself is the folder's name
+hostile_state=$home/'$(shell touch '$make_ran')'
+runuser -u "$user" -- mkdir -p "$hostile_state/lyona/updates"
+runuser -u "$user" -- cp "$tarball" "$hostile_state/lyona/updates/"
+run_helper install-unverified release "$hostile_state/lyona/updates/${tarball##*/}" "$sha" "$version" \
+	"$config_h" "$new_id" 3 >"$work/install.out" 2>&1 || {
+		tail -40 "$work/install.out" >&2
+		fail 'install-unverified release failed'
+	}
+[[ ! -e $make_ran ]] || fail "the name of the user's state folder was run as a command by root's make"
+grep -q succeeded "$hostile_state/lyona/update.log" || fail 'the install was not logged in the state folder used'
 
 [[ $(stat -c '%u %a' "$store/$new_id") == '0 700' ]] || fail 'the new system backup is not private to root'
 # Listed into files first: under pipefail, grep -q closing the pipe early would

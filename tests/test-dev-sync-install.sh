@@ -231,18 +231,26 @@ rmdir "$data_dir/scripts"
 run_check >"$output"
 
 # A checkout that is not built yet can still be prepared: dev-sync-install.sh
-# builds it after that (#627).
-mv "$test_repo/lyona-toml" "$work/lyona-toml.aside"
+# builds it after that (#627), and what it built is compared then.
+mkdir "$work/aside"
+for built in lyona-toml dwm-clipboard-observer dwm-window-thumb; do
+	mv "$test_repo/$built" "$work/aside/$built"
+done
 # shellcheck disable=SC2016 # expanded by the inner bash
 USER_HOME="$test_home" PREFIX="$prefix" XDG_CONFIG_HOME="$config_home" XDG_DATA_HOME="$xdg_data_home" \
 	XDG_STATE_HOME="$state_home" LYONA_INSTALL_REPO_DIR="$test_repo" lyona_lib="$test_repo/scripts" \
-	bash --posix -c '. "$LYONA_INSTALL_REPO_DIR/scripts/lyona-install-verify.sh"; prepare_expected_files' \
-	>"$output" 2>&1 || {
+	bash --posix -c '. "$LYONA_INSTALL_REPO_DIR/scripts/lyona-install-verify.sh"; prepare_expected_files
+		mv "$1"/* "$LYONA_INSTALL_REPO_DIR/"
+		for built in dwm-clipboard-observer dwm-window-thumb; do echo changed >>"$LYONA_INSTALL_REPO_DIR/$built"; done
+		echo prepared; verify_install || :' bash "$work/aside" >"$output" 2>&1 || :
+for expected in prepared 'MISMATCH: clipboard observer' 'MISMATCH: window preview program'; do
+	grep -Fq "$expected" "$output" || {
 		cat "$output" >&2
-		printf '%s\n' 'A checkout that is not built could not be prepared.' >&2
+		printf 'A checkout built after it was prepared: no "%s".\n' "$expected" >&2
 		exit 1
 	}
-mv "$work/lyona-toml.aside" "$test_repo/lyona-toml"
+done
+install -m 755 "$prefix/lib/lyona/dwm-clipboard-observer" "$prefix/bin/dwm-window-thumb" "$test_repo/"
 
 "$test_repo/scripts/dev-sync-install.sh" --help >"$output"
 grep -Fq 'Usage: scripts/dev-sync-install.sh [--check]' "$output"
