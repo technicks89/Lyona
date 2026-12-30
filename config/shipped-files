@@ -1,0 +1,20 @@
+# Every version lyona has shipped of the greeter, boot splash and Raspberry Pi
+# boot files an update refreshes (scripts/lyona-refresh-shipped, #627), as
+# sha256sum prints them, by path. An installed file that is one of these is
+# lyona's and is replaced; any other was changed, and is kept. Never remove a
+# line. tests/test-refresh-shipped.sh fails when the current version of a file
+# is not here, and prints the line to add.
+a6cb006020f3529519c7ec3802904e7ad70057943b587ed6a352eda49ce67ea6  boot/lyona.txt
+7d9904cba5034a662c5afc5840fe20e881f6b44d5d94aae7a2e4e89f6d658a4a  etc/lightdm/lightdm.conf
+555af320efb9e33b64b655f22aeb67a6b166ebb75ed74a4f69c48ba69e3afd88  etc/lightdm/slick-greeter.conf
+e395d0f29b2ed435b380388851088a9451a0dbaac32b18220814b147e421df88  etc/lightdm/slick-greeter.conf
+5d5b16ca549ccaa3a45dbda663ce0313331d365a12d7a28a007e0debd303872f  etc/plymouth/plymouthd.conf
+115bf041b094560e1a35f43ad4fa6cbaf2833e1dfef5d9bac4802b73ee243eab  etc/systemd/system/lightdm.service.d/lyona-firstboot.conf
+8b0f3462184eb358661cf2274e05ac44d87bfc90bc4ceff5a4ffe3c83472fc28  usr/share/pixmaps/lyona-greeter-logo.png
+1fcde3c9656d89f894dd12eac3ffaebcd7b64588e0e82e01d82980f8ef375947  usr/share/pixmaps/lyona.jpg
+6dd5062c88c355e25f158739956882f796f9dc9fc31b8d2488b01e91c897ac92  usr/share/pixmaps/lyona-logo.png
+ca119cc9400898fa47f6be5988351fb542e4cf4e905516b5cd4d63e0bb1051fb  usr/share/plymouth/themes/lyona/logo.png
+11426afb98a5fd6c9c165a9276dd388d4d68c77d0867c1529a739ca29bc28d95  usr/share/plymouth/themes/lyona/lyona.plymouth
+02da08543e0f90d15b8eb7ad85c1906be0d6d4e7f7422a2bd9fb5212244ab2da  usr/share/plymouth/themes/lyona/lyona.script
+cfdb601e9c39cdd409b5293e298bc094c3e40a0a8bc9c7976716c61de77272a5  usr/share/plymouth/themes/lyona/lyona.script
+d5a51b6aed15684ec8c123e30fe5703155359d6543b6d7b47cb5766ef44939de  usr/share/plymouth/themes/lyona/pixel.png

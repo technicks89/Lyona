@@ -205,7 +205,9 @@ grep -Fq 'root.runtimeDir + "/lyona-session-start"' "$update_model" ||
 # shellcheck disable=SC2016 # matching the script's literal text
 grep -Fq 'date -u +%Y-%m-%dT%H:%M:%SZ >"$XDG_RUNTIME_DIR/lyona-session-start"' "$repo/scripts/autostart.sh" ||
 	fail 'autostart.sh does not record when the login began (#611)'
-grep -Fq 'root.progressShown = ageMs <= root.stalePendingMs;' "$update_model"
+# #627: a status left at pending by a crash is not an update still running.
+grep -Fq 'outcome === "pending" && ageMs > root.stalePendingMs && !root.actionRunning' "$update_model" ||
+	fail 'a stale pending status keeps Settings busy'
 grep -Fq 'readonly property string logPath: root.stateHome + "/lyona/update.log"' "$update_model"
 # The log is read with tail on a fixed byte budget, never whole.
 grep -Fq 'readonly property int logTailBytes: 64 * 1024' "$update_model"

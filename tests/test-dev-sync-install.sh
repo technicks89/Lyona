@@ -29,14 +29,19 @@ cp -a \
 	"$repo/config.mk" \
 	"$repo/dwm.1" \
 	"$repo/dwm.desktop" \
+	"$repo/lyona-appimage.desktop" \
 	"$repo/config" \
 	"$repo/scripts" \
 	"$repo/assets" \
 	"$test_repo/"
 printf '%s\n' 'test dwm binary' >"$test_repo/dwm"
-printf '%s\n' 'test lyona-toml binary' >"$test_repo/lyona-toml"
+# The real one: the check generates the GTK themes it compares with it.
+cp "$repo/lyona-toml" "$test_repo/lyona-toml"
 printf '%s\n' 'test dwm-xwatch binary' >"$test_repo/dwm-xwatch"
-chmod 755 "$test_repo/dwm" "$test_repo/lyona-toml" "$test_repo/dwm-xwatch"
+printf '%s\n' 'test dwm-clipboard-observer binary' >"$test_repo/dwm-clipboard-observer"
+printf '%s\n' 'test dwm-window-thumb binary' >"$test_repo/dwm-window-thumb"
+chmod 755 "$test_repo/dwm" "$test_repo/lyona-toml" "$test_repo/dwm-xwatch" \
+	"$test_repo/dwm-clipboard-observer" "$test_repo/dwm-window-thumb"
 
 # shellcheck disable=SC2016
 make -s -C "$test_repo" --no-print-directory \
@@ -115,8 +120,42 @@ done
 install -Dm644 "$test_repo/assets/cursors/COPYING" \
 	"$data_root/licenses/lyona/capitaine-cursors/COPYING"
 
+# The files install-system writes one by one (#627), some of them outside PREFIX:
+# those go under a root of their own.
+system_root="$work/system root"
+install -Dm755 "$test_repo/dwm-clipboard-observer" "$prefix/lib/lyona/dwm-clipboard-observer"
+install -Dm755 "$test_repo/dwm-window-thumb" "$prefix/bin/dwm-window-thumb"
+install -Dm644 "$test_repo/config/picom/picom.conf" "$prefix/share/lyona/xdg/picom/picom.conf"
+install -Dm644 "$test_repo/config/tmux/tmux.conf" "$prefix/share/lyona/xdg/tmux/tmux.conf"
+install -Dm644 "$test_repo/config/shipped-files" "$prefix/share/lyona/shipped-files"
+substituted() { # SOURCE TARGET
+	sed "s|@PREFIX@|$prefix|g" "$test_repo/$1" | install -Dm644 /dev/stdin "$2"
+}
+substituted lyona-appimage.desktop "$data_root/applications/lyona-appimage.desktop"
+for policy in "$test_repo"/config/polkit/*.policy; do
+	substituted "config/polkit/${policy##*/}" "$system_root/usr/share/polkit-1/actions/${policy##*/}"
+done
+units=$system_root/etc/systemd/system
+install -Dm644 "$test_repo/config/systemd/lyona-update.conf" "$system_root/usr/lib/sysusers.d/lyona-update.conf"
+substituted config/systemd/packagekit-lyona-architectures.conf "$units/packagekit.service.d/lyona-architectures.conf"
+install -Dm644 "$test_repo/config/systemd/avahi-daemon-lyona-hostname.conf" \
+	"$units/avahi-daemon.service.d/lyona-hostname.conf"
+install -m 644 "$test_repo/config/systemd/lyona-avahi-hostname.path" \
+	"$test_repo/config/systemd/lyona-avahi-hostname.service" "$units/"
+hooks=$system_root/etc/xdg/autorandr
+for phase in preswitch postswitch; do
+	install -Dm755 -t "$hooks/$phase.d" "$test_repo/config/autorandr/50-lyona-picom" \
+		"$test_repo/config/autorandr/60-lyona-locker"
+done
+install -Dm755 -t "$hooks/block.d" "$test_repo/config/autorandr/40-lyona-lid-sync"
+mkdir -p "$data_root/themes" "$data_root/grub/themes"
+"$test_repo/scripts/lyona-gtk-theme" generate-all "$test_repo/config/themes.toml" "$data_root/themes" >/dev/null
+cp -a "$test_repo/assets/grub/CyberRe" "$data_root/grub/themes/"
+install -Dm644 "$test_repo/assets/grub/LICENSE" "$data_root/licenses/lyona/grub-themes/LICENSE"
+
 run_check() {
-	DWM_DEV_SYNC_SKIP_RUNTIME=1 \
+	DWM_TEST_MODE=1 LYONA_INSTALL_SYSTEM_ROOT="$system_root" \
+		DWM_DEV_SYNC_SKIP_RUNTIME=1 \
 		DWM_DEV_SYNC_SKIP_PRIVILEGED_TRUST=1 \
 		USER_HOME="$test_home" \
 		PREFIX="$prefix" \
@@ -190,6 +229,28 @@ fi
 grep -Fq "STALE: per-user copy $data_dir/scripts is still present" "$output"
 rmdir "$data_dir/scripts"
 run_check >"$output"
+
+# A checkout that is not built yet can still be prepared: dev-sync-install.sh
+# builds it after that (#627), and what it built is compared then.
+mkdir "$work/aside"
+for built in lyona-toml dwm-clipboard-observer dwm-window-thumb; do
+	mv "$test_repo/$built" "$work/aside/$built"
+done
+# shellcheck disable=SC2016 # expanded by the inner bash
+USER_HOME="$test_home" PREFIX="$prefix" XDG_CONFIG_HOME="$config_home" XDG_DATA_HOME="$xdg_data_home" \
+	XDG_STATE_HOME="$state_home" LYONA_INSTALL_REPO_DIR="$test_repo" lyona_lib="$test_repo/scripts" \
+	bash --posix -c '. "$LYONA_INSTALL_REPO_DIR/scripts/lyona-install-verify.sh"; prepare_expected_files
+		mv "$1"/* "$LYONA_INSTALL_REPO_DIR/"
+		for built in dwm-clipboard-observer dwm-window-thumb; do echo changed >>"$LYONA_INSTALL_REPO_DIR/$built"; done
+		echo prepared; verify_install || :' bash "$work/aside" >"$output" 2>&1 || :
+for expected in prepared 'MISMATCH: clipboard observer' 'MISMATCH: window preview program'; do
+	grep -Fq "$expected" "$output" || {
+		cat "$output" >&2
+		printf 'A checkout built after it was prepared: no "%s".\n' "$expected" >&2
+		exit 1
+	}
+done
+install -m 755 "$prefix/lib/lyona/dwm-clipboard-observer" "$prefix/bin/dwm-window-thumb" "$test_repo/"
 
 "$test_repo/scripts/dev-sync-install.sh" --help >"$output"
 grep -Fq 'Usage: scripts/dev-sync-install.sh [--check]' "$output"

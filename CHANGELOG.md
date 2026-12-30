@@ -8,8 +8,20 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Added
+
+- An update refreshes the LightDM greeter, the boot splash and the Raspberry Pi
+  boot files too, where they are installed, and a rollback puts them back. A
+  file you have changed is kept. Rolling back the first update to this release
+  leaves the new files in place, as the older release that runs it does not back
+  them up (#627).
+
 ### Changed
 
+- An update compiles `lyona-upgrade-all` once, not twice (#627).
+- The `sudo` prompt of an update names what it approves. For a release that is
+  older or whose signature was not checked, it always asks for the password
+  (#627).
 - The installer, the install images and the Raspberry Pi's first boot share one
   copy of the account steps (`scripts/lyona-user-setup.sh`) and of the image's
   last settings (`scripts/lyona-image-finish.sh`), and `install.sh` enables
@@ -26,6 +38,21 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- Settings no longer refuses every update and rollback after one was cut off by
+  a crash or a power loss: it says that the update did not finish (#627).
+- `check_on_login=false` is followed: Settings no longer asks for a new release
+  at each login (#627).
+- Updating (#627): a cancelled update no longer leaves a backup that the next
+  rollback picks and cannot restore; a second update or rollback at the same
+  time is refused; updates work with `XDG_STATE_HOME` set to another folder; a
+  checksum that could not be read is looked up again on the next try; a file
+  that cannot be copied stops the install; the check afterwards covers every
+  installed file; and what failed updates left behind is removed by the next.
+- Rolling back (#627): as many system backups are kept as `keep_backups` says,
+  not always five; a rollback that fails part way puts the system files back;
+  the autorandr hooks, the build user's declaration, the AppImage entry and the
+  GRUB theme are rolled back too; and neither a managed file that was replaced
+  with a link nor a damaged archive that is not used blocks a rollback.
 - dwm no longer crashes or stops in four cases (#625): `Super` + `Shift` + `J`
   or `K` on a workspace with no window; a color in `themes.toml` that is not
   one, which now keeps the last valid color and is named in the notification,

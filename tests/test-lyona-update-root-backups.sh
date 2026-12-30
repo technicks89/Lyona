@@ -154,9 +154,19 @@ refuses 'setuid, setgid, or sticky' restore-system "$bad_id"
 install -d "$work/stage3/${prefix#/}/bin"
 ln -s /etc/shadow "$work/stage3/${prefix#/}/bin/dwm-planted-link"
 tar -C "$work/stage3" --numeric-owner -cpf "$store/$bad_id/system-files.tar" "${prefix#/}/bin/dwm-planted-link"
-seal_backup "$bad_id"
+printf '%s\n' "${prefix#/}/bin" >"$store/$bad_id/manifest"
 refuses 'symlink outside the cursor themes' restore-system "$bad_id"
 [[ ! -L $prefix/bin/dwm-planted-link ]] || fail 'a refused archive wrote a symlink'
+# #627: a managed file the administrator had replaced with a link, which the
+# manifest names itself, comes back as that link instead of blocking every
+# rollback.
+seal_backup "$bad_id"
+run_helper restore-system "$bad_id" >/dev/null 2>"$work/err" || {
+	cat "$work/err" >&2
+	fail 'a managed file that was a link blocked the rollback'
+}
+[[ $(readlink "$prefix/bin/dwm-planted-link") == /etc/shadow ]] || fail 'the link was not restored as a link'
+rm -f "$prefix/bin/dwm-planted-link"
 rm -rf "${store:?}/$bad_id"
 
 # Cursor themes, in DATADIR and in PREFIX/share where updates before
@@ -454,6 +464,107 @@ run_helper restore-system "$good_id" >/dev/null 2>"$work/err" || {
 }
 [[ ! -e /etc/lyona-planted-log ]] || fail 'root wrote through a symlink planted at the log path'
 rm -f "$log"
+# #627: one install or restore at a time.
+exec 7>/run/lyona-update.lock
+flock -n 7
+refuses 'another lyona update or rollback is running' restore-system "$good_id"
+exec 7>&-
+
+# #627: a restore that fails part way puts back what was there: a file it had
+# replaced, and one it had added. This container's tar, failing after it has
+# extracted the backup.
+undo_id=20260927T102300Z-4950
+absent=$prefix/bin/dwm-restored-by-half
+install -m 0755 /dev/null "$absent"
+printf 'v1\n' >"$bin_file"
+install -d -o root -g root -m 0700 "$store/$undo_id"
+# And a theme folder, whose file the update dropped: it must not come back into
+# the folder that is there now.
+theme=/usr/share/grub/themes/CyberRe
+install -D -m 0644 /dev/null "$theme/obsolete"
+tar -C / --numeric-owner -cpf "$store/$undo_id/system-files.tar" "${bin_file#/}" "${absent#/}" "${theme#/}"
+printf '%s\n' "${bin_file#/}" "${absent#/}" "${theme#/}" |
+	install -o root -g root -m 0600 /dev/stdin "$store/$undo_id/manifest"
+rm -f "$absent" "$theme/obsolete"
+printf 'current\n' >"$theme/current"
+printf 'v2\n' >"$bin_file"
+mv /usr/bin/tar /usr/bin/tar.real
+cat >/usr/bin/tar <<EOF
+#!/bin/sh
+/usr/bin/tar.real "\$@" || exit
+case "\$*" in *-xpf*"$undo_id"*) exit 2 ;; esac
+[ ! -e "$work/undo-fails" ] || case "\$*" in *-xpf*.undo.*) exit 2 ;; esac
+EOF
+chmod 0755 /usr/bin/tar
+# When putting the files back fails too, their only copy is kept and named.
+: >"$work/undo-fails"
+! run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || fail 'a restore whose undo failed reported success'
+rm -f "$work/undo-fails"
+grep -Fq 'could not all be put back' "$work/err" || fail "a failed undo said: $(cat "$work/err")"
+kept_copy=$(grep -o "$store/[.]undo[^ ]*current.tar" "$work/err") || fail 'a failed undo does not name the copy it kept'
+/usr/bin/tar.real -tf "$kept_copy" >/dev/null || fail 'the copy a failed undo kept is not readable'
+rm -rf "${kept_copy%/*}"
+printf 'v2\n' >"$bin_file"
+rm -f "$absent" "$theme/obsolete"
+printf 'current\n' >"$theme/current"
+undo_status=0
+run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || undo_status=$?
+/usr/bin/mv -f /usr/bin/tar.real /usr/bin/tar
+((undo_status != 0)) || fail 'a restore that failed part way reported success'
+grep -Fq 'were put back as they were' "$work/err" || fail "a failed restore said: $(cat "$work/err")"
+grep -Fxq v2 "$bin_file" || fail 'a failed restore left the file it had replaced'
+[[ ! -e $absent ]] || fail 'a failed restore left the file it had added'
+[[ -e $theme/current && ! -e $theme/obsolete ]] || fail 'a failed restore left a theme folder with files of both releases'
+[[ -z $(find "$store" -name '.undo.*') ]] || fail 'the restore left its copy of the current files behind'
+run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || fail "a restore after a failed one failed: $(cat "$work/err")"
+grep -Fxq v1 "$bin_file" || fail 'a restore after a failed one did not restore'
+rm -rf "${store:?}/$undo_id" "$absent" "$theme"
+
+# #627: the login screen and boot files go back while they are lyona's own; one
+# changed since the update is the user's and is kept.
+greeter=/etc/lightdm/slick-greeter.conf
+shipped_id=20260927T102400Z-5051
+list=$prefix/share/lyona/shipped-files
+install -D -m 0644 /dev/null "$list"
+printf 'before the update\n' | install -D -o root -g root -m 0644 /dev/stdin "$greeter"
+install -d -o root -g root -m 0700 "$store/$shipped_id"
+tar -C / --numeric-owner -cpf "$store/$shipped_id/system-files.tar" "${greeter#/}"
+seal_backup "$shipped_id"
+printf 'from the update\n' >"$greeter"
+printf '%s  %s\n' "$(sha256sum <"$greeter" | cut -d' ' -f1)" "${greeter#/}" >"$list"
+printf 'changed by the user\n' >"$greeter"
+run_helper restore-system "$shipped_id" >"$work/out" 2>"$work/err" || fail "a rollback with a changed greeter failed: $(cat "$work/err")"
+grep -Fxq 'changed by the user' "$greeter" || fail 'the rollback replaced a greeter file changed since the update'
+grep -Fq "kept $greeter" "$work/out" || fail 'the rollback did not say it kept the changed greeter file'
+printf 'from the update\n' >"$greeter"
+run_helper restore-system "$shipped_id" >"$work/out" 2>"$work/err" || fail "a rollback with lyona's greeter failed: $(cat "$work/err")"
+grep -Fxq 'before the update' "$greeter" || fail "the rollback did not restore lyona's own greeter file"
+rm -rf "${store:?}/$shipped_id" "$greeter" "$list"
+
+# #627: autorandr's hooks are removed when the release added them, and nothing
+# else in autorandr's folder is.
+hook=/etc/xdg/autorandr/block.d/40-lyona-lid-sync
+make_root_backup "$good_id"
+install -D -m 0755 /dev/null "$hook"
+printf '%s\n' "${hook#/}" | install -o root -g root -m 0600 /dev/stdin "$store/$good_id/added"
+run_helper restore-system "$good_id" >/dev/null 2>"$work/err" || fail "a rollback of an autorandr hook failed: $(cat "$work/err")"
+[[ ! -e $hook ]] || fail 'the autorandr hook the release added survived the rollback'
+printf '%s\n' etc/xdg/autorandr/block.d/mine | install -o root -g root -m 0600 /dev/stdin "$store/$good_id/added"
+refuses 'outside the managed install locations' restore-system "$good_id"
+rm -f "$store/$good_id/added"
+
+# #627: keep_backups=0 keeps every backup.
+prune_dir=$work/prune
+mkdir -p "$prune_dir"/20260101T00000{1,2,3,4,5,6,7}Z-1
+prune_kept() { # KEEP
+	bash -c 'system_backups_root=$2 system_backups_keep=$3
+		die() { exit 1; }
+		. <(sed -n "/^valid_backup_id() {\$/,/^}\$/p;/^prune_system_backups() {\$/,/^}\$/p" "$1")
+		prune_system_backups 20260101T000001Z-1' bash "$helper" "$prune_dir" "$1"
+	find "$prune_dir" -mindepth 1 -maxdepth 1 | wc -l
+}
+[[ $(prune_kept 0) == 7 ]] || fail 'keep_backups=0 removed a system backup'
+[[ $(prune_kept 2) == 2 && -d $prune_dir/20260101T000001Z-1 ]] || fail 'keep_backups=2 did not keep the new backup and one more'
 printf 'restore-system checks: PASS\n'
 
 # --- Part 2: install-unverified release takes the backup; install-system needs a signature -------------------------
@@ -538,6 +649,19 @@ refuses 'requires a tarball' install-unverified release "$tarball" "$sha" "$vers
 # S12-02: the digest is checked on root's own copy, and both inputs are read with
 # the invoking user's permissions. Root could read a mode-000 file; the user cannot.
 wrong_sha=$(printf '%064d' 0)
+# #627: the updates area may be anywhere XDG_STATE_HOME puts it. This one gets
+# as far as its checksum; a file outside such an area does not.
+other_updates=$home/other-state/lyona/updates
+install -d -o "$uid" -g "$uid" -m 0700 "$home/other-state" "$home/other-state/lyona" "$other_updates"
+install -o "$uid" -g "$uid" -m 0644 "$tarball" "$other_updates/${tarball##*/}"
+refuses 'checksum does not match' install-unverified release "$other_updates/${tarball##*/}" "$wrong_sha" "$version" - "$new_id"
+install -o "$uid" -g "$uid" -m 0644 "$tarball" "$home/${tarball##*/}"
+refuses 'managed updates area' install-unverified release "$home/${tarball##*/}" "$sha" "$version" - "$new_id"
+refuses 'managed updates area' install-unverified release "$updates/../${tarball##*/}" "$sha" "$version" - "$new_id"
+rm -rf "$home/other-state" "${home:?}/${tarball##*/}"
+refuses 'malformed number of backups' install-unverified release "$tarball" "$sha" "$version" - "$new_id" 5x
+# What update.conf may hold is taken as lyona-update reads it.
+refuses 'checksum does not match' install-unverified release "$tarball" "$wrong_sha" "$version" - "$new_id" 00005
 refuses 'checksum does not match' install-unverified release "$tarball" "$wrong_sha" "$version" - "$new_id"
 chmod 0000 "$tarball"
 refuses 'could not read the tarball as the invoking user' \
@@ -646,10 +770,20 @@ printf '# retired-before-update\n' >"$retired_cmd"
 retired_absent=$prefix/bin/power-management.sh
 rm -f "$retired_absent"
 
-run_helper install-unverified release "$tarball" "$sha" "$version" "$config_h" "$new_id" >"$work/install.out" 2>&1 || {
-	tail -40 "$work/install.out" >&2
-	fail 'install-unverified release failed'
-}
+# With three backups to keep, as keep_backups=3 passes it (#627), and from a
+# state folder whose name make would run as root, were it given to make.
+make_ran=$work/make-ran-it
+# shellcheck disable=SC2016 # the text itself is the folder's name
+hostile_state=$home/'$(shell touch '$make_ran')'
+runuser -u "$user" -- mkdir -p "$hostile_state/lyona/updates"
+runuser -u "$user" -- cp "$tarball" "$hostile_state/lyona/updates/"
+run_helper install-unverified release "$hostile_state/lyona/updates/${tarball##*/}" "$sha" "$version" \
+	"$config_h" "$new_id" 3 >"$work/install.out" 2>&1 || {
+		tail -40 "$work/install.out" >&2
+		fail 'install-unverified release failed'
+	}
+[[ ! -e $make_ran ]] || fail "the name of the user's state folder was run as a command by root's make"
+grep -q succeeded "$hostile_state/lyona/update.log" || fail 'the install was not logged in the state folder used'
 
 [[ $(stat -c '%u %a' "$store/$new_id") == '0 700' ]] || fail 'the new system backup is not private to root'
 # Listed into files first: under pipefail, grep -q closing the pipe early would
@@ -664,6 +798,22 @@ grep -q "^${prefix#/}/share/lyona/config/" "$work/backup-list" ||
 	fail 'the backup does not hold the shipped defaults in PREFIX/share/lyona (#324)'
 grep -q '^usr/share/polkit-1/actions/com.lyona.update.policy$' "$work/backup-list" ||
 	fail 'the backup does not hold the polkit actions (#324)'
+# #627: every file install-system installs is in the backup, or on its list of
+# files the release adds; one that is not would stay after a rollback.
+make -s -C "$src" all >/dev/null
+make -s -C "$src" install-system DESTDIR="$work/staged" DATADIR="$datadir" >/dev/null
+sort -u "$store/$new_id/manifest" "$store/$new_id/added" >"$work/covered"
+(cd "$work/staged" && find . -type f -printf '%P\n') | awk '
+	NR == FNR { covered[$0] = 1; next }
+	{
+		path = $0
+		while (!(path in covered)) {
+			if (!sub(/\/[^\/]*$/, "", path)) { print; next }
+		}
+	}
+' "$work/covered" - >"$work/uncovered"
+[[ ! -s $work/uncovered ]] || fail "installed files that a rollback would leave as they are:
+$(cat "$work/uncovered")"
 # A file only the newer release has: the rollback must not leave it behind.
 install -m 0644 /dev/null "$prefix/lib/lyona/added-by-the-update.sh"
 grep -Fxq "${helper#/}" "$work/backup-list" ||
@@ -699,7 +849,7 @@ grep -Fxq "LYONA_DATADIR=$datadir" /etc/lyona-release ||
 	fail 'the update installed the cursor themes outside DATADIR'
 ! grep -Fxq '# live-before-update' "$live" || fail 'the update did not replace the live file'
 kept=$(find "$store" -mindepth 1 -maxdepth 1 -type d | wc -l)
-[[ $kept == 5 ]] || fail "pruning kept $kept backups, not 5"
+[[ $kept == 3 ]] || fail "pruning kept $kept backups, not 3"
 [[ -d $store/$new_id ]] || fail 'pruning removed the newly created backup'
 
 # A set-aside that fails part way puts back what it already moved: lib/lyona

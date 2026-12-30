@@ -21,6 +21,42 @@ packagekit_dropin_rel=etc/systemd/system/packagekit.service.d/lyona-architecture
 avahi_dropin_rel=etc/systemd/system/avahi-daemon.service.d/lyona-hostname.conf
 avahi_path_rel=etc/systemd/system/lyona-avahi-hostname.path
 avahi_service_rel=etc/systemd/system/lyona-avahi-hostname.service
+# autorandr's hooks and the build user's declaration (#627), also outside PREFIX.
+sysusers_rel=usr/lib/sysusers.d/lyona-update.conf
+autorandr_hooks_rel=(
+	etc/xdg/autorandr/preswitch.d/50-lyona-picom
+	etc/xdg/autorandr/preswitch.d/60-lyona-locker
+	etc/xdg/autorandr/postswitch.d/50-lyona-picom
+	etc/xdg/autorandr/postswitch.d/60-lyona-locker
+	etc/xdg/autorandr/block.d/40-lyona-lid-sync
+)
+# The login screen and boot files install-system refreshes when they are lyona's
+# own (scripts/lyona-refresh-shipped, #627). Backed up when there, never added,
+# and restored only while they are still a version lyona shipped.
+shipped_files_rel=(
+	etc/lightdm/lightdm.conf
+	etc/lightdm/slick-greeter.conf
+	usr/share/pixmaps/lyona.jpg
+	usr/share/pixmaps/lyona-logo.png
+	usr/share/pixmaps/lyona-greeter-logo.png
+	etc/plymouth/plymouthd.conf
+	boot/lyona.txt
+	etc/systemd/system/lightdm.service.d/lyona-firstboot.conf
+	usr/share/plymouth/themes/lyona/logo.png
+	usr/share/plymouth/themes/lyona/lyona.plymouth
+	usr/share/plymouth/themes/lyona/lyona.script
+	usr/share/plymouth/themes/lyona/pixel.png
+)
+
+# listed_in PATH ITEM...: PATH is one of the items.
+listed_in() {
+	local path=$1 item
+	shift
+	for item in "$@"; do
+		[[ $path != "$item" ]] || return 0
+	done
+	return 1
+}
 
 die() {
 	printf 'lyona-update-root: %s\n' "$*" >&2
@@ -143,6 +179,9 @@ read_install_layout
 upgrade_all_bash_completion_rel=${install_datadir#/}/bash-completion/completions/lyona-upgrade-all
 upgrade_all_zsh_completion_rel=${install_datadir#/}/zsh/site-functions/_lyona-upgrade-all
 upgrade_all_fish_completion_rel=${install_datadir#/}/fish/vendor_completions.d/lyona-upgrade-all.fish
+# The AppImage handler's desktop entry and the GRUB theme (#627).
+appimage_entry_rel=${install_datadir#/}/applications/lyona-appimage.desktop
+grub_theme_rel=${install_datadir#/}/grub/themes/CyberRe
 
 # rollback must work from a bare TTY with no polkit agent running, so this
 # accepts sudo's invoking-user variable as well as pkexec's -- never a
@@ -182,7 +221,22 @@ readonly -a upgrade_all_build_packages=(tomlplusplus cli11)
 # never hands root an archive the invoking user could have written, so what a
 # rollback restores is exactly what was installed when the backup was taken.
 system_backups_root=/var/lib/lyona/backups
+# As many as lyona-update keeps of its own half (keep_backups in update.conf,
+# passed with the install, #627), so every backup it lists can be restored.
+# 0 keeps them all.
 system_backups_keep=5
+set_backups_keep() { # COUNT
+	# As many digits as lyona-update takes from update.conf and bash can count.
+	[[ $1 =~ ^[0-9]{1,18}$ ]] || die "malformed number of backups to keep: $1"
+	system_backups_keep=$((10#$1))
+}
+
+# One install or restore at a time, whoever started it (#627). Held until this
+# helper ends.
+lock_install() {
+	exec 8>/run/lyona-update.lock || die "could not open the update lock"
+	flock -n 8 || die "another lyona update or rollback is running; try again when it has finished"
+}
 
 # The id lyona-update gives both halves of one backup (its own user-side
 # directory and this helper's system-side one): a UTC timestamp and a pid.
@@ -292,6 +346,7 @@ build_dwm_unprivileged() {
 
 prune_system_backups() {
 	local current_id=$1 id count=1
+	((system_backups_keep > 0)) || return 0
 	while IFS= read -r id; do
 		valid_backup_id "$id" || continue
 		[[ $id == "$current_id" ]] && continue
@@ -389,6 +444,8 @@ backup_system_files() {
 			"${install_datadir#/}/licenses/lyona" \
 			"$packagekit_dropin_rel" \
 			"$avahi_dropin_rel" "$avahi_path_rel" "$avahi_service_rel" \
+			"$sysusers_rel" "${autorandr_hooks_rel[@]}" \
+			"$appimage_entry_rel" "$grub_theme_rel" \
 			etc/lyona-release
 	} | while IFS= read -r path; do
 		[[ $path != */../* && $path != ../* && -n ${path##*/} ]] || continue
@@ -416,6 +473,10 @@ backup_system_files() {
 		if [[ -e /$path || -L /$path ]] && ! grep -Fxq -- "$path" "$dir/manifest"; then
 			printf '%s\n' "$path" >>"$dir/manifest"
 		fi
+	done
+	# So are the login screen and boot files: refreshed when there, never added.
+	for path in "${shipped_files_rel[@]}"; do
+		[[ ! -f /$path || -L /$path ]] || printf '%s\n' "$path" >>"$dir/manifest"
 	done
 	chmod 0600 -- "$dir/manifest" "$dir/added"
 
@@ -480,13 +541,15 @@ install-system | install-unverified | install-downgrade)
 	case ${2:-} in
 	release)
 		if [[ $install_mode != install-unverified ]]; then
-			[[ $# == 8 ]] ||
+			[[ $# == 8 || $# == 9 ]] ||
 				die "install-system release requires a tarball, its checksum, the version, a config.h path (or -), a backup id, and the release's signature bundle"
 			bundle_path=$8
+			[[ $# == 8 ]] || set_backups_keep "$9"
 		else
-			[[ $# == 7 ]] ||
+			[[ $# == 7 || $# == 8 ]] ||
 				die "install-unverified release requires a tarball, its checksum, the version, a config.h path (or -), and a backup id"
 			bundle_path=
+			[[ $# == 7 ]] || set_backups_keep "$8"
 		fi
 		tarball_path=$3
 		expected_sha256=$4
@@ -494,12 +557,15 @@ install-system | install-unverified | install-downgrade)
 		config_h_path=$6
 		backup_id=$7
 		valid_backup_id "$backup_id" || die "malformed backup id: $backup_id"
-		updates_root=$state_home/lyona/updates
-
-		case $tarball_path in
-		"$updates_root"/*) ;;
-		*) die "tarball is not under the invoking user's managed updates area" ;;
-		esac
+		# The updates area, wherever the user's XDG_STATE_HOME is (#627), which
+		# neither pkexec nor sudo passes on. The place proves nothing: the files
+		# must be the user's own, are read with the user's permissions, and are
+		# checked on root's copy.
+		updates_root=${tarball_path%/*}
+		[[ $tarball_path == /* && $updates_root == */lyona/updates ]] ||
+			die "tarball is not under the invoking user's managed updates area"
+		state_home=${updates_root%/lyona/updates}
+		log_file=$state_home/lyona/update.log
 		user_owned_file "$tarball_path" "$invoking_uid" ||
 			die "tarball is not a safe, user-owned file"
 		if [[ -n $bundle_path ]]; then
@@ -518,6 +584,7 @@ install-system | install-unverified | install-downgrade)
 				die "config.h is not a safe, user-owned file"
 		fi
 		command -v runuser >/dev/null 2>&1 || die "runuser is unavailable"
+		lock_install
 
 		verified_dir=$(mktemp -d) || die "could not create a scratch directory"
 		verified_tarball=$(mktemp) || die "could not create a scratch file"
@@ -606,17 +673,21 @@ install-system | install-unverified | install-downgrade)
 			die "failed to build the verified release"
 		fi
 		build_dwm_unprivileged "$verified_dir"
+		# Ctrl-C or a closed terminal from here on would leave two releases
+		# mixed (#627): the copy takes seconds, so it is finished first.
+		trap '' HUP INT TERM
 		backup_system_files "$verified_dir" "$backup_id"
 
 		# Into the locations this helper was installed for, so an update never
 		# moves the shared data (the cursors, the GRUB theme) to where a bare
-		# Makefile default puts them, and a later restore finds them.
+		# Makefile default puts them, and a later restore finds them. Never the
+		# state folder: its name is the user's, and make runs a $(shell ...) in a
+		# value as root (#627). install-system does not use it.
 		if ! "$make_path" -C "$verified_dir" install-system \
 			PREFIX="$install_prefix" MANPREFIX="$install_manprefix" \
 			DATADIR="$install_datadir" XSESSIONSDIR="$install_xsessionsdir" \
 			USER_HOME="$invoking_home" \
-			OWNER="$invoking_user" \
-			XDG_STATE_HOME="$state_home"; then
+			OWNER="$invoking_user"; then
 			log_outcome "$install_mode" "$requested_version" "$verified_dir" failed
 			die_part_way "install-system stopped part-way; the live install may now mix $requested_version with the release installed before. Its system files were backed up first as $backup_id: run lyona-update rollback to restore them"
 
@@ -657,6 +728,7 @@ restore-system)
 		die "malformed backup id: $backup_id (a backup is named by its id, never by a path)"
 	root_private_dir "$system_backups_root" ||
 		die "$system_backups_root is missing or not a private root-owned directory; nothing to restore"
+	lock_install
 	backup_dir=$system_backups_root/$backup_id
 	root_private_dir "$backup_dir" ||
 		die "no system backup was kept for $backup_id (backups made before system backups moved to $system_backups_root cannot restore system files)"
@@ -669,7 +741,8 @@ restore-system)
 	# restored as recorded. The member checks below are defence in depth: they
 	# still refuse anything outside the managed install locations, any
 	# setuid/setgid/sticky member, and any member that is not a file or a
-	# directory (symlinks only inside the cursor themes, which ship them).
+	# directory. A symlink is one a theme ships, or one that was in a managed
+	# file's own place when the backup was taken (#627).
 	# --numeric-owner avoids trusting archive-supplied user/group names.
 	bin_dir_rel=${install_prefix#/}/bin
 	libexec_dir_rel=${install_prefix#/}/libexec/lyona
@@ -726,6 +799,11 @@ restore-system)
 			etc/lyona-release | "$packagekit_dropin_rel") ;;
 			"$avahi_dropin_rel" | "$avahi_path_rel" | "$avahi_service_rel") ;;
 			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
+			"$sysusers_rel" | "$appimage_entry_rel" | "$grub_theme_rel") ;;
+			etc/xdg/autorandr/*)
+				listed_in "$added_path" "${autorandr_hooks_rel[@]}" ||
+					die "the added-paths list of $backup_id names a path outside the managed install locations: $added_path"
+				;;
 			*) die "the added-paths list of $backup_id names a path outside the managed install locations: $added_path" ;;
 			esac
 			! in_manifest "$added_path" ||
@@ -746,12 +824,14 @@ restore-system)
 		l)
 			case $member_path in
 			"$icons_dir_rel/"?* | "$legacy_icons_dir_rel/"?* | "$gtk_themes_rel/Lyona-"?*) ;;
-			# A completion the administrator had linked there (#594): put back
-			# as it was, or one such link would block every rollback.
-			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
-			# So is an Avahi unit the administrator replaced with a link (#623).
-			"$avahi_dropin_rel" | "$avahi_path_rel" | "$avahi_service_rel") ;;
-			*) die "backup archive contains a symlink outside the cursor themes, completions and Avahi units: $member_path" ;;
+			"$lib_dir_rel/"?* | "$share_dir_rel/"?* | "$grub_theme_rel/"?*) ;;
+			# A managed file the administrator had replaced with a link (#594,
+			# #623, #627): put back as it was, or one such link would block
+			# every rollback. Only a path the manifest names itself.
+			*)
+				grep -Fxq -- "${member_path%/}" "$backup_manifest" ||
+					die "backup archive contains a symlink outside the cursor themes that its manifest does not name: $member_path"
+				;;
 			esac
 			;;
 		*) die "backup archive contains a non-regular member (type '$member_type'): $member_path" ;;
@@ -784,11 +864,64 @@ restore-system)
 		etc/lyona-release | "$packagekit_dropin_rel") ;;
 		"$avahi_dropin_rel" | "$avahi_path_rel" | "$avahi_service_rel") ;;
 		"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
-		*) die "backup archive contains a path outside the managed install locations: $member_path" ;;
+		"$sysusers_rel" | "$appimage_entry_rel") ;;
+		"$grub_theme_rel" | "$grub_theme_rel/"*) ;;
+		*)
+			listed_in "$member_path" "${autorandr_hooks_rel[@]}" "${shipped_files_rel[@]}" ||
+				die "backup archive contains a path outside the managed install locations: $member_path"
+			;;
 		esac
 		in_manifest "$member_path" ||
 			die "backup archive contains a path its manifest does not list: $member_path"
 	done < <(tar --numeric-owner -tvf "$system_archive")
+
+	# A login screen or boot file changed since the update is the user's now
+	# (#627): kept, not replaced with the one from before. The list of lyona's
+	# own versions is the installed release's.
+	restore_excludes=()
+	for shipped_path in "${shipped_files_rel[@]}"; do
+		in_manifest "$shipped_path" || continue
+		[[ -e /$shipped_path || -L /$shipped_path ]] || continue
+		if [[ -f /$shipped_path && ! -L /$shipped_path ]]; then
+			shipped_sum=$(sha256sum <"/$shipped_path")
+			! grep -Fxqs -- "${shipped_sum%% *}  $shipped_path" "/$share_dir_rel/shipped-files" || continue
+			# The same as in the backup: nothing to keep apart from it.
+			! tar -xOf "$system_archive" "$shipped_path" 2>/dev/null | cmp -s - "/$shipped_path" || continue
+		fi
+		restore_excludes+=("--exclude=$shipped_path")
+	done
+
+	# What the restore replaces or removes, as it is now, to go back to if it
+	# fails part way (#627): a full disk left the commands of one release with
+	# the shared code of the other.
+	undo_dir=$(mktemp -d "$system_backups_root/.undo.XXXXXX") ||
+		die "could not create a directory for the current system files; nothing was restored"
+	trap 'rm -rf -- "$undo_dir"' EXIT
+	{
+		grep . "$backup_manifest" || :
+		((${#added_paths[@]} == 0)) || printf '%s\n' "${added_paths[@]}"
+	} | LC_ALL=C sort -u | while IFS= read -r undo_path; do
+		[[ ! -e /$undo_path && ! -L /$undo_path ]] || printf '%s\n' "$undo_path"
+	done >"$undo_dir/list"
+	tar -C / --numeric-owner --verbatim-files-from -cpf "$undo_dir/current.tar" -T "$undo_dir/list" ||
+		die "could not keep a copy of the current system files; nothing was restored"
+	undo_restore() {
+		local path
+		while IFS= read -r path; do
+			[[ -n $path ]] || continue
+			! grep -Fxq -- "$path" "$undo_dir/list" || continue
+			rm -rf -- "/${path:?}"
+		done <"$backup_manifest"
+		# A directory goes back whole, or the files the restore put into it
+		# would stay. The two below were only moved aside, and are back already.
+		while IFS= read -r path; do
+			[[ -d /$path && ! -L /$path && $path != "$lib_dir_rel" && $path != "$share_dir_rel" ]] || continue
+			rm -rf -- "/${path:?}"
+		done <"$undo_dir/list"
+		tar -C / --numeric-owner -xpf "$undo_dir/current.tar"
+	}
+	# As in an install, not stopped half-way by Ctrl-C or a closed terminal.
+	trap '' HUP INT TERM
 
 	# The shared code and defaults are put back whole: files the newer release
 	# added there go, as they would not have existed in the version restored.
@@ -806,18 +939,27 @@ restore-system)
 		fi
 		set_aside+=("$whole_dir")
 	done
-	if ! tar -C / --numeric-owner -xpf "$system_archive"; then
+	if ! tar -C / --numeric-owner "${restore_excludes[@]}" -xpf "$system_archive"; then
 		# What was there before goes back, not a half-restored tree.
 		for whole_dir in "$lib_dir_rel" "$share_dir_rel"; do
 			[[ -d /$whole_dir.lyona-restore-old ]] || continue
 			rm -rf -- "/${whole_dir:?}"
 			mv -T -- "/$whole_dir.lyona-restore-old" "/$whole_dir"
 		done
+		if ! undo_restore; then
+			# The only copy of what was there: kept, and named.
+			trap - EXIT
+			log_outcome restore-system unknown "$backup_id" failed
+			die "restoring the system backup $backup_id failed, and the system files could not all be put back; they are kept in $undo_dir/current.tar. Free some disk space, then run lyona-update rollback again"
+		fi
 		log_outcome restore-system unknown "$backup_id" failed
-		die "restoring the system backup $backup_id failed"
+		die "restoring the system backup $backup_id failed; the system files were put back as they were"
 	fi
 	for whole_dir in "$lib_dir_rel" "$share_dir_rel"; do
 		rm -rf -- "/${whole_dir:?}.lyona-restore-old"
+	done
+	for exclude in "${restore_excludes[@]}"; do
+		printf 'kept /%s, which was changed since the update\n' "${exclude#--exclude=}"
 	done
 	# What the release being rolled back added (#456): gone, as it would not
 	# have existed in the version just restored. Said on stdout, so

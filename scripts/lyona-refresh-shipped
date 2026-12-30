@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# The LightDM greeter, boot splash and Raspberry Pi boot files an installed
+# system got from install.sh, the install medium or the Pi image, brought to
+# this release's version (#627). Run as root by make install-system, from the
+# release's own tree; not installed.
+#
+#     lyona-refresh-shipped TREE ROOT
+#     lyona-refresh-shipped --print TREE    this release's config/shipped-files lines
+#
+# Only a file that is there and is exactly one lyona has shipped
+# (config/shipped-files) is replaced: one you changed, linked or removed stays
+# as it is. /boot/custom.txt is yours and never read here.
+
+die() {
+	printf 'lyona-refresh-shipped: %s\n' "$*" >&2
+	exit 1
+}
+
+print_only=false
+if [[ ${1:-} == --print ]]; then
+	print_only=true
+	shift
+	set -- "$@" /
+fi
+[[ $# == 2 && -d $1 && -d $2 ]] || die 'usage: lyona-refresh-shipped TREE ROOT | --print TREE'
+tree=$(cd -- "$1" && pwd)
+root=${2%/}
+shipped=$tree/config/shipped-files
+
+work=$(mktemp -d)
+staged=
+trap 'rm -rf -- "$work"; [[ -z $staged ]] || rm -f -- "$staged"' EXIT
+
+hash_of() { # FILE
+	local sum
+	sum=$(sha256sum <"$1") || return 1
+	printf '%s\n' "${sum%% *}"
+}
+
+# This release's files, path by path under ROOT.
+"${MAKE:-make}" -s --no-print-directory -C "$tree/lightdm" print-config >"$work/lightdm.conf" ||
+	die 'could not make lightdm.conf'
+"$tree/scripts/lyona-plymouth-theme" generate tokyonight "$tree/config/themes.toml" \
+	"$tree/assets/logo" "$work/splash" || die 'could not make the boot splash'
+declare -A current=(
+	["etc/lightdm/lightdm.conf"]=$work/lightdm.conf
+	["etc/lightdm/slick-greeter.conf"]=$tree/lightdm/slick-greeter.conf
+	["usr/share/pixmaps/lyona.jpg"]=$tree/lightdm/wallpaper.jpg
+	["usr/share/pixmaps/lyona-logo.png"]=$tree/assets/logo/lyona-icon.png
+	["usr/share/pixmaps/lyona-greeter-logo.png"]=$tree/assets/logo/lyona-logo-greeter.png
+	["etc/plymouth/plymouthd.conf"]=$tree/archiso/airootfs/etc/plymouth/plymouthd.conf
+	["boot/lyona.txt"]=$tree/rpi/lyona.txt
+	["etc/systemd/system/lightdm.service.d/lyona-firstboot.conf"]=$tree/rpi/lightdm-after-firstboot.conf
+)
+for file in "$work/splash"/*; do
+	splash_path=usr/share/plymouth/themes/lyona/${file##*/}
+	current[$splash_path]=$file
+done
+mapfile -t paths < <(printf '%s\n' "${!current[@]}" | LC_ALL=C sort)
+
+if [[ $print_only == true ]]; then
+	for path in "${paths[@]}"; do
+		printf '%s  %s\n' "$(hash_of "${current[$path]}")" "$path"
+	done
+	exit 0
+fi
+
+failed=0 splash_changed=false
+for path in "${paths[@]}"; do
+	target=$root/$path
+	[[ -f $target && ! -L $target ]] || continue
+	cmp -s -- "${current[$path]}" "$target" && continue
+	if ! grep -Fxq -- "$(hash_of "$target")  $path" "$shipped"; then
+		printf '  Keeping %s, which is not a version lyona shipped\n' "$target"
+		continue
+	fi
+	# Beside the file and renamed over it, so a failed write (a full /boot)
+	# leaves the old one.
+	staged=$target.lyona-new
+	if install -m 0644 -- "${current[$path]}" "$staged" && mv -fT -- "$staged" "$target"; then
+		printf '  Refreshed %s\n' "$target"
+		[[ $path != */plymouth/* ]] || splash_changed=true
+	else
+		rm -f -- "$staged"
+		printf 'lyona-refresh-shipped: could not refresh %s\n' "$target" >&2
+		failed=1
+	fi
+	staged=
+done
+# The splash the machine boots with is the copy in the initramfs. Not rebuilt
+# here: the next kernel update does it, and a new look is not worth the risk.
+[[ $splash_changed == false ]] ||
+	printf '  The new boot splash shows once the initramfs is next built (a kernel update, or mkinitcpio -P)\n'
+exit "$failed"

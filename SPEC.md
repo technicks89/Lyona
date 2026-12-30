@@ -1319,8 +1319,30 @@ commands `install-system` removes, which the helper backs up when installed so
 a rollback restores them; it may be empty, #569). Only `dwm.c` includes
 `config.h`.
 The record's layout fields above are part of the same contract.
-`tests/test-update-root-contract.sh` runs the previous release's helper's reads
-against the current tree.
+
+The installed `lyona-update` and its library, `lyona-install-verify.sh`, read
+the new tree too, as the user (#627), and what they read is frozen the same way.
+Targets: `all` (with `WITH_UPGRADE_ALL=no`), `clean` and `install-user`.
+Variables: `INSTALL_COMMANDS`, `INSTALL_LIBS`, `INSTALL_PYTHON`,
+`INSTALL_SESSION_SCRIPTS`, `INSTALL_DEFAULTS` and `PRIVILEGED_HELPERS`. Files:
+`config.mk` (`VERSION`), `config.def.h`, `dwm.1`, `dwm.desktop`,
+`config/themes.toml`, `config/quickshell/`, `assets/cursors/`,
+`scripts/dwm-packages.sh` and its groups, `scripts/configure-build.sh`,
+`scripts/lyona-gtk-theme`, `lyona-upgrade-all/lyona-upgrade-all.1`, and the built
+`dwm`, `lyona-toml` and `dwm-xwatch`. A file that `install-system` installs
+from one of the paths in `prepare_expected_extras` keeps going to the same
+place while it is at that path: to install it elsewhere, move the source too.
+
+`tests/test-update-root-contract.sh` runs the previous release's reads against
+the current tree. `tests/test-installed-files-covered.sh` and
+`tests/test-lyona-update-root-backups.sh` fail when a file that
+`install-system` installs is not checked after an update, or not rolled back.
+
+An update also refreshes the LightDM greeter, boot splash and Raspberry Pi boot
+files that are installed (#627). `config/shipped-files` lists the checksum of
+every version lyona has shipped; only a file that matches is replaced, or put
+back by a rollback, so one the user changed is kept. A change to one of these
+files adds its new line there and never removes an old one.
 
 Default user locations:
 

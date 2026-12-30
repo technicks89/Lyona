@@ -185,7 +185,7 @@ EOF
 # checkout's release/.
 # Every apply builds the release; lyona-upgrade-all, which takes the longest, is
 # left out (WITH_UPGRADE_ALL, read by the release's make from the environment),
-# but for the one case that checks it is built (#569).
+# but for the one case that checks the update leaves it out itself (#627).
 export WITH_UPGRADE_ALL=no
 make_source_tarball() { # TREE OUT
 	make -s -C "$1" release RELEASE_ARCHIVE="$2" >/dev/null
@@ -322,6 +322,24 @@ printf 'channel=preview\ncheck_on_login=true\nauto_apply=false\nkeep_backups=5\n
 	>"$config_home/lyona/update.conf"
 run_update check >/dev/null
 assert_contains "$config_home/lyona/update.conf" 'channel=preview'
+
+# #627: keep_backups reaches the root helper as a plain number, and one it would
+# refuse is refused here, before anything is built.
+for keep in 00005=5 0=0 000=0 08=8 000000000000000000000000012=12 999999999999999999=999999999999999999; do
+	got=$(bash -c 'eval "$(sed -n "/^read_config() {/,/^}/p" "$1")"
+		seed_config() { :; }; die() { echo refused; exit 1; }
+		config_file=$2 auto_apply=false keep_backups=5
+		printf "keep_backups=%s\n" "$3" >"$config_file"
+		read_config; printf "%s\n" "$keep_backups"' bash "$repo/scripts/lyona-update" "$work/keep.conf" "${keep%=*}")
+	assert_equals "${keep#*=}" "$got" "keep_backups=${keep%=*}"
+done
+for keep in 1000000000000000000 5x -1 ''; do
+	printf 'channel=preview\nauto_apply=false\nkeep_backups=%s\n' "$keep" >"$config_home/lyona/update.conf"
+	if run_update check >"$work/out" 2>&1; then
+		fail "keep_backups=$keep was accepted"
+	fi
+	assert_contains "$work/out" 'keep_backups must be a non-negative integer'
+done
 
 # ── check: a channel with nothing published is not "offline" (R16-02) ──
 # The stable channel answers 404 (curl --fail exits 22) while every release is
@@ -646,7 +664,7 @@ assert_contains "$work/err" "install them with: sudo pacman -S --needed $missing
 # #569: lyona-upgrade-all's headers never block the update (an install from
 # before it has not got them): once the update is confirmed, it installs them
 # itself (install_upgrade_all_packages, below), which a dry run only names. The
-# one build here that includes lyona-upgrade-all: the release builds it.
+# staging build leaves it out (#627): the root helper's compiles it.
 printf 'cli11\n' >"$work/pacman-missing"
 # Compilers exported in the caller's shell stay out of the staging build, which
 # is compared with the root helper's, built with the Makefile's own: with these
@@ -658,8 +676,8 @@ status=$(CC=false CXX=false CFLAGS=-DLYONA_NOT_THIS WITH_UPGRADE_ALL=auto apply_
 assert_string_contains "$status" "$(printf 'complete\tapply-dry-run')"
 assert_contains "$work/err" 'build packages not installed: cli11; once you confirm, the update installs them (authentication required) and builds lyona-upgrade-all'
 assert_string_contains "$status" "dry run: would install lyona-upgrade-all's build packages (cli11) and build it"
-[ -x "$state_home/lyona/updates/$source_version/lyona-upgrade-all/build/lyona-upgrade-all" ] ||
-	fail 'the staged release did not build lyona-upgrade-all'
+[ -x "$state_home/lyona/updates/$source_version/dwm" ] || fail 'the staged release was not built'
+assert_no_file "$state_home/lyona/updates/$source_version/lyona-upgrade-all/build/lyona-upgrade-all"
 : >"$work/pacman-missing"
 # A failed query is an error, never read as "nothing is missing".
 : >"$work/pacman-fails"
@@ -791,6 +809,20 @@ if grep -Fq 'privileged' "$work/out"; then
 	lyona_show_file "$work/out"
 	fail 'the privileged restore was reached with a bad user archive'
 fi
+# #627: damage to the copy of the system files that older backups hold here is
+# no reason to refuse: root restores its own. The restore goes on, to the
+# privileged step (there is no root helper in a test).
+mkdir -p "$work/good-tree/quickshell"
+printf 'ShellRoot {}\n' >"$work/good-tree/quickshell/shell.qml"
+tar -C "$work/good-tree" -cf "$backup_dir2/quickshell.tar" quickshell
+printf 'as it was\n' >"$backup_dir2/system-files.tar"
+sha256sum "$backup_dir2/quickshell.tar" "$backup_dir2/system-files.tar" >"$backup_dir2/SHA256SUMS"
+printf 'damaged\n' >"$backup_dir2/system-files.tar"
+if run_update rollback --backup 20260101T000000Z-1 --yes >"$work/out" 2>&1; then
+	fail 'rollback succeeded without a root helper'
+fi
+assert_contains "$work/out" 'restoring system files'
+rm -f "$backup_dir2/system-files.tar"
 
 # ── set-channel: seeds, persists, preserves other keys, rejects garbage ──
 reset_curl_responses
@@ -1450,9 +1482,8 @@ assert_equals "$(printf "pkexec\nstatus cancelled Update cancelled: authorizatio
 	"$(cat "$priv_log")" "a cancel after the headers were installed"
 
 # #569: install_upgrade_all_packages, run once the update is confirmed: through
-# the root helper, then the staged tree built again so it has
-# lyona-upgrade-all; refused, or the packages still missing, the update goes on
-# without it and keeps the note.
+# the root helper, whose build then has lyona-upgrade-all; refused, or the
+# packages still missing, the update goes on without it and keeps the note.
 pkg_probe=$work/pkg-probe.sh
 pkg_log=$work/pkg.log
 {
@@ -1475,8 +1506,8 @@ run_pkg() { # MISSING PRIV_STATUS STILL_MISSING
 run_pkg '' 0 '' || fail 'install_upgrade_all_packages failed with nothing to install'
 assert_equals 'after optional=false missing= note=note installed=' "$(cat "$pkg_log")" 'nothing missing: nothing installed or built'
 run_pkg 'tomlplusplus cli11' 0 '' || fail 'install_upgrade_all_packages failed'
-assert_equals "$(printf 'priv install-build-packages tomlplusplus cli11 optional=true\nmake -C /staging all\nafter optional=false missing= note= installed=tomlplusplus cli11')" \
-	"$(cat "$pkg_log")" 'installed: the staged tree is built again and the note dropped'
+assert_equals "$(printf 'priv install-build-packages tomlplusplus cli11 optional=true\nafter optional=false missing= note= installed=tomlplusplus cli11')" \
+	"$(cat "$pkg_log")" 'installed: the note dropped, nothing built twice'
 run_pkg 'cli11' 4 '' || fail 'a refused package install ended the update'
 assert_equals "$(printf 'priv install-build-packages cli11 optional=true\nafter optional=false missing=cli11 note=note installed=')" \
 	"$(cat "$pkg_log")" 'refused: nothing built, the note kept'
@@ -1491,6 +1522,125 @@ backup_at=$(body_of cmd_apply | grep -n '^[[:space:]]*backup_live_install$' | he
 [ -n "$confirmed_at" ] && [ -n "$packages_at" ] && [ -n "$backup_at" ] &&
 	[ "$packages_at" -gt "$confirmed_at" ] && [ "$backup_at" -gt "$packages_at" ] ||
 	fail "the headers are not installed between the confirmation and the backup ($confirmed_at, $packages_at, $backup_at)"
+
+# ── #627: one update at a time ──────────────────────────────────────────
+# A second one is refused, and leaves the first one's status and log alone.
+printf 'the running update\n' >"$state_home/lyona/update.log"
+printf 'the running status\n' >"$state_home/lyona/update.status"
+(
+	flock -n 9 || exit 1
+	for refused in "apply --file $source_tarball --version $source_version --yes" rollback; do
+		# shellcheck disable=SC2086 # words of a command
+		if run_update $refused >"$work/out" 2>&1 9>&-; then exit 2; fi
+		grep -Fq 'another update or rollback is running' "$work/out" || exit 3
+	done
+) 9>>"$state_home/lyona/update.lock" || {
+	lyona_show_file "$work/out"
+	fail 'a second update was not refused while one runs'
+}
+assert_equals 'the running update' "$(cat "$state_home/lyona/update.log")" 'the log of the running update'
+assert_equals 'the running status' "$(cat "$state_home/lyona/update.status")" 'the status of the running update'
+rm -f "$state_home/lyona/update.status"
+# What outlives the run, a restarted Quickshell or the log's tee, does not hold
+# the lock on: that would refuse every later update.
+lock_probe=$work/lock-probe.sh
+{
+	printf "warn() { printf '%%s\\n' \"\$*\" >&2; }\ndie() { warn \"\$*\"; exit 1; }\n"
+	extract_function take_update_lock
+	extract_function start_operation_log
+} >"$lock_probe"
+# shellcheck disable=SC2016 # expanded by the inner bash
+state_home="$state_home" log_file="$work/lock-probe.log" bash -c '. "$1"
+	take_update_lock
+	start_operation_log apply
+	sleep 20 9>&- &
+	echo $! >"$2"' bash "$lock_probe" "$work/lock-sleeper" >/dev/null 2>&1
+flock -n "$state_home/lyona/update.lock" true || fail 'the lock is still held after the update ended'
+kill "$(cat "$work/lock-sleeper")" 2>/dev/null || :
+# shellcheck disable=SC1003,SC2016 # the literal text of the script
+assert_equals 0 "$(grep -E '^[^#]*(runtime_verify 1|quickshell" action|controlcenter" action|install-user \\|XDG_STATE_HOME="\$state_home"; then)' "$helper" |
+	grep -vc -e '9>&-' -e 'install-user \\')" 'a step that may start a program that stays holds the lock'
+
+# The root helper never sees this shell's WITH_UPGRADE_ALL, so what the check
+# expects of its build must not depend on it.
+# shellcheck disable=SC2016 # the literal text of the script
+if body_of cmd_apply | grep -Fq '${WITH_UPGRADE_ALL'; then
+	fail 'the check after an update follows a setting the root helper does not get'
+fi
+
+# ── #627: leftovers of earlier updates ──────────────────────────────────
+updates=$state_home/lyona/updates
+mkdir -p "$updates/2025.01.0/scripts" "$updates/notes" "$updates/$source_version"
+touch "$updates/lyona-2025.01.0.tar.gz" "$updates/.lyona-2025.01.0.tar.gz.AbCdEf" "$updates/mine.txt"
+ln -s "$work" "$updates/2025.02.0"
+cp "$source_tarball" "$updates/lyona-2025.03.0.tar.gz"
+seed_release "$source_version" "$source_sha"
+run_update apply --file "$updates/lyona-2025.03.0.tar.gz" --version "$source_version" --dry-run >/dev/null 2>"$work/err" || {
+	lyona_show_file "$work/err"
+	fail 'a dry run beside leftovers failed'
+}
+for gone in 2025.01.0 lyona-2025.01.0.tar.gz .lyona-2025.01.0.tar.gz.AbCdEf; do
+	[ ! -e "$updates/$gone" ] || fail "an earlier update's $gone was left behind"
+done
+for kept in notes mine.txt 2025.02.0 lyona-2025.03.0.tar.gz; do
+	[ -e "$updates/$kept" ] || fail "$kept was removed with the leftovers"
+done
+rm -rf "$updates"
+
+# ── #627: a cancelled or refused update leaves no backup behind ─────────
+# With the real trap, by how the privileged step ended: 1 refused, 4 cancelled;
+# a part-way install (3) and a signal keep it, the way back.
+exit_probe=$work/exit-probe.sh
+{
+	printf 'unused_backup_dir=\nwrite_status_file() { :; }\nnotify_outcome() { :; }\nwarn() { :; }\n'
+	extract_function report_status_failure
+} >"$exit_probe"
+for case in 1:gone 4:gone 3:kept 130:kept 143:kept 0:kept; do
+	mkdir -p "$work/a-backup"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	bash -c '. "$1"; unused_backup_dir=$2; status_written=true; trap report_status_failure EXIT; exit "$3"' \
+		bash "$exit_probe" "$work/a-backup" "${case%%:*}" >/dev/null 2>&1 || :
+	if [ -d "$work/a-backup" ]; then found=kept; else found=gone; fi
+	assert_equals "${case#*:}" "$found" "the backup after exit ${case%%:*}"
+	rm -rf "$work/a-backup"
+done
+# shellcheck disable=SC2016 # the literal text of the script
+assert_equals 1 "$(body_of cmd_apply | grep -c '((privileged_status == 1)) || unused_backup_dir=$')" \
+	'only a refusal leaves the backup unused'
+# shellcheck disable=SC2016
+body_of cmd_apply | grep -Fq '((privileged_status < 128)) || privileged_status=3' ||
+	fail 'an install ended by a signal is reported as untouched'
+
+# ── #627: a checksum that could not be read is not remembered ───────────
+reset_curl_responses
+valid_user_record 2026.08.0 | write_user_record
+seed_release 2026.09.0
+sums_key=$(printf '%s' "$github_api/assets/lyona-2026.09.0-SHA256SUMS" | tr -c 'A-Za-z0-9' '_')
+mv "$responses_dir/$sums_key" "$work/sums"
+run_update check >/dev/null 2>&1 || :
+[ -z "$(find "$cache_home/lyona" -type f 2>/dev/null)" ] || fail 'a release without its checksum was cached'
+mv "$work/sums" "$responses_dir/$sums_key"
+run_update check >/dev/null
+[ -n "$(find "$cache_home/lyona" -type f)" ] || fail 'a complete release was not cached'
+reset_curl_responses
+
+# ── #627: the sudo prompt names what it approves ────────────────────────
+stub_command sudo <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" >>"${DWM_TEST_PRIV_LOG:?}"
+SH
+sudo_says() { # AGAIN
+	: >"$priv_log"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	PATH="$bin_dir:$PATH" DWM_TEST_PRIV_LOG="$priv_log" DISPLAY='' SHELL=/bin/sh script -qec "bash -c '. \"\$1\"
+		privileged_what=\"Install lyona 1, which is NOT VERIFIED\" privileged_ask_again=$1
+		run_privileged install-unverified release' bash $priv_probe" /dev/null >/dev/null 2>&1
+}
+sudo_says true
+assert_contains "$priv_log" 'Install lyona 1, which is NOT VERIFIED'
+grep -Fxq -- '-k' "$priv_log" || fail 'an unverified install is approved by a remembered password'
+sudo_says false
+if grep -Fxq -- '-k' "$priv_log"; then fail 'a routine install ignores the remembered password'; fi
 
 # ── --help / usage ───────────────────────────────────────────────────────
 status=$(run_update --help)

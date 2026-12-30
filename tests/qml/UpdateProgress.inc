@@ -152,11 +152,32 @@
                 return;
             }
             case 7: {
-                if (model.phase !== "building") return;
+                if (model.outcomeMessage !== "The last update did not finish") return;
                 root.updateCheck(!model.progressShown && !popup.visible && !root.updatePillItem.visible,
                     "a stale pending status from a crashed update was shown");
+                // #627: nor may it refuse the next update or rollback.
+                root.updateCheck(!model.busy && !model.actionSucceeded,
+                    "a stale pending status keeps Settings busy");
+                // One that goes stale while the shell runs: busy until then.
+                root.updateWriteFile(model.statusPath, root.updateStatusText("building", "Building",
+                    "pending", "", model.stalePendingMs - 2000));
+                root.updateStage = 17;
+                root.updateNext();
+                return;
+            }
+            case 18: {
+                if (!model.busy) return;
+                root.updateCheck(model.progressShown, "a pending status under an hour old is not shown");
+                root.updateNext();
+                return;
+            }
+            case 19: {
+                if (model.busy) return;
+                root.updateCheck(model.outcomeMessage === "The last update did not finish" && !model.progressShown,
+                    "a pending status that went stale in an open shell is not reported");
                 root.updateWriteFile(model.statusPath, root.updateStatusText("installing", "Installing",
                     "failed", "fresh failure B (exit 3)", 0));
+                root.updateStage = 7;
                 root.updateNext();
                 return;
             }
