@@ -1022,5 +1022,55 @@ cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
 [[ ! -e $case_dir/pacman.conf.lyona-new ]] || fail 'a failed write left its staged file'
 backup=$(compgen -G "$case_dir/pacman.conf.lyona-backup-*") || fail 'a failed write kept no backup'
 grep -Fq "$backup" "$case_dir/out" || fail 'a failed write did not name the backup' "$case_dir/out"
+# The same for every other write of pacman.conf, by add-repos and raise-level:
+# the writes from FROM to TO (counted from 1) fail halfway.
+failing_writes() { # FROM TO CASE_DIR HELPER_ARGS...
+	local from=$1 to=$2 case_dir=$3 status=0
+	shift 3
+	rm -f "$case_dir/writes" "$case_dir"/pacman.conf.lyona-backup-*
+	cat >"$bin/install" <<STUB
+#!/bin/sh
+for target do :; done
+if [ "\${target%.lyona-new}" = "$case_dir/pacman.conf" ]; then
+	printf 'write\n' >>"$case_dir/writes"
+	n=\$(wc -l <"$case_dir/writes")
+	if [ "\$n" -ge $from ] && [ "\$n" -le $to ]; then
+		printf '[options]\n' >"\$target"
+		exit 1
+	fi
+fi
+exec "$real_install" "\$@"
+STUB
+	chmod +x "$bin/install"
+	run_helper "$case_dir" "$@" >"$case_dir/out" 2>&1 || status=$?
+	rm -f "$bin/install"
+	[[ $status != 0 ]] || fail "$1 reported success although pacman.conf could not be written" "$case_dir/out"
+	[[ ! -e $case_dir/pacman.conf.lyona-new ]] || fail "$1 left its staged file after a failed write"
+	backup=$(compgen -G "$case_dir/pacman.conf.lyona-backup-*") || fail "$1 kept no backup after a failed write"
+	grep -Fq "$backup" "$case_dir/out" || fail "$1 did not name the backup after a failed write" "$case_dir/out"
+}
+for write in 1 2; do
+	case_dir=$(new_case "failed-write-$write")
+	cp "$case_dir/pacman.conf" "$case_dir/before"
+	failing_writes "$write" "$write" "$case_dir" add-repos
+	cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
+		fail "add-repos did not restore pacman.conf when write $write failed" "$case_dir/pacman.conf"
+done
+# The restore fails too: the file is still whole, and the message says so.
+case_dir=$(new_case failed-restore)
+failing_writes 2 99 "$case_dir" add-repos
+grep -Fxq '[multilib]' "$case_dir/pacman.conf" ||
+	fail 'a failed restore left pacman.conf half written' "$case_dir/pacman.conf"
+grep -Fq 'could not be restored' "$case_dir/out" || fail 'a failed restore was not reported' "$case_dir/out"
+for last in 1 99; do
+	case_dir=$(new_case "failed-raise-$last")
+	run_helper "$case_dir" add-repos --no-upgrade --baseline >"$case_dir/out" 2>&1 ||
+		fail 'add-repos --baseline failed' "$case_dir/out"
+	cp "$case_dir/pacman.conf" "$case_dir/before"
+	failing_writes 1 "$last" "$case_dir" raise-level
+	cmp -s "$case_dir/before" "$case_dir/pacman.conf" ||
+		fail 'raise-level left pacman.conf changed after a failed write' "$case_dir/pacman.conf"
+done
+grep -Fq 'could not be restored' "$case_dir/out" || fail 'a failed restore was not reported' "$case_dir/out"
 
 printf 'CachyOS repository and kernel helper: PASS\n'

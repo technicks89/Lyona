@@ -205,7 +205,11 @@ write_repo_blocks() {
 		return 1
 	fi
 
-	run_root install -m 0644 "$tmp" "$pacman_conf"
+	if ! replace_pacman_conf "$tmp"; then
+		rm -f "$tmp"
+		err "Could not write $pacman_conf."
+		return 1
+	fi
 	rm -f "$tmp"
 }
 
@@ -579,9 +583,12 @@ add_repos() {
 	[[ $restore == true ]] || sync_packagekit || true
 
 	if [[ $restore == true ]]; then
-		run_root install -m 0644 "$backup" "$pacman_conf"
+		if replace_pacman_conf "$backup"; then
+			err "Restored $pacman_conf from $backup; no CachyOS repositories were added."
+		else
+			err "The setup failed, and $pacman_conf could not be restored; its copy is $backup."
+		fi
 		trap - HUP INT TERM
-		err "Restored $pacman_conf from $backup; no CachyOS repositories were added."
 		return 1
 	fi
 
@@ -637,10 +644,13 @@ raise_level() {
 		sync_packagekit || true
 		return 0
 	fi
-	run_root install -m 0644 "$backup" "$pacman_conf"
+	if replace_pacman_conf "$backup"; then
+		err "Could not move to the $level repositories; restored $pacman_conf from $backup (baseline)."
+	else
+		err "Could not move to the $level repositories, and $pacman_conf could not be restored; its copy is $backup."
+	fi
 	trap - HUP INT TERM
 	sync_packagekit || true
-	err "Could not move to the $level repositories; restored $pacman_conf from $backup (baseline)."
 	return 1
 }
 

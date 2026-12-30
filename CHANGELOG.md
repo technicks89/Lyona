@@ -48,7 +48,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   certificate are used over HTTPS and come first in their country (#625).
 - Interrupting `lyona-cachyos add-repos` puts `pacman.conf` back, and a run
   that was killed is finished by the next one instead of being taken for a
-  complete setup (#625).
+  complete setup. A failed write no longer damages `pacman.conf` or passes for
+  a finished setup (#625).
 - Network printers are found (#620). CUPS and Avahi were installed with the
   desktop but never enabled, so the printer tool found no driverless (IPP
   Everywhere, AirPrint) printer. The installer, the x86_64 and aarch64
