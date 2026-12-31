@@ -154,11 +154,22 @@ configure_appimage_handler() {
 	fi
 }
 
+# The main modifier key dwm is built with, from what keep-build-answers.sh kept
+# for lyona-update: Alt when it was chosen, else Super, the default.
+main_modifier() {
+	if grep -Eqs '^#define[[:space:]]+MODKEY[[:space:]]+Mod1Mask' "$config_home/lyona/config.h" ||
+		grep -Fxqs 'modkey=alt' "$config_home/lyona/build.conf"; then
+		printf 'Mod1Mask\n'
+	else
+		printf 'Mod4Mask\n'
+	fi
+}
+
 # migrate_hotkeys FILE TABLE: FILE's lines that are exactly an old default in
 # TABLE become its replacement, and a guarded line is added when its key chord
 # is bound nowhere in FILE. Prints how many lines it replaced.
 migrate_hotkeys_lines() {
-	awk -v table="$2" '
+	awk -v table="$2" -v main="$(main_modifier)" '
 		# A field'"'"'s quoted value, with or without spaces around "=".
 		function field(s, name,   v) {
 			if (!match(s, name "[ \t]*=[ \t]*\"[^\"]*\"")) return ""
@@ -169,7 +180,8 @@ migrate_hotkeys_lines() {
 		}
 		# The keys of a binding, the same however it writes them: dwm takes
 		# the modifiers in any order, as a string or a list, and by the
-		# names in parse_single_mod (config.c).
+		# names in parse_single_mod (config.c). SUPER is the main modifier,
+		# which can be Alt.
 		function chord(s,   v, key, names, n, i, held, result) {
 			if ((key = field(s, "(^|[^a-z_])key")) == "") return ""
 			if (!match(s, /(^|[^a-z_])mod[ \t]*=[ \t]*("[^"]*"|\[[^]]*\])/)) return ""
@@ -178,15 +190,15 @@ migrate_hotkeys_lines() {
 			gsub(/[^A-Za-z0-9]+/, " ", v)
 			n = split(v, names, " ")
 			for (i = 1; i <= n; i++) held[names[i] in alias ? alias[names[i]] : names[i]] = 1
-			n = split("SUPER SHIFT CTRL ALT Mod2Mask Mod3Mask Mod5Mask", names, " ")
+			n = split("ShiftMask ControlMask Mod1Mask Mod2Mask Mod3Mask Mod4Mask Mod5Mask", names, " ")
 			for (i = 1; i <= n; i++) if (names[i] in held) result = result names[i] " "
 			return result (length(key) == 3 ? tolower(key) : key)
 		}
 		BEGIN {
-			alias["MODKEY"] = alias["Mod4Mask"] = "SUPER"
-			alias["ShiftMask"] = "SHIFT"
-			alias["ControlMask"] = "CTRL"
-			alias["Mod1Mask"] = "ALT"
+			alias["MODKEY"] = alias["SUPER"] = main
+			alias["SHIFT"] = "ShiftMask"
+			alias["CTRL"] = "ControlMask"
+			alias["ALT"] = "Mod1Mask"
 			while ((getline line < table) > 0) {
 				if (line ~ /^- /) { old = substr(line, 3); replace[old] = ""; guarded[old] = "" }
 				else if (line ~ /^\+\? /) guarded[old] = guarded[old] substr(line, 4) "\n"

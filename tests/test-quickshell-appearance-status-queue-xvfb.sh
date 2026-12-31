@@ -68,11 +68,18 @@ status=0
 printf 'done\n' >>"\$APPEARANCE_DIR/ended"
 exit "\$status"
 STUB
-# settled WANTED MARK: writes MARK once WANTED has run and every read has ended,
+# settled MARK READ...: writes MARK once each READ has run and every read has ended,
 # with none started for a second after that.
 cat >"$work/settled" <<'SETTLED'
 #!/bin/sh
 cd "$APPEARANCE_DIR" || exit 1
+mark=$1
+shift
+seen() {
+	for wanted_read; do
+		grep -Fqx "$wanted_read" calls 2>/dev/null || return 1
+	done
+}
 quiet=0
 last=
 tries=0
@@ -82,14 +89,14 @@ while [ "$quiet" -lt 10 ] && [ "$tries" -lt 150 ]; do
 	started=$(grep -c '^dwm-settings-' calls 2>/dev/null) || :
 	watches=$(grep -c ' watch-inventory$' calls 2>/dev/null) || :
 	ended=$(grep -c . ended 2>/dev/null) || :
-	if grep -Fqx "$1" calls 2>/dev/null && [ "$((started - watches))" = "$ended" ] && [ "$started" = "$last" ]; then
+	if seen "$@" && [ "$((started - watches))" = "$ended" ] && [ "$started" = "$last" ]; then
 		quiet=$((quiet + 1))
 	else
 		quiet=0
 	fi
 	last=$started
 done
-[ "$quiet" -lt 10 ] || printf '%s\n' "$2" >>calls
+[ "$quiet" -lt 10 ] || printf '%s\n' "$mark" >>calls
 SETTLED
 chmod +x "$work/appearance-stub" "$work/settled"
 

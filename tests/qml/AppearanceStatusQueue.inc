@@ -40,14 +40,16 @@
             case 0:
                 // What a login reads, with Settings closed, is counted by the
                 // test script up to this mark (#629).
-                queueShell.command = [root.queueDir + "/settled", "dwm-settings-font status", "settings opened"];
+                queueShell.command = [root.queueDir + "/settled", "settings opened",
+                    "dwm-settings-appearance snapshot", "dwm-settings-font status", "dwm-settings-theme preview-status"];
                 queueShell.running = true;
                 root.queueNext();
                 return;
             case 1:
                 if (queueShell.running) return;
                 model.openSettings();
-                queueShell.command = [root.queueDir + "/settled", "dwm-settings-toolkit status", "settings read"];
+                queueShell.command = [root.queueDir + "/settled", "settings read",
+                    "dwm-settings-toolkit status", "dwm-settings-theme mutation-ready"];
                 queueShell.running = true;
                 root.queueNext();
                 return;

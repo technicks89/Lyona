@@ -587,12 +587,14 @@ discover() {
 		"$(clean_field "$platform_family_name")" \
 		"$(clean_field "$platform_pretty")"
 
-	if wanted displays randr display-changes; then
+	if wanted displays randr; then
 		emit_probed_command_capability displays randr 'Display discovery' read-only xrandr \
 			'RandR display state is available' \
 			'Install the X11 RandR tools and open Settings from X11' \
 			'RandR tools are installed, but no responsive X11 display is available' \
 			--query
+	fi
+	if wanted displays display-changes; then
 		if provider_available dwm-settings-display; then
 			emit_capability displays display-changes 'Display changes' available user-session \
 				dwm-settings-display 'Validated layout previews, rollback, and user profiles are available'
@@ -672,12 +674,14 @@ discover() {
 		fi
 	fi
 
-	if wanted power dpms auto-lock; then
+	if wanted power dpms; then
 		emit_probed_command_capability power dpms 'Display power management' user-session xset \
 			'X11 DPMS state is available' \
 			'Install xset and open Settings from X11' \
 			'xset is installed, but no responsive X11 display is available' \
 			q
+	fi
+	if wanted power auto-lock; then
 		# light-locker runs only in a LightDM login (#269).
 		if [ -z "${XDG_SESSION_PATH:-}" ]; then
 			emit_capability power auto-lock 'Automatic locking' unavailable user-session light-locker \
@@ -692,7 +696,7 @@ discover() {
 		fi
 	fi
 
-	if wanted defaults xdg-defaults xdg-autostart; then
+	if wanted defaults xdg-defaults; then
 		if run_bounded_probe xdg-settings get default-web-browser &&
 			run_bounded_probe xdg-mime query default text/html; then
 			emit_capability defaults xdg-defaults 'Default applications' available user-session xdg-utils \
@@ -704,6 +708,8 @@ discover() {
 			emit_capability defaults xdg-defaults 'Default applications' unavailable user-session xdg-utils \
 				'Install xdg-utils to inspect desktop defaults'
 		fi
+	fi
+	if wanted defaults xdg-autostart; then
 		if ! provider_available dwm-xdg-autostart; then
 			emit_capability defaults xdg-autostart 'Startup applications' unavailable user-session xdg-autostart \
 				'Install the managed XDG autostart helper to inspect and change startup applications'
@@ -760,7 +766,9 @@ discover() {
 		emit_capability system health 'System health' unavailable read-only dwm-system-health \
 			'Reinstall lyona to restore system health'
 	fi
-	if trusted_health_helper && {
+	if ! wanted system authorization; then
+		:
+	elif trusted_health_helper && {
 		provider_available pkexec ||
 			{ provider_available sudo && run_bounded_probe sudo -n -v; }
 	}; then

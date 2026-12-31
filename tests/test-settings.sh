@@ -630,12 +630,33 @@ shown_rows=$(printf '%s\n' "$shown_output" | awk -F '\t' '$1 == "capability" { p
 [ "$shown_rows" = 'display-persistence health authorization package-updates administration updates ' ] ||
 	fail "a discovery of named rows reported: $shown_rows"
 [ ! -s "$probe_log" ] || fail "a discovery of named rows ran: $(tr '\n' ' ' <"$probe_log")"
-# Every row by its own name, and only that row.
+# Every row by its own name: only that row, and no other row's probe.
 for shown_name in $(printf '%s\n' "$arch_output" | awk -F '\t' '$1 == "capability" { print $3 }'); do
+	: >"$probe_log"
 	shown_rows=$(PATH="$shown_bin" XDG_CONFIG_HOME="$work/arch-config" DWM_TEST_PROBE_LOG="$probe_log" \
+		XDG_SESSION_PATH=/org/freedesktop/DisplayManager/Session0 \
 		DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover "$shown_name" |
 		awk -F '\t' '$1 == "capability" { print $3 }')
 	[ "$shown_rows" = "$shown_name" ] || fail "a discovery of $shown_name reported: $shown_rows"
+	case $shown_name in
+	randr) allowed_probes=' xrandr ' ;;
+	networkmanager) allowed_probes=' nmcli ' ;;
+	bluez) allowed_probes=' bluetoothctl ' ;;
+	pipewire-audio) allowed_probes=' pactl wpctl ' ;;
+	dpms | auto-lock) allowed_probes=' xset ' ;;
+	xdg-defaults) allowed_probes=' xdg-settings xdg-mime ' ;;
+	themes) allowed_probes=' dwm-settings-appearance dwm-settings-theme ' ;;
+	toolkit) allowed_probes=' dwm-settings-toolkit ' ;;
+	input-devices | accessibility-input) allowed_probes=' dwm-settings-input ' ;;
+	authorization) allowed_probes=' sudo ' ;;
+	*) allowed_probes= ;;
+	esac
+	while read -r ran_probe; do
+		case $allowed_probes in
+		*" $ran_probe "*) ;;
+		*) fail "a discovery of $shown_name ran $ran_probe" ;;
+		esac
+	done <"$probe_log"
 done
 if PATH="$shown_bin" "$provider" discover 'not a name' >/dev/null 2>&1; then
 	fail 'discovery accepted a name that is not one'

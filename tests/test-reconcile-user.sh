@@ -146,6 +146,22 @@ for taken_mod in '"SUPER CTRL"' '"CTRL SUPER"' '"ControlMask MODKEY"' '["CTRL", 
 			fail "the lock key was added over the user's binding with mod=$taken_mod key=$taken_key"
 	done
 done
+# With Alt as dwm's main key, Ctrl+Alt+L is Super+Ctrl+L; without, it is not.
+alt_l='  { mod="CTRL ALT", key="l", desc="Mine", func="spawn", cmd="true" },'
+lock_added() { # beside the user's Ctrl+Alt+L
+	printf '%s\n' "$old_suspend" "$alt_l" >"$hotkeys"
+	run --profile core >/dev/null 2>&1
+	grep -Fxq -- "$alt_l" "$hotkeys" || fail "the user's Ctrl+Alt+L was not kept"
+	grep -Fq 'desc="Lock the screen"' "$hotkeys"
+}
+lock_added || fail "Ctrl+Alt+L kept the lock key out while Super is dwm's main key"
+printf 'font_size=14\nmodkey=alt\n' >"${hotkeys%/*}/build.conf"
+! lock_added || fail "the lock key was added over Ctrl+Alt+L with Alt as dwm's main key (build.conf)"
+rm "${hotkeys%/*}/build.conf"
+sed 's/^\(#define MODKEY[[:space:]]*\)Mod4Mask/\1Mod1Mask/' "$repo/config.def.h" >"${hotkeys%/*}/config.h"
+grep -Eq '^#define MODKEY[[:space:]]+Mod1Mask' "${hotkeys%/*}/config.h" || fail 'the config.h fixture has no Alt main key'
+! lock_added || fail "the lock key was added over Ctrl+Alt+L with Alt as dwm's main key (config.h)"
+rm "${hotkeys%/*}/config.h"
 
 # A symlinked hotkeys.toml is the user's arrangement: left alone.
 rm -f "$hotkeys" "$hotkeys".bak.*
