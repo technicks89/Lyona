@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid> [--password-stdin]|connect-saved <ifname> <ssid> [--password-stdin]|disconnect <device>|forget <uuid>|monitor|editor" >&2
+	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid> [--password-stdin]|connect-saved <ifname> <ssid> [<uuid> --password-stdin]|disconnect <device>|forget <uuid>|monitor|editor" >&2
 	exit 2
 }
 
@@ -285,19 +285,20 @@ wifi_failure() {
 	printf '%s\n' "$2" | tail -n 3 >&2
 }
 
-# connect-saved IFNAME SSID [--password-stdin]: joins a network with the profile saved for it
+# connect-saved IFNAME SSID [UUID --password-stdin]: joins a network with the profile saved for it
 # (#629), the one used last when there are several, as after a password changed.
 # A profile bound to another adapter is not one. Exit 20: no profile is saved
-# for it. Exit 21: its password was refused. The one given then is saved in that
-# profile, as connect does.
+# for it. Exit 21: its password was refused, and stdout names the profile
+# (saved<TAB>UUID). Given back with a password, that profile gets it, whichever
+# was used last by then.
 connect_saved() {
 	need_nmcli
-	[ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && [ "$3" = --password-stdin ]; } || usage
+	[ "$#" -eq 2 ] || { [ "$#" -eq 4 ] && [ -n "$3" ] && [ "$4" = --password-stdin ]; } || usage
 	ifname=$1
 	ssid=$2
-	saved=
+	saved=${3:-}
 	# nmcli stops at a profile deleted since the list was read: read again, once.
-	find_saved || find_saved || {
+	[ -n "$saved" ] || find_saved || find_saved || {
 		printf '%s\n' "the saved networks could not be read" >&2
 		exit 1
 	}
@@ -309,8 +310,9 @@ connect_saved() {
 	output=$(join_wifi "$@" 2>&1) || {
 		status=$?
 		wifi_failure "$ssid" "$output"
-		[ "$(wifi_failure_kind "$ssid" "$output")" != secret ] || exit 21
-		return "$status"
+		[ "$(wifi_failure_kind "$ssid" "$output")" = secret ] || return "$status"
+		printf 'saved\t%s\n' "$saved"
+		exit 21
 	}
 }
 

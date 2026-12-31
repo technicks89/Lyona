@@ -279,18 +279,20 @@ run_helper restore-system "$added_id" >"$work/out" 2>"$work/err" || {
 grep -Fq "removed $added_cmd, which the release rolled back had added" "$work/out" ||
 	fail "the rollback did not name the removed command: $(cat "$work/out")"
 printf 'v2\n' >"$bin_file"
-# Failing once the backup's files are back is part-way (3), not a refusal.
+# Failing once the backup's files are back is part-way (3), not a refusal, also
+# when its own copy cannot be cleared away.
 install -D -o root -g root -m 0755 /dev/null "$added_cmd"
 mv /usr/bin/rm /usr/bin/rm.real
 cat >/usr/bin/rm <<EOF
 #!/bin/sh
-case "\$*" in *"$added_cmd") exit 1 ;; esac
+case "\$*" in *"$added_cmd" | *.undo.*) exit 1 ;; esac
 exec /usr/bin/rm.real "\$@"
 EOF
 chmod 0755 /usr/bin/rm
 part_way=0
 run_helper restore-system "$added_id" >"$work/out" 2>"$work/err" || part_way=$?
 /usr/bin/mv -f /usr/bin/rm.real /usr/bin/rm
+rm -rf -- "$store"/.undo.*
 ((part_way == 3)) || fail "a restore that failed after the backup's files were back gave $part_way, not 3"
 printf 'v2\n' >"$bin_file"
 install -D -o root -g root -m 0644 /dev/null "$added_cmd"
@@ -542,6 +544,23 @@ rm -f "$work/undo-fails"
 grep -Fq 'could not all be put back' "$work/err" || fail "a failed undo said: $(cat "$work/err")"
 kept_copy=$(grep -o "$store/[.]undo[^ ]*current.tar" "$work/err") || fail 'a failed undo does not name the copy it kept'
 /usr/bin/tar.real -tf "$kept_copy" >/dev/null || fail 'the copy a failed undo kept is not readable'
+rm -rf "${kept_copy%/*}"
+printf 'v2\n' >"$bin_file"
+rm -f "$absent" "$theme/obsolete"
+printf 'current\n' >"$theme/current"
+# So is it when a file the restore had added cannot be taken away again.
+mv /usr/bin/rm /usr/bin/rm.real
+cat >/usr/bin/rm <<EOF
+#!/bin/sh
+case "\$*" in *"$absent") exit 1 ;; esac
+exec /usr/bin/rm.real "\$@"
+EOF
+chmod 0755 /usr/bin/rm
+undo_status=0
+run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || undo_status=$?
+/usr/bin/mv -f /usr/bin/rm.real /usr/bin/rm
+((undo_status == 3)) || fail "a restore that left a file it had added gave $undo_status, not 3"
+kept_copy=$(grep -o "$store/[.]undo[^ ]*current.tar" "$work/err") || fail 'a file that could not be taken away: no copy is named'
 rm -rf "${kept_copy%/*}"
 printf 'v2\n' >"$bin_file"
 rm -f "$absent" "$theme/obsolete"

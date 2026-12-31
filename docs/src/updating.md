@@ -481,11 +481,13 @@ restored release's. Lines you wrote stay, and the previous file is kept beside i
 as `hotkeys.toml.bak.DATE`.
 
 A rollback that fails part way, on a full disk for example, puts the system
-files back as they were before it. If it cannot, it says so, and names the copy
-it kept of them, `/var/lib/lyona/backups/.undo.XXXXXX/current.tar`, readable only
-by root. Make room, then run the rollback again. That does not replace a login
-screen or boot file you have changed yourself, so if you have, look at yours
-first, and take it from that copy if it is damaged:
+files back as they were before it, or says that it could not. Put right what the
+message reports, such as a full disk, then run the rollback again.
+
+When the message names a copy it kept of the system files,
+`/var/lib/lyona/backups/.undo.XXXXXX/current.tar`, readable only by root, look
+first at any login screen or boot file you have changed yourself. The rollback
+does not replace those, so take yours from that copy if it is damaged:
 
 ```sh
 sudo tar -tf /var/lib/lyona/backups/.undo.XXXXXX/current.tar | grep -E 'lightdm|boot'

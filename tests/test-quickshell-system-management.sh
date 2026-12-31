@@ -482,12 +482,15 @@ grep -Fq 'lyona-update rollback' "$information_controls"
 
 # The tests' watch-domains leaves no monitor behind when its reader goes away.
 adapter_work=$(mktemp -d)
-trap 'rm -rf "$adapter_work"' EXIT
+# shellcheck disable=SC2016 # expanded when it runs
+cleanup_add 'rm -rf "$adapter_work"'
 cat >"$adapter_work/stub" <<SH
 #!/bin/sh
 echo \$\$ >>"$adapter_work/pids"
 # One of them has nothing to say, so no closed pipe would end it.
 [ "\$1" != watch-time ] || exec sleep 60
+# Not before the other one is there too: the first lines end them both.
+while [ "\$(grep -c . "$adapter_work/pids")" -lt 2 ]; do sleep 0.01; done
 # Not a loop with a sleep: the last one could outlive it.
 exec yes changed
 SH

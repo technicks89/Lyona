@@ -852,6 +852,14 @@ FAKED_STATUS=130 run_update rollback --backup 20260101T000000Z-1 --yes >"$work/o
 assert_equals 4 "$stop_status" 'status of a rollback stopped at the password'
 assert_contains "$status_file" "$(printf 'outcome\tcancelled\tRollback cancelled. Nothing was changed.')"
 assert_equals 0 "$(grep -c . "$notify_log")" 'notifications after a rollback stopped at the password'
+# The system files are back, and the account's own cannot be: it says both.
+# shellcheck disable=SC2016 # expanded by the copy, when it runs
+sed -i 's/^restore_user_tree() {$/&\n\t[[ -z ${FAKED_TREE:-} ]] || return 1/' "$work/faked/scripts/lyona-update"
+if FAKED_TREE=1 FAKED_STATUS=0 run_update rollback --backup 20260101T000000Z-1 --yes >"$work/out" 2>&1; then
+	fail 'a rollback that could not restore the shell succeeded'
+fi
+assert_contains "$status_file" 'could not restore'
+assert_contains "$status_file" 'the system files are already those of the backup, so run lyona-update rollback --backup 20260101T000000Z-1 again'
 helper=$real_helper
 
 # Stopped before anything has changed, an update or a rollback is cancelled, not

@@ -1695,10 +1695,11 @@ cmd_rollback() {
 	# happens to the terminal. The shell started below gets the signals back.
 	trap '' HUP INT TERM
 	[[ -z $interrupted ]] || warn "interrupted while the system files were being restored; finishing the rollback"
+	local system_restored="the system files are already those of the backup, so run lyona-update rollback --backup $backup_id again to finish"
 
 	if [[ -f $backup_dir/lyona-data.tar ]]; then
 		restore_user_tree "$backup_dir/lyona-data.tar" "$data_home/lyona" ||
-			die "could not restore $data_home/lyona from backup $backup_id"
+			die "could not restore $data_home/lyona from backup $backup_id; $system_restored"
 	fi
 	if [[ -f $backup_dir/quickshell.tar ]]; then
 		# A shell that still watches its files would hot-reload the restored
@@ -1722,14 +1723,14 @@ cmd_rollback() {
 			rollback_note="Quickshell did not start again; log out and back in to start it.${rollback_note:+ $rollback_note}"
 		fi
 		[[ $quickshell_restored == true ]] ||
-			die "could not restore $config_home/quickshell from backup $backup_id"
+			die "could not restore $config_home/quickshell from backup $backup_id; $system_restored"
 	fi
 	# The account's install record as it was (#324); a backup from before it was
 	# kept leaves the current one.
 	if [[ -f $backup_dir/install.state && ! -L $backup_dir/install.state ]]; then
 		if ! install -m 0600 -- "$backup_dir/install.state" "$state_home/lyona/.install.state.restore" ||
 			! mv -fT -- "$state_home/lyona/.install.state.restore" "$state_home/lyona/install.state"; then
-			die "could not restore $state_home/lyona/install.state from backup $backup_id"
+			die "could not restore $state_home/lyona/install.state from backup $backup_id; $system_restored"
 		fi
 	fi
 	# The panel's widget choices as they were (#520); a backup made before they
@@ -1738,7 +1739,7 @@ cmd_rollback() {
 		if ! mkdir -p -- "$config_home/lyona" ||
 			! cp -p -- "$backup_dir/panel-widgets.conf" "$config_home/lyona/.panel-widgets.conf.restore" ||
 			! mv -fT -- "$config_home/lyona/.panel-widgets.conf.restore" "$config_home/lyona/panel-widgets.conf"; then
-			die "could not restore $config_home/lyona/panel-widgets.conf from backup $backup_id"
+			die "could not restore $config_home/lyona/panel-widgets.conf from backup $backup_id; $system_restored"
 		fi
 	fi
 

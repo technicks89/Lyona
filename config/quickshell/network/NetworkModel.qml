@@ -436,7 +436,7 @@ Scope {
         // network name, which a profile's own name need not be. A password typed
         // because that profile's was refused goes to it, not to a second one.
         const withPassword = network.secured && root.wifiPassword.length > 0;
-        const useSaved = network.secured && (withPassword ? network.savedRefused === true
+        const useSaved = network.secured && (withPassword ? network.savedUuid !== undefined
             : root.connections.some(profile => root.isWifiProfile(profile.type)));
         if (network.secured && !withPassword && !useSaved) {
             root.askWifiPassword(network, origin, "");
@@ -444,6 +444,7 @@ Scope {
         }
 
         const args = useSaved ? [network.device, network.ssid] : [network.device, network.bssid, network.ssid];
+        if (withPassword && useSaved) args.push(network.savedUuid);
         if (withPassword) args.push("--password-stdin");
         if (withPassword && !useSaved) args.push(network.security);
 
@@ -535,12 +536,13 @@ Scope {
     function finishAction(exitCode, error, output) {
         const named = exitCode === 21 && root.actionNetwork === null ? output.split("\n")
             .map(line => line.split("\t")).find(fields => fields[0] === "network") : undefined;
+        const saved = exitCode === 21 ? output.split("\n").find(line => line.startsWith("saved\t")) : undefined;
         const ssid = named ? named.slice(3).join("\t") : "";
         const network = named ? Object.assign({}, root.wifiNetworks.find(row => row.ssid === ssid
             && (named[1].length === 0 || row.device === named[1]))
             || { "ssid": ssid, "bssid": "", "device": named[1], "security": named[2], "secured": true },
             root.actionProfile) : root.actionNetwork === null ? null
-            : Object.assign({}, root.actionNetwork, { "savedRefused": exitCode === 21 });
+            : Object.assign({}, root.actionNetwork, { "savedUuid": saved ? saved.slice(6) : undefined });
         const origin = root.actionOrigin;
         const label = root.actionLabel;
         const watched = origin === "settings" ? root.settingsVisible : root.visible;

@@ -114,11 +114,12 @@ case "$1 $2" in
 	Known) exit 0 ;;
 	'New place') exit 20 ;;
 	'Old password')
-		if [ "${5:-}" = --password-stdin ]; then
+		if [ "${6:-}" = --password-stdin ]; then
 			IFS= read -r password
-			printf 'password for the saved %s on %s: %s\n' "$4" "$3" "$password" >>"$INTERFACE_LOG"
+			printf 'password for the saved %s on %s: %s\n' "$5" "$3" "$password" >>"$INTERFACE_LOG"
 			[ "$password" != 'right password' ] || exit 0
 		fi
+		printf 'saved\tuuid-old\n'
 		printf 'wrong password, or the network asked for one it did not get\nError: Secrets were required\n' >&2
 		exit 21
 		;;
@@ -455,8 +456,8 @@ ask wifiPassword 'wrong one'
 expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
 ask wifiPassword 'right password'
 expect 'idle | no prompt | ' wifiState
-grep -Fqx 'password for the saved Old password on wlan0: wrong one' "$work/log"
-grep -Fqx 'password for the saved Old password on wlan0: right password' "$work/log"
+grep -Fqx 'password for the saved uuid-old on wlan0: wrong one' "$work/log"
+grep -Fqx 'password for the saved uuid-old on wlan0: right password' "$work/log"
 if grep -F 'wifi-connect wlan0 AA:AA:AA:AA:AA:03' "$work/log"; then
 	printf 'a second profile was made for a saved network\n' >&2
 	exit 1

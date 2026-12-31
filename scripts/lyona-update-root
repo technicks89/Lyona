@@ -1004,7 +1004,8 @@ restore-system)
 		die "could not create a directory for the current system files; nothing was restored"
 	# Whatever ends it while files of the backup are in place is a part-way end.
 	files_changed=false
-	trap 'restore_status=$?; show_held_output; rm -rf -- "$undo_dir"; ((restore_status == 0)) || [[ $files_changed == false ]] || exit 3' EXIT
+	# A cleanup that fails does not change that.
+	trap 'restore_status=$?; show_held_output || :; rm -rf -- "$undo_dir" || :; ((restore_status == 0)) || [[ $files_changed == false ]] || exit 3' EXIT
 	{
 		grep . "$backup_manifest" || :
 		((${#added_paths[@]} == 0)) || printf '%s\n' "${added_paths[@]}"
@@ -1014,19 +1015,21 @@ restore-system)
 	tar -C / --numeric-owner --verbatim-files-from -cpf "$undo_dir/current.tar" -T "$undo_dir/list" ||
 		die "could not keep a copy of the current system files; nothing was restored"
 	undo_restore() {
-		local path
+		# Called where errexit is off: each failure is noted, and the rest is done.
+		local path undo_failed=0
 		while IFS= read -r path; do
 			[[ -n $path ]] || continue
 			! grep -Fxq -- "$path" "$undo_dir/list" || continue
-			rm -rf -- "/${path:?}"
+			rm -rf -- "/${path:?}" || undo_failed=1
 		done <"$backup_manifest"
 		# A directory goes back whole, or the files the restore put into it
 		# would stay. The two below were only moved aside, and are back already.
 		while IFS= read -r path; do
 			[[ -d /$path && ! -L /$path && $path != "$lib_dir_rel" && $path != "$share_dir_rel" ]] || continue
-			rm -rf -- "/${path:?}"
+			rm -rf -- "/${path:?}" || undo_failed=1
 		done <"$undo_dir/list"
-		tar -C / --numeric-owner -xpf "$undo_dir/current.tar"
+		tar -C / --numeric-owner -xpf "$undo_dir/current.tar" || undo_failed=1
+		return "$undo_failed"
 	}
 	# As in an install, not stopped half-way by Ctrl-C or a closed terminal.
 	trap '' HUP INT TERM

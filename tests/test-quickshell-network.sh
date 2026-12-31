@@ -357,11 +357,12 @@ grep -Fqx 'joined Cafe:WiFi, but it gave this computer no address' "$work/saved.
 [ "$(connect_saved saved-not-there Cafe:WiFi)" = 4 ]
 grep -Fqx 'no network named Cafe:WiFi answered' "$work/saved.err"
 [ "$(connect_saved '' 'Never seen')" = 20 ]
-[ "$(connect_saved saved-secret Cafe:WiFi)" = 21 ]
+# With 21 it names the profile, for the password.
+[ "$(connect_saved saved-secret Cafe:WiFi)" = "$(printf 'saved\tuuid-new\n21')" ]
 grep -Fqx 'wrong password, or the network asked for one it did not get' "$work/saved.err"
 [ "$(connect_saved saved-gone Cafe:WiFi)" = 4 ]
 grep -Fqx 'no network named Cafe:WiFi answered' "$work/saved.err"
-[ "$(LC_ALL=de_DE.UTF-8 LANGUAGE=de connect_saved saved-secret Cafe:WiFi)" = 21 ]
+[ "$(LC_ALL=de_DE.UTF-8 LANGUAGE=de connect_saved saved-secret Cafe:WiFi | tail -n 1)" = 21 ]
 # The password typed then goes to that profile, on the same adapter, in a file
 # that does not stay; refused too, it is asked for again.
 for saved_mode in '' saved-secret; do
@@ -369,9 +370,11 @@ for saved_mode in '' saved-secret; do
 	saved_status=0
 	printf 'correct horse battery staple\n' |
 		DWM_TEST_NMCLI_MODE=$saved_mode DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
-			"$repo/scripts/dwm-quickshell-network" connect-saved wlan0 Cafe:WiFi --password-stdin 2>/dev/null || saved_status=$?
+			"$repo/scripts/dwm-quickshell-network" connect-saved wlan0 Cafe:WiFi uuid-new --password-stdin >/dev/null 2>&1 || saved_status=$?
 	[ "$saved_status" = "${saved_mode:+21}" ] || [ "$saved_status$saved_mode" = 0 ]
 	grep -Fqx 'connect-saved uuid-new with a password' "$work/nmcli.log"
+	# Not looked up again: another one may have been used since.
+	[ "$(grep -c '^read-profiles$' "$work/nmcli.log")" = 0 ]
 	[ ! -e "$(sed -n 's/^password-file //p' "$work/nmcli.log")" ]
 done
 # The network's own name is no reason.
@@ -379,7 +382,7 @@ export DWM_TEST_NMCLI_SSID='password cafe'
 [ "$(connect_saved saved-gone 'password cafe')" = 4 ]
 grep -Fqx 'no network named password cafe answered' "$work/saved.err"
 export DWM_TEST_NMCLI_SSID=password
-[ "$(connect_saved saved-secret password)" = 21 ]
+[ "$(connect_saved saved-secret password | tail -n 1)" = 21 ]
 # Names that are the same number are not the same name.
 export DWM_TEST_NMCLI_SSID=01
 [ "$(connect_saved '' 1)" = 20 ]
