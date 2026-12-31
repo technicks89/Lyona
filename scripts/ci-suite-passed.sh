@@ -30,7 +30,7 @@ tree=$(tree_of "$commit") || {
 	printf '::error::Could not look up commit %s.\n' "$commit"
 	exit 1
 }
-runs=$(gh api "repos/$GH_REPO/actions/workflows/full-suite.yml/runs?status=completed&per_page=100" --paginate \
+runs=$(gh api "repos/$GH_REPO/actions/workflows/full-suite.yml/runs?per_page=100" --paginate \
 	--jq '.workflow_runs[] | "\(.updated_at) \(.id) \(.head_sha)"' | LC_ALL=C sort -r) || {
 		printf '::error::Could not look up the full suite runs.\n'
 		exit 1
@@ -55,7 +55,9 @@ while read -r updated run head; do
 		fi
 	fi
 	[[ ${same_tree[$head]} == 1 ]] || continue
-	jobs=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" \
+	# Every attempt, also of a run being run again: the latest alone leaves out
+	# that a job failed before its cancelled or unfinished rerun.
+	jobs=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?filter=all&per_page=100" --paginate \
 		--jq '.jobs[] | select(.conclusion == ("success", "failure", "timed_out")) | "\(.completed_at) \(.conclusion) \(.name)"') || {
 			printf '::error::Could not look up the jobs of full suite run %s.\n' "$run"
 			exit 1

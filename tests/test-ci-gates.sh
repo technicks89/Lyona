@@ -78,8 +78,10 @@ fi
 # ── the release gate ──────────────────────────────────────────────────────
 # gh api, with the JSON GitHub answers and the query given to --jq run on it: a
 # commit is the file commit-SHA; the runs are the file runs and, only with
-# --paginate, the second page runs-2; a run's jobs are jobs-ID. A missing file
-# is a failed lookup.
+# --paginate, the second page runs-2; a run's jobs are jobs-ID and, only with
+# filter=all, those of its earlier attempts, jobs-ID-earlier. A missing file is a
+# failed lookup, and so is asking for completed runs only: that hides a run while
+# a job of it runs again.
 cat >"$work/bin/gh" <<'STUB'
 #!/bin/sh
 path=$2 query=. paginate=
@@ -94,6 +96,7 @@ while [ $# -gt 0 ]; do
 done
 case $path in
 */git/commits/*) set -- "$STUB_DIR/commit-${path##*/}" ;;
+*status=*) exit 9 ;;
 */workflows/full-suite.yml/runs*)
 	set -- "$STUB_DIR/runs"
 	if [ -n "$paginate" ] && [ -f "$STUB_DIR/runs-2" ]; then set -- "$@" "$STUB_DIR/runs-2"; fi
@@ -101,6 +104,7 @@ case $path in
 */actions/runs/*/jobs*)
 	run=${path%/jobs*}
 	set -- "$STUB_DIR/jobs-${run##*/}"
+	case $path in *filter=all*) [ ! -f "$1-earlier" ] || set -- "$@" "$1-earlier" ;; esac
 	;;
 *) exit 9 ;;
 esac
@@ -178,6 +182,11 @@ done
 jobs_json 12 <<<'cancelled clang build' >"$work/jobs-12"
 printf '%s\n' "12 $here" "10 $here" | runs_json >"$work/runs"
 passed || fail "a cancelled job took a green one away: $(cat "$work/out")"
+# Not when it was run again after a failure: that still is its newest result.
+jobs_json 12 <<<'failure clang build' >"$work/jobs-12-earlier"
+if passed; then fail 'a cancelled rerun hid the failure before it'; fi
+grep -Fq 'clang build (run 12)' "$work/out" || fail "the refusal does not name the run: $(cat "$work/out")"
+rm "$work/jobs-12-earlier"
 # Older runs are not looked up once every job has its result.
 printf '%s\n' "10 $here" "9 $here 09" | runs_json >"$work/runs"
 passed || fail "a run that is not needed was looked up: $(cat "$work/out")"
