@@ -288,8 +288,6 @@ The supported installation flow must:
     - **Its headers:** `tomlplusplus` and `cli11`, the `build-upgrade-all`
       package group, are required packages. The install stops if the tool was
       not built.
-    - **The old options:** `--skip-topgrade` and `DWM_INSTALL_TOPGRADE` are
-      accepted, and said to do nothing, until the next release.
     - **An existing install:** a `topgrade-bin` Lyona installed earlier stays,
       as the user's own package, and so does `~/.config/topgrade.toml`;
       `lyona-upgrade-all`'s first run offers to import it.
@@ -898,8 +896,8 @@ auto-logs into a
 root shell that automatically launches `lyona-install`
 (`archiso/airootfs/root/lyona-install.sh`) — no command to type. It is a
 short wizard drawn with `gum` (menus and prompts, the lyona banner redrawn
-between steps): Wi-Fi when there is no wired network, keyboard (applied to the
-console at once, so the passwords are typed with it), disk, btrfs or ext4 with
+between steps): keyboard (applied to the console at once, so the passwords are
+typed with it), Wi-Fi when there is no wired network, disk, btrfs or ext4 with
 optional LUKS encryption, user, hostname, timezone (looked up online only after the user agrees, then confirmed),
 package mirrors, and an NVIDIA driver choice when applicable, then a summary to
 confirm, where any one answer can be changed, with no desktop-environment or
@@ -1388,8 +1386,6 @@ configuration and unrelated application configuration by default.
   commands keep their execution contract.
 - A plain `dwm-terminal` launch must open the terminal directly unless the user
   enables tmux with `DWM_TMUX=1`; explicit commands never open in tmux.
-  `DWM_HERDR=1`, from the Herdr layer tmux replaced, works with a warning for
-  the 2026.12 releases only.
 - Font aliases must accommodate common Meslo Nerd Font naming differences.
 - Multi-monitor setup must expose EWMH tags correctly to Quickshell and EWMH
   inspection tools.

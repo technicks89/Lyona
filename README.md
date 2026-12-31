@@ -73,7 +73,7 @@ For complete requirements and installation details, see the
 
 ### Arch ISO
 
-Pre-release images are published on the
+Images are published on the
 [Releases](https://github.com/technicks89/Lyona/releases) page, each with a
 `lyona-VERSION-SHA256SUMS` file. Check the download before writing it; the
 file also lists the source archive, which `--ignore-missing` skips when you

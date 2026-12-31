@@ -55,43 +55,6 @@ make_notification_monitor_stub() {
 	chmod +x "$path"
 }
 
-make_appearance_stub() {
-	path=$1
-	mkdir -p "${path%/*}"
-	printf '%s\n' '#!/bin/sh' \
-		'printf "appearance-protocol\t1\t0\nprovider\tappearance\tavailable\tread-only\tfixture\nsource\tuser\t/fixture/themes.toml\nactive\tnone\tnone\tselected\ntheme\tnone\tselected\tvalid\ttrue\tautomatic\tfixture\n"' >"$path"
-	chmod +x "$path"
-}
-
-make_header_only_appearance_stub() {
-	path=$1
-	mkdir -p "${path%/*}"
-	printf '%s\n' '#!/bin/sh' 'printf "appearance-protocol\t1\t0\n"' >"$path"
-	chmod +x "$path"
-}
-
-make_empty_active_appearance_stub() {
-	path=$1
-	mkdir -p "${path%/*}"
-	printf '%s\n' '#!/bin/sh' \
-		'printf "appearance-protocol\t1\t0\nprovider\tappearance\tavailable\tread-only\tfixture\nsource\tuser\t/fixture/themes.toml\nactive\t\t\tselected\ntheme\tnord\tselected\tvalid\ttrue\tautomatic\tfixture\n"' >"$path"
-	chmod +x "$path"
-}
-
-make_malformed_appearance_stub() {
-	path=$1
-	mkdir -p "${path%/*}"
-	printf '%s\n' '#!/bin/sh' 'printf "not-an-appearance-snapshot\n"' >"$path"
-	chmod +x "$path"
-}
-
-make_preamble_appearance_stub() {
-	path=$1
-	mkdir -p "${path%/*}"
-	printf '%s\n' '#!/bin/sh' 'printf "preamble\nappearance-protocol\t1\t0\n"' >"$path"
-	chmod +x "$path"
-}
-
 make_font_stub() {
 	path=$1
 	mkdir -p "${path%/*}"
@@ -172,18 +135,13 @@ grep -Fq "*' (deleted)') process_executable=\${process_executable%' (deleted)'} 
 # the lenient XDG form (Sync Sprint 12 S12-14).
 grep -Fq "lyona_xdg_dirs lenient" "$provider"
 
-for command_name in xrandr nmcli bluetoothctl pactl xset gsettings light-locker \
-	xdg-settings xdg-mime xinput dwm-xkbset; do
+for command_name in xset xinput dwm-xkbset; do
 	make_stub "$arch_bin/$command_name"
 done
 make_notification_bus_stub "$arch_bin/busctl"
-make_stub "$arch_bin/dwm-xdg-autostart"
-make_appearance_stub "$arch_bin/dwm-settings-appearance"
 make_font_stub "$arch_bin/dwm-settings-font"
 make_accessibility_stub "$arch_bin/dwm-accessibility-settings"
 make_input_stub "$arch_bin/dwm-settings-input"
-make_stub "$arch_bin/dwm-settings-theme"
-make_stub "$arch_bin/inotifywait"
 make_failing_stub "$arch_bin/pkexec"
 make_failing_stub "$arch_bin/sudo"
 
@@ -206,10 +164,6 @@ grep -Fqx -- \
 	"$work/notification-monitor.log"
 printf '%s\n' "$arch_output" | grep -Fqx 'settings-protocol	1'
 printf '%s\n' "$arch_output" | grep -Fqx 'platform	arch	arch	Arch Linux'
-printf '%s\n' "$arch_output" | grep -Fqx \
-	'capability	displays	randr	Display discovery	available	read-only	xrandr	RandR display state is available'
-printf '%s\n' "$arch_output" | grep -Fqx \
-	'capability	displays	display-changes	Display changes	available	user-session	dwm-settings-display	Validated layout previews, rollback, and user profiles are available'
 if ! printf '%s\n' "$arch_output" | grep -Fqx \
 	'capability	displays	display-persistence	Persistent display profiles	available	privileged	dwm-settings-display-root	Managed Xorg install and rollback are available through polkit' &&
 	! printf '%s\n' "$arch_output" | grep -Fqx \
@@ -217,18 +171,6 @@ if ! printf '%s\n' "$arch_output" | grep -Fqx \
 	printf '%s\n' 'unexpected display-persistence capability state' >&2
 	exit 1
 fi
-printf '%s\n' "$arch_output" | grep -Fqx \
-	'capability	input	input-devices	Input devices	available	user-session	dwm-settings-input	Stable device discovery, preview, reset, and persistence are available'
-printf '%s\n' "$arch_output" | grep -Fqx \
-	'capability	network	networkmanager	NetworkManager	available	delegated	nmcli	NetworkManager state is available'
-printf '%s\n' "$arch_output" | grep -Fqx \
-	'capability	audio	pipewire-audio	Audio	available	user-session	pactl	PipeWire Pulse-compatible session controls are available'
-printf '%s\n' "$arch_output" | grep -Fqx \
-	'capability	defaults	xdg-autostart	Startup applications	available	user-session	xdg-autostart	Per-user XDG autostart overrides and live updates are available'
-printf '%s\n' "$arch_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	available	user-session	dwm-settings-theme	Theme inventory, bounded preview, apply, reset, and recovery are available'
-available_theme_record='capability	appearance	themes	Themes	available	user-session	dwm-settings-theme	Theme inventory, bounded preview, apply, reset, and recovery are available'
-
 printf '%s\n' "$arch_output" | grep -Fqx \
 	'capability	appearance	accessibility-text-scale	Text scaling	available	user-session	dwm-settings-font	Fixture text scale'
 printf '%s\n' "$arch_output" | grep -Fqx \
@@ -249,8 +191,6 @@ sed -i '2i /usr/bin/sleep 3' "$slow_input_bin/dwm-settings-input"
 slow_input_output=$(PATH="$slow_input_bin" \
 	XDG_CONFIG_HOME="$work/arch-config" \
 	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$slow_input_output" | grep -Fqx \
-	'capability	input	input-devices	Input devices	available	user-session	dwm-settings-input	Stable device discovery, preview, reset, and persistence are available'
 printf '%s\n' "$slow_input_output" | grep -Fqx \
 	'capability	appearance	accessibility-input	Keyboard and pointer access	available	user-session	dwm-settings-input	Persistent XKB accessibility controls are available'
 
@@ -397,7 +337,7 @@ printf '%s\n' "$missing_accessibility_output" | grep -Fqx \
 printf '%s\n' "$missing_accessibility_output" | grep -Fqx \
 	'capability	appearance	accessibility-reduced-motion	Reduced motion	unavailable	user-session	dwm-accessibility-settings	Install the managed accessibility settings provider'
 
-# ── keyboard/pointer accessibility follows input-devices discovery ──
+# ── keyboard/pointer accessibility follows input discovery ──
 
 missing_accessibility_input_bin=$work/missing-accessibility-input-bin
 cp -a "$arch_bin" "$missing_accessibility_input_bin"
@@ -407,8 +347,6 @@ missing_accessibility_input_output=$(PATH="$missing_accessibility_input_bin" \
 	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
 printf '%s\n' "$missing_accessibility_input_output" | grep -Fqx \
 	'capability	appearance	accessibility-input	Keyboard and pointer access	unavailable	read-only	x11	Install xinput and the managed input Settings provider'
-printf '%s\n' "$missing_accessibility_input_output" | grep -Fqx \
-	'capability	input	input-devices	Input devices	unavailable	user-session	dwm-settings-input	Install xinput and the managed input Settings provider'
 
 # The provider also looks beside itself for helpers, so run a copy that has no
 # dwm-xkbset sibling to see the genuinely missing case.
@@ -440,8 +378,6 @@ incomplete_xkb_input_output=$(PATH="$incomplete_xkb_input_bin" \
 	XDG_CONFIG_HOME="$work/arch-config" \
 	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
 printf '%s\n' "$incomplete_xkb_input_output" | grep -Fqx \
-	'capability	input	input-devices	Input devices	available	user-session	dwm-settings-input	Stable device discovery, preview, reset, and persistence are available'
-printf '%s\n' "$incomplete_xkb_input_output" | grep -Fqx \
 	'capability	appearance	accessibility-input	Keyboard and pointer access	unavailable	user-session	x11	dwm-xkbset is installed, but no complete responsive XKB state is available'
 
 unready_accessibility_input_bin=$work/unready-accessibility-input-bin
@@ -452,8 +388,6 @@ unready_accessibility_input_output=$(PATH="$unready_accessibility_input_bin" \
 	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
 printf '%s\n' "$unready_accessibility_input_output" | grep -Fqx \
 	'capability	appearance	accessibility-input	Keyboard and pointer access	unavailable	read-only	x11	Input tools are installed, but no responsive XInput session is available'
-printf '%s\n' "$unready_accessibility_input_output" | grep -Fqx \
-	'capability	input	input-devices	Input devices	unavailable	user-session	dwm-settings-input	Input tools are installed, but no responsive XInput session is available'
 
 malformed_accessibility_input_bin=$work/malformed-accessibility-input-bin
 cp -a "$arch_bin" "$malformed_accessibility_input_bin"
@@ -483,130 +417,8 @@ mismatched_notification_owner_output=$(PATH="$mismatched_notification_owner_bin"
 printf '%s\n' "$mismatched_notification_owner_output" | grep -Fqx \
 	'capability	appearance	accessibility-notifications	Notification policy	partial	read-only	dbus	A notification owner is active, but it is not the managed policy provider'
 
-unsafe_theme_bin=$work/unsafe-theme-bin
-cp -a "$arch_bin" "$unsafe_theme_bin"
-make_failing_stub "$unsafe_theme_bin/dwm-settings-theme"
-unsafe_theme_output=$(PATH="$unsafe_theme_bin" XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$unsafe_theme_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	partial	read-only	dwm-settings-appearance	Theme inventory is available; the theme source is not safely mutable'
-if printf '%s\n' "$unsafe_theme_output" | grep -Fqx "$available_theme_record"; then
-	printf 'unsafe theme source was also advertised as mutable\n' >&2
-	exit 1
-fi
-
-repo_source_home=$work/repo-source-home
-repo_source_config=$work/repo-source-config
-mkdir -p "$repo_source_home" "$repo_source_config/lyona"
-cp "$repo/config/themes.toml" "$repo_source_config/lyona/themes.toml"
-repo_source_output=$(PATH="$repo/scripts:/usr/bin" HOME="$repo_source_home" \
-	XDG_CONFIG_HOME="$repo_source_config" XDG_DATA_HOME="$work/missing-repo-source-data" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$repo_source_output" | grep -Fqx \
-	"$available_theme_record"
-
-read_only_appearance_bin=$work/read-only-appearance-bin
-cp -a "$arch_bin" "$read_only_appearance_bin"
-rm -f "$read_only_appearance_bin/dwm-settings-theme"
-read_only_provider_dir=$work/read-only-provider
-mkdir "$read_only_provider_dir"
-stage_helpers checkout "$read_only_provider_dir" dwm-settings-provider
-read_only_appearance_output=$(PATH="$read_only_appearance_bin" XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" \
-	"$read_only_provider_dir/dwm-settings-provider" discover)
-printf '%s\n' "$read_only_appearance_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	partial	read-only	dwm-settings-appearance	Theme inventory is available; install the managed mutation helper for changes'
-if printf '%s\n' "$read_only_appearance_output" | grep -Fqx "$available_theme_record"; then
-	printf 'read-only appearance provider was also advertised as mutable\n' >&2
-	exit 1
-fi
 printf '%s\n' "$arch_output" | grep -Eq \
 	'^capability	system	authorization	Administrative authorization	(available|restricted)	privileged	polkit	'
-
-runtime_down_bin=$work/runtime-down-bin
-cp -a "$arch_bin" "$runtime_down_bin"
-for command_name in xrandr nmcli bluetoothctl pactl xset; do
-	make_failing_stub "$runtime_down_bin/$command_name"
-done
-make_failing_stub "$runtime_down_bin/dwm-settings-appearance"
-runtime_down_output=$(PATH="$runtime_down_bin" XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$runtime_down_output" | grep -Fqx \
-	'capability	displays	randr	Display discovery	unavailable	read-only	xrandr	RandR tools are installed, but no responsive X11 display is available'
-printf '%s\n' "$runtime_down_output" | grep -Fqx \
-	'capability	network	networkmanager	NetworkManager	unavailable	delegated	nmcli	NetworkManager is installed, but its service is not responding'
-printf '%s\n' "$runtime_down_output" | grep -Fqx \
-	'capability	bluetooth	bluez	Bluetooth	unavailable	delegated	bluetoothctl	BlueZ tools are installed, but no daemon or adapter is responding'
-printf '%s\n' "$runtime_down_output" | grep -Fqx \
-	'capability	audio	pipewire-audio	Audio	unavailable	user-session	pipewire	Audio tools are installed, but no PipeWire or Pulse session is responding'
-printf '%s\n' "$runtime_down_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	unavailable	read-only	dwm-settings-appearance	Restore a valid themes.toml configuration or inspect the appearance snapshot errors'
-
-# No bluetoothd on the system bus (ARM1-06): Bluetooth is unavailable at once,
-# without waiting out `bluetoothctl show`'s timeout.
-no_bluez_bin=$work/no-bluez-bin
-cp -a "$arch_bin" "$no_bluez_bin"
-printf '%s\n' '#!/bin/sh' \
-	'case "$*" in *"NameHasOwner s org.bluez"*) printf '\''{"type":"b","data":[false]}\n'\'' ;;' \
-	'*) printf '\''{"type":"u","data":[4242]}\n'\'' ;; esac' >"$no_bluez_bin/busctl"
-# shellcheck disable=SC2016 # expanded by the stub
-printf '%s\n' '#!/bin/sh' ': >"${DWM_SETTINGS_BLUETOOTHCTL_RAN:?}"' >"$no_bluez_bin/bluetoothctl"
-chmod +x "$no_bluez_bin/busctl" "$no_bluez_bin/bluetoothctl"
-no_bluez_output=$(PATH="$no_bluez_bin" XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_BLUETOOTHCTL_RAN="$work/bluetoothctl-ran" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$no_bluez_output" | grep -Fqx \
-	'capability	bluetooth	bluez	Bluetooth	unavailable	delegated	bluetoothctl	BlueZ tools are installed, but no daemon or adapter is responding'
-if [ -e "$work/bluetoothctl-ran" ]; then
-	printf 'bluetoothctl was probed although no daemon owns org.bluez\n' >&2
-	exit 1
-fi
-
-malformed_appearance_bin=$work/malformed-appearance-bin
-cp -a "$arch_bin" "$malformed_appearance_bin"
-make_malformed_appearance_stub "$malformed_appearance_bin/dwm-settings-appearance"
-malformed_appearance_output=$(PATH="$malformed_appearance_bin" XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$malformed_appearance_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	unavailable	read-only	dwm-settings-appearance	Restore a valid themes.toml configuration or inspect the appearance snapshot errors'
-
-preamble_appearance_bin=$work/preamble-appearance-bin
-cp -a "$arch_bin" "$preamble_appearance_bin"
-make_preamble_appearance_stub "$preamble_appearance_bin/dwm-settings-appearance"
-preamble_appearance_output=$(PATH="$preamble_appearance_bin" XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$preamble_appearance_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	unavailable	read-only	dwm-settings-appearance	Restore a valid themes.toml configuration or inspect the appearance snapshot errors'
-
-header_only_appearance_bin=$work/header-only-appearance-bin
-cp -a "$arch_bin" "$header_only_appearance_bin"
-make_header_only_appearance_stub "$header_only_appearance_bin/dwm-settings-appearance"
-header_only_appearance_output=$(PATH="$header_only_appearance_bin" \
-	XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$header_only_appearance_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	unavailable	read-only	dwm-settings-appearance	Restore a valid themes.toml configuration or inspect the appearance snapshot errors'
-
-empty_active_appearance_bin=$work/empty-active-appearance-bin
-cp -a "$arch_bin" "$empty_active_appearance_bin"
-make_empty_active_appearance_stub "$empty_active_appearance_bin/dwm-settings-appearance"
-empty_active_appearance_output=$(PATH="$empty_active_appearance_bin" \
-	XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover)
-printf '%s\n' "$empty_active_appearance_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	unavailable	read-only	dwm-settings-appearance	Restore a valid themes.toml configuration or inspect the appearance snapshot errors'
-
-missing_appearance_bin=$work/missing-appearance-bin
-cp -a "$arch_bin" "$missing_appearance_bin"
-rm -f "$missing_appearance_bin/dwm-settings-appearance"
-isolated_provider_dir=$work/isolated-provider
-mkdir "$isolated_provider_dir"
-stage_helpers checkout "$isolated_provider_dir" dwm-settings-provider
-missing_appearance_output=$(PATH="$missing_appearance_bin" XDG_CONFIG_HOME="$work/arch-config" \
-	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" \
-	"$isolated_provider_dir/dwm-settings-provider" discover)
-printf '%s\n' "$missing_appearance_output" | grep -Fqx \
-	'capability	appearance	themes	Themes	unavailable	read-only	dwm-settings-appearance	Install the managed appearance provider'
 
 # Settings names the rows it shows, by section or capability, and the provider
 # neither reports nor probes for any other (#629).
@@ -614,7 +426,7 @@ probe_log=$work/shown-probes.log
 shown_bin=$work/shown-bin
 cp -a "$arch_bin" "$shown_bin"
 for probed_tool in xrandr nmcli bluetoothctl pactl wpctl xset xdg-settings xdg-mime \
-	dwm-settings-appearance dwm-settings-theme dwm-settings-toolkit dwm-settings-input; do
+	dwm-settings-appearance dwm-settings-theme dwm-settings-toolkit dwm-settings-input sudo; do
 	rm -f "$shown_bin/$probed_tool"
 	# shellcheck disable=SC2016 # the stub's own expansions
 	printf '%s\n' '#!/bin/sh' 'printf "%s\n" "${0##*/}" >>"$DWM_TEST_PROBE_LOG"' 'exit 1' \
@@ -639,16 +451,7 @@ for shown_name in $(printf '%s\n' "$arch_output" | awk -F '\t' '$1 == "capabilit
 		awk -F '\t' '$1 == "capability" { print $3 }')
 	[ "$shown_rows" = "$shown_name" ] || fail "a discovery of $shown_name reported: $shown_rows"
 	case $shown_name in
-	randr) allowed_probes=' xrandr ' ;;
-	networkmanager) allowed_probes=' nmcli ' ;;
-	bluez) allowed_probes=' bluetoothctl ' ;;
-	pipewire-audio) allowed_probes=' pactl wpctl ' ;;
-	dpms | auto-lock) allowed_probes=' xset ' ;;
-	xdg-defaults) allowed_probes=' xdg-settings xdg-mime ' ;;
-	themes) allowed_probes=' dwm-settings-appearance dwm-settings-theme ' ;;
-	toolkit) allowed_probes=' dwm-settings-toolkit ' ;;
-	input-devices | accessibility-input) allowed_probes=' dwm-settings-input ' ;;
-	authorization) allowed_probes=' sudo ' ;;
+	accessibility-input) allowed_probes=' dwm-settings-input ' ;;
 	*) allowed_probes= ;;
 	esac
 	while read -r ran_probe; do
@@ -666,17 +469,17 @@ fi
 # started may outlive it: not the probe it is waiting on, its timeout, or the
 # command-substitution subshell around them, which keeps the provider's own
 # command line.
-slow_appearance_bin=$work/slow-appearance-bin
-cp -a "$arch_bin" "$slow_appearance_bin"
-make_tools "$slow_appearance_bin" setsid pkill sleep
+slow_font_bin=$work/slow-font-bin
+cp -a "$arch_bin" "$slow_font_bin"
+make_tools "$slow_font_bin" setsid pkill sleep
 # shellcheck disable=SC2016 # the stub's own expansions
 printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$$" >"$DWM_TEST_PROBE_PID"' 'exec sleep 30' \
-	>"$slow_appearance_bin/dwm-settings-appearance"
-chmod +x "$slow_appearance_bin/dwm-settings-appearance"
+	>"$slow_font_bin/dwm-settings-font"
+chmod +x "$slow_font_bin/dwm-settings-font"
 slow_provider_dir=$work/slow-provider
 mkdir "$slow_provider_dir"
 stage_helpers checkout "$slow_provider_dir" dwm-settings-provider
-PATH="$slow_appearance_bin" XDG_CONFIG_HOME="$work/arch-config" \
+PATH="$slow_font_bin" XDG_CONFIG_HOME="$work/arch-config" \
 	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" DWM_TEST_PROBE_PID="$work/slow-probe.pid" \
 	"$slow_provider_dir/dwm-settings-provider" discover >/dev/null 2>&1 &
 slow_provider_pid=$!
@@ -685,7 +488,7 @@ while [ ! -s "$work/slow-probe.pid" ] && [ "$attempt" -lt 200 ]; do
 	attempt=$((attempt + 1))
 	sleep 0.05
 done
-[ -s "$work/slow-probe.pid" ] || fail 'the slow appearance probe never started'
+[ -s "$work/slow-probe.pid" ] || fail 'the slow font probe never started'
 slow_probe_pid=$(cat "$work/slow-probe.pid")
 kill -TERM "$slow_provider_pid"
 wait "$slow_provider_pid" 2>/dev/null || true
@@ -962,12 +765,11 @@ arch_qml=$(bash -c '. "$1"; dwm_packages arch qml-development' sh \
 bash -c '. "$1"; dwm_packages arch runtime-required' sh \
 	"$repo/scripts/dwm-packages.sh" | grep -Fx util-linux >/dev/null
 
-if grep -Eq '^[[:space:]]*(sudo|pkexec)([[:space:]]|$)' "$provider"; then
+if grep -Eq '^[[:space:]]*pkexec([[:space:]]|$)|sudo' "$provider"; then
 	printf 'Settings discovery must not execute an elevation tool.\n' >&2
 	exit 1
 fi
 grep -Fq "trusted_file \"\$candidate\"" "$provider"
-grep -Fq 'provider_available sudo && run_bounded_probe sudo -n -v' "$provider"
 
 if "$repo/scripts/dwm-settings-display-root" rollback 2>"$work/root-helper.err"; then
 	printf 'Privileged display helper ran without root authorization.\n' >&2

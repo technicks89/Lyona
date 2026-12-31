@@ -59,7 +59,7 @@ def load_helper_module():
 def check_constants_against_header():
     """The masks are copied by hand, so compare them with the real header."""
     if not HEADER.exists():
-        print("XKB.h not installed; skipping the constants cross-check")
+        print("SKIP: the XKB constants cross-check (XKB.h is not installed)")
         return
     module = load_helper_module()
     text = HEADER.read_text()

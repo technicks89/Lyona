@@ -631,7 +631,7 @@ cmd_check() {
 			[[ $machine_arch == x86_64 ]] ||
 				message="No $machine_arch release has been published on the $requested_channel channel yet."
 			if [[ $requested_channel == stable ]]; then
-				message+=" lyona's releases so far are pre-releases; to be offered them, run: lyona-update set-channel preview"
+				message+=" To be offered pre-releases too, run: lyona-update set-channel preview"
 			fi
 		else
 			state=offline

@@ -23,6 +23,7 @@ Press <kbd>Super</kbd> + <kbd>/</kbd> at any time to open the interactive keybin
 | App launcher (Quickshell) | `Super` + `R` |
 | Close window | `Super` + `Q` |
 | Power menu | `Super` + `Ctrl` + `Q` |
+| Lock the screen | `Super` + `Ctrl` + `L` |
 | Control Center | `Super` + `F1` |
 | Keybind viewer | `Super` + `/` |
 

@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|status|devices|connections|wifi-scan [--rescan yes|no] [ifname]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid> [--password-stdin]|connect-saved <ifname> <ssid>|disconnect <device>|forget <uuid>|monitor|editor" >&2
+	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid> [--password-stdin]|connect-saved <ifname> <ssid>|disconnect <device>|forget <uuid>|monitor|editor" >&2
 	exit 2
 }
 
@@ -55,24 +55,6 @@ nmcli_tab_from_stdin() {
 nmcli_tab() {
 	output=$(nmcli --terse --escape yes "$@") || return
 	printf '%s' "$output" | nmcli_tab_from_stdin
-}
-
-status() {
-	need_nmcli
-
-	output=$(nmcli_tab -f DEVICE,TYPE,STATE device status 2>/dev/null) || return
-	printf '%s\n' "$output" | awk -F '\t' '
-			$2 != "loopback" && $3 == "connected" {
-				print "NET " $1
-				found = 1
-				exit
-			}
-			END {
-				if (!found) {
-					print "NET offline"
-				}
-			}
-		'
 }
 
 devices() {
@@ -617,21 +599,6 @@ shift
 case "$command" in
 snapshot)
 	snapshot "$@"
-	;;
-status)
-	[ "$#" -eq 0 ] || usage
-	status
-	;;
-devices)
-	[ "$#" -eq 0 ] || usage
-	devices
-	;;
-connections)
-	[ "$#" -eq 0 ] || usage
-	connections
-	;;
-wifi-scan)
-	wifi_scan "$@"
 	;;
 wifi-connect)
 	wifi_connect "$@"

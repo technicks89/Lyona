@@ -31,7 +31,6 @@ grep -Fq 'root.appearanceModel.closeSettings()' "$settings_model"
 test "$(grep -Fc 'root.appearanceModel.closeSettings()' "$settings_model")" -eq 2
 grep -Fq 'AppearanceSettingsPane {' "$settings_window"
 grep -Fq 'root.settingsModel.selectedSectionId === "appearance"' "$settings_window"
-grep -Fq 'capability.id !== "themes"' "$settings_window"
 
 grep -Fq 'function settingsAppearanceCommand(action, args)' "$commands"
 grep -Fq 'function settingsFontCommand(action, args)' "$commands"
@@ -443,10 +442,6 @@ fi
 # pane is open, so the pane keeps its own selection beside the saved one.
 grep -Fq 'function syncToolkitSelection()' "$pane"
 grep -Fq 'function toolkitDirty(capability)' "$pane"
-
-# The pane draws this capability itself; leaving it in the generic list would
-# show it twice.
-grep -Fq 'capability.id !== "toolkit"' "$settings_window"
 
 if grep -ERq 'Quickshell\.(Wayland|Hyprland)|WlrLayershell|hyprctl|uwsm-app|wl-copy|wl-paste' \
 	"$model" "$pane"; then

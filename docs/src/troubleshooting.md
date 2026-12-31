@@ -462,9 +462,8 @@ Arch Linux ARM's root filesystem ships `LANG=C`. Set a locale as
 
 ### `lyona-update` says no aarch64 release has been published
 
-`lyona-update` installs only a release that carries aarch64 support. Until
-one has been published on your channel, `check` says so and nothing is
-downloaded. Package updates (`pacman -Syu`, Settings) are not affected.
+`lyona-update` installs only a release that carries aarch64 support. When your
+channel has none, `check` says so and nothing is downloaded. Package updates (`pacman -Syu`, Settings) are not affected.
 
 ### Harmless messages on ARM
 

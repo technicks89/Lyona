@@ -70,11 +70,18 @@ while IFS= read -r file; do
 	grep -q 'SKIP: ' "$file" || fail "${file#"$repo"/} skips without a SKIP: line"
 done < <(grep -lE 'exit 77|SystemExit\(77\)' "$repo"/tests/*.sh "$repo"/tests/*.py)
 
+# So does a test that leaves out a part of itself: ci-skips.sh reads no other form.
+if grep -nE '(printf|echo|print\().*[Ss]kipping ' "$repo"/tests/*.sh "$repo"/tests/*.py | grep -v "/${0##*/}:"; then
+	fail 'a test says it skips something without a SKIP: line'
+fi
+
 # ── the release gate ──────────────────────────────────────────────────────
 # gh api, with the JSON GitHub answers and the query given to --jq run on it: a
 # commit is the file commit-SHA; the runs are the file runs and, only with
-# --paginate, the second page runs-2; a run's jobs are jobs-ID. A missing file
-# is a failed lookup.
+# --paginate, the second page runs-2; a run's jobs are jobs-ID and, only with
+# filter=all, those of its earlier attempts, jobs-ID-earlier. A missing file is a
+# failed lookup, and so is asking for completed runs only: that hides a run while
+# a job of it runs again.
 cat >"$work/bin/gh" <<'STUB'
 #!/bin/sh
 path=$2 query=. paginate=
@@ -89,6 +96,7 @@ while [ $# -gt 0 ]; do
 done
 case $path in
 */git/commits/*) set -- "$STUB_DIR/commit-${path##*/}" ;;
+*status=*) exit 9 ;;
 */workflows/full-suite.yml/runs*)
 	set -- "$STUB_DIR/runs"
 	if [ -n "$paginate" ] && [ -f "$STUB_DIR/runs-2" ]; then set -- "$@" "$STUB_DIR/runs-2"; fi
@@ -96,6 +104,7 @@ case $path in
 */actions/runs/*/jobs*)
 	run=${path%/jobs*}
 	set -- "$STUB_DIR/jobs-${run##*/}"
+	case $path in *filter=all*) [ ! -f "$1-earlier" ] || set -- "$@" "$1-earlier" ;; esac
 	;;
 *) exit 9 ;;
 esac
@@ -104,9 +113,17 @@ STUB
 chmod +x "$work/bin/gh"
 here=$(printf '1%.0s' {1..40}) branch=$(printf '2%.0s' {1..40}) other=$(printf '3%.0s' {1..40}) gone=$(printf '4%.0s' {1..40})
 passed() { env PATH="$work/bin:$PATH" STUB_DIR="$work" GH_REPO=owner/lyona "$repo/scripts/ci-suite-passed.sh" "${1:-$here}" >"$work/out" 2>&1; }
-# "ID COMMIT" lines, and "CONCLUSION JOB" lines, as GitHub's JSON.
-runs_json() { jq -Rn '{workflow_runs: [inputs | split(" ") | {id: (.[0] | tonumber), head_sha: .[1]}]}'; }
-jobs_json() { jq -Rn '{jobs: [inputs | capture("^(?<conclusion>[a-z]+) (?<name>.*)$")]}'; }
+# "ID COMMIT [MINUTE]" lines, and "CONCLUSION JOB[@MINUTE]" lines, as GitHub's
+# JSON. A run changed last, and a job finished, at that minute: without one, the
+# run's number, and the argument or 10.
+runs_json() {
+	jq -Rn '{workflow_runs: [inputs | split(" ") |
+		{id: (.[0] | tonumber), head_sha: .[1], updated_at: "2027-01-01T00:\(.[2] // .[0]):30Z"}]}'
+}
+jobs_json() {
+	jq -Rn --arg minute "${1:-10}" '{jobs: [inputs | capture("^(?<conclusion>[a-z_]+) (?<name>[^@]*)(@(?<at>[0-9]+))?$") |
+		{conclusion, name, completed_at: "2027-01-01T00:\(.at // $minute):00Z"}]}'
+}
 echo '{"tree": {"sha": "tree-a"}}' | tee "$work/commit-$here" >"$work/commit-$branch"
 echo '{"tree": {"sha": "tree-b"}}' >"$work/commit-$other"
 all='make check (xorg)
@@ -138,9 +155,42 @@ for conclusion in missing failure cancelled skipped; do
 	if passed; then fail "a suite whose XLibre job is $conclusion was accepted"; fi
 	grep -Fq ': make check (xlibre)' "$work/out" || fail "the $conclusion job is not named: $(cat "$work/out")"
 done
-jobs_json <<<'success make check (xlibre)' >"$work/jobs-11"
+jobs_json 11 <<<'success make check (xlibre)' >"$work/jobs-11"
 printf '%s\n' "11 $branch" "10 $here" | runs_json >"$work/runs"
 passed || fail "two runs together were refused: $(cat "$work/out")"
+# The newest result counts: a job that failed after it had passed is refused,
+# until it passes again. A cancelled one says nothing either way.
+for conclusion in failure timed_out; do
+	jobs_json 12 <<<"$conclusion clang build" >"$work/jobs-12"
+	jobs_json <<<"$green" >"$work/jobs-10"
+	printf '%s\n' "12 $here" "10 $here" | runs_json >"$work/runs"
+	if passed; then fail "a job with a newer $conclusion was accepted"; fi
+	grep -Fq 'clang build (run 12)' "$work/out" || fail "the refusal does not name the run: $(cat "$work/out")"
+	printf '%s\n' "13 $here" "12 $here" "10 $here" | runs_json >"$work/runs"
+	jobs_json 13 <<<'success clang build' >"$work/jobs-13"
+	passed || fail "a job that passed again was refused: $(cat "$work/out")"
+	# Run again by itself, it keeps its older run, which GitHub lists later.
+	jobs_json <<<"${green/%success clang build/success clang build@20}" >"$work/jobs-10"
+	jobs_json 12 <<<"${green/%success clang build/$conclusion clang build}" >"$work/jobs-12"
+	printf '%s\n' "12 $here" "10 $here 20" | runs_json >"$work/runs"
+	passed || fail "a job run again in an older run was refused: $(cat "$work/out")"
+	jobs_json <<<"${green/%success clang build/$conclusion clang build@20}" >"$work/jobs-10"
+	jobs_json 12 <<<"$green" >"$work/jobs-12"
+	if passed; then fail "a $conclusion on running a job again was accepted"; fi
+	jobs_json <<<"$green" >"$work/jobs-10"
+done
+jobs_json 12 <<<'cancelled clang build' >"$work/jobs-12"
+printf '%s\n' "12 $here" "10 $here" | runs_json >"$work/runs"
+passed || fail "a cancelled job took a green one away: $(cat "$work/out")"
+# Not when it was run again after a failure: that still is its newest result.
+jobs_json 12 <<<'failure clang build' >"$work/jobs-12-earlier"
+if passed; then fail 'a cancelled rerun hid the failure before it'; fi
+grep -Fq 'clang build (run 12)' "$work/out" || fail "the refusal does not name the run: $(cat "$work/out")"
+rm "$work/jobs-12-earlier"
+# Older runs are not looked up once every job has its result.
+printf '%s\n' "10 $here" "9 $here 09" | runs_json >"$work/runs"
+passed || fail "a run that is not needed was looked up: $(cat "$work/out")"
+printf '%s\n' "11 $branch" "10 $here" | runs_json >"$work/runs"
 # A lookup that fails is no pass.
 rm "$work/jobs-11"
 if passed; then fail 'a failed job lookup passed'; fi

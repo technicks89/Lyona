@@ -62,7 +62,9 @@ if an older installation produced conflicting keys.
 The Phase 1 capability snapshot invokes only `dwm-settings-provider discover`
 through the fixed `Commands.settingsProviderCommand()` wrapper, with the names
 of the sections and capabilities the open page shows: the provider reports and
-probes for those alone, and for all of them when none is named (#629). Phase 2 uses
+probes for those alone, and for all of them when none is named (#629). It covers
+persistent display profiles, accessibility and system administration; every other
+page reads its own helper. Phase 2 uses
 equally fixed display actions (`discover`, `watch`, `save`, `preview`,
 `preview-profile`, `keep`, `revert`, `discard`, `install-profile`,
 `rollback-system`, `dpi-set`, and `dpi-reset`) plus the `preview-status`

@@ -2,9 +2,7 @@
 set -euo pipefail
 
 # The terminal workspace (#552): tmux replaced Herdr. install.sh's plan names
-# the terminals and tmux; the old Herdr options (--install-herdr,
-# --skip-herdr, DWM_INSTALL_HERDR) are accepted, said to do nothing, and
-# change nothing, in the 2026.12 releases.
+# the terminals and tmux; the old Herdr options are gone.
 
 # shellcheck source=tests/lib.sh
 . "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
@@ -35,14 +33,14 @@ plan aarch64 aarch64.out
 grep -Fq 'Terminal: kitty or xfce4-terminal, chosen when one opens by what the GPU can run' "$work/aarch64.out"
 printf 'ID=arch\nNAME="Arch Linux"\n' >"$work/os-release"
 
+# Ignored in the 2026.12 releases; now they are refused.
 for option in --install-herdr --skip-herdr; do
-	plan x86_64 "option$option.out" "$option"
-	grep -Fq -- "$option does nothing now: Herdr was replaced by tmux" "$work/option$option.out"
-	# Otherwise the same plan.
-	diff <(grep -v 'does nothing now' "$work/option$option.out") "$work/x86.out"
+	if plan x86_64 "option$option.out" "$option"; then
+		printf 'install.sh still accepts %s.\n' "$option" >&2
+		exit 1
+	fi
+	grep -Fq -- "$option" "$work/option$option.out"
 done
-DWM_INSTALL_HERDR=true plan x86_64 env.out
-grep -Fq 'DWM_INSTALL_HERDR does nothing now' "$work/env.out"
 
 # Nothing installs Herdr any more.
 [[ ! -e $repo/scripts/install-herdr ]]

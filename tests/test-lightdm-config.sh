@@ -70,7 +70,7 @@ if [[ -n $gtk_lib ]] && command -v strings >/dev/null 2>&1; then
 		exit 1
 	}
 else
-	printf 'LightDM config rendering: skipping the Adwaita gresource check (no libgtk-3)\n'
+	printf 'SKIP: the Adwaita gresource check (no libgtk-3 or strings)\n'
 fi
 
 # The panel and the login box are painted from the Tokyo Night palette in

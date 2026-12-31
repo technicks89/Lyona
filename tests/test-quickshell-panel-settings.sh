@@ -319,7 +319,7 @@ assert_contains "$helper" "current_fingerprint == \"\$expected_fingerprint\""
 
 assert_contains "$model" '"panel-settings-protocol", 1)'
 assert_contains "$model" 'Component.onCompleted: root.refresh()'
-assert_contains "$model" 'watchChanges: true'
+assert_contains "$model" 'ChangeWatch {'
 assert_contains "$model" 'property bool refreshPending: false'
 assert_contains "$model" 'property bool mutationRefreshPending: false'
 assert_contains "$model" 'root.mutationRefreshPending = true;'

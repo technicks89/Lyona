@@ -18,7 +18,7 @@
 #          Special         : "Return"  "space"  "Tab"  "Escape"  "Delete"
 #                            "F1"–"F12"  "Print"  "Home"  "End"  "Page_Up"
 #          Symbols         : "comma"  "period"  "semicolon"  "slash"  "equal"
-#                            "minus"  "bracket_left"  "bracket_right"  "grave"
+#                            "minus"  "bracketleft"  "bracketright"  "grave"
 #          Media           : "XF86AudioMute"  "XF86AudioRaiseVolume"
 #                            "XF86AudioLowerVolume"  "XF86AudioPlay"
 #                            "XF86MonBrightnessUp"  "XF86MonBrightnessDown"

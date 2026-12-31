@@ -80,13 +80,6 @@ Options:
                          Defaults to DWM_INSTALL_PROFILE or full.
   --non-interactive      Use unattended defaults and do not prompt.
   --yes                  Accept the interactive install summary.
-  --install-herdr, --skip-herdr
-                         Accepted and ignored in the 2026.12 releases: Herdr
-                         was replaced by tmux, which is always installed (set
-                         DWM_TMUX=1 to open it in every terminal).
-  --skip-topgrade        Accepted and ignored in the 2026.12 releases:
-                         lyona-upgrade-all replaced Topgrade, and is always
-                         installed.
   --skip-yay             Do not install yay. The image installer passes it,
                          having built yay itself (scripts/install-yay) before
                          its temporary passwordless sudo exists.
@@ -144,12 +137,6 @@ esac
 BG_DIR="$HOME/Pictures/backgrounds"
 ARCH="$DISTRO_MACHINE"
 INSTALL_PROFILE="${DWM_INSTALL_PROFILE:-full}"
-# Herdr was replaced by tmux (#552); the options and DWM_INSTALL_HERDR are
-# accepted, and said to do nothing, in the 2026.12 releases.
-HERDR_OPTION_USED=${DWM_INSTALL_HERDR:+DWM_INSTALL_HERDR}
-# lyona-upgrade-all replaced Topgrade (#569); the same for its option and
-# DWM_INSTALL_TOPGRADE.
-TOPGRADE_OPTION_USED=${DWM_INSTALL_TOPGRADE:+DWM_INSTALL_TOPGRADE}
 YAY_INSTALL_MODE=true
 GEARLEVER_INSTALL_MODE="${DWM_INSTALL_GEARLEVER:-false}"
 # fprintd, for Settings > Fingerprint (#483): only when asked for. Installing it
@@ -193,14 +180,6 @@ while (($# > 0)); do
 		;;
 	--yes)
 		ASSUME_YES=true
-		shift
-		;;
-	--install-herdr | --skip-herdr)
-		HERDR_OPTION_USED=$1
-		shift
-		;;
-	--skip-topgrade)
-		TOPGRADE_OPTION_USED=$1
 		shift
 		;;
 	--skip-yay)
@@ -282,14 +261,6 @@ recommended | full) ;;
 	exit 1
 	;;
 esac
-
-if [[ -n $HERDR_OPTION_USED ]]; then
-	warn "$HERDR_OPTION_USED does nothing now: Herdr was replaced by tmux, which is always installed. Set DWM_TMUX=1 to open it in every terminal; the option goes after the 2026.12 releases."
-fi
-
-if [[ -n $TOPGRADE_OPTION_USED ]]; then
-	warn "$TOPGRADE_OPTION_USED does nothing now: lyona-upgrade-all replaced Topgrade, and is always installed; the option goes after the 2026.12 releases."
-fi
 
 case $GEARLEVER_INSTALL_MODE in
 1 | true | yes) GEARLEVER_INSTALL_MODE=true ;;

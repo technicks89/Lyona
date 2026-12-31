@@ -135,18 +135,10 @@ automatic_terminals() {
 
 exec_option() { lyona_terminal_exec_option "$1"; }
 
-# tmux in every plain terminal, when asked for (DWM_TMUX=1). DWM_HERDR=1, from
-# when this was Herdr, still works for one release (#552).
+# tmux in every plain terminal, when asked for (DWM_TMUX=1).
 tmux_wanted() {
 	case ${DWM_TMUX:-} in
 	1 | true | yes) return 0 ;;
-	0 | false | no) return 1 ;;
-	esac
-	case ${DWM_HERDR:-0} in
-	1 | true | yes)
-		printf 'dwm-terminal: DWM_HERDR is replaced by DWM_TMUX=1 (tmux); it stops working after the 2026.12 releases\n' >&2
-		return 0
-		;;
 	esac
 	return 1
 }

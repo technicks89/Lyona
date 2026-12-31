@@ -2,9 +2,8 @@
 set -euo pipefail
 
 # lyona-upgrade-all replaced Topgrade (#569). install.sh's plan no longer
-# offers Topgrade; its old option and DWM_INSTALL_TOPGRADE are accepted, said
-# to do nothing, and change nothing, in the 2026.12 releases. Its headers are
-# required packages, and nothing installs Topgrade any more.
+# offers Topgrade, and its old option is gone. The headers of lyona-upgrade-all
+# are required packages, and nothing installs Topgrade any more.
 
 # shellcheck source=tests/lib.sh
 . "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
@@ -26,12 +25,12 @@ if grep -Fi topgrade "$work/full.out"; then
 	printf 'The plan still mentions Topgrade.\n' >&2
 	exit 1
 fi
-plan option.out --skip-topgrade
-grep -Fq -- '--skip-topgrade does nothing now: lyona-upgrade-all replaced Topgrade' "$work/option.out"
-diff <(grep -v 'does nothing now' "$work/option.out") "$work/full.out"
-DWM_INSTALL_TOPGRADE=false plan env.out
-grep -Fq 'DWM_INSTALL_TOPGRADE does nothing now' "$work/env.out"
-diff <(grep -v 'does nothing now' "$work/env.out") "$work/full.out"
+# The option was ignored in the 2026.12 releases; now it is refused.
+if plan option.out --skip-topgrade; then
+	printf 'install.sh still accepts --skip-topgrade.\n' >&2
+	exit 1
+fi
+grep -Fq -- '--skip-topgrade' "$work/option.out"
 
 # Nothing installs Topgrade any more; install.sh fails rather than finish
 # without lyona-upgrade-all.
