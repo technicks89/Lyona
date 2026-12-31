@@ -2,11 +2,10 @@
 
 ## Supported Versions
 
-Security fixes are developed on `main` and included in the next release. While
-lyona is in beta every release is a pre-release, so there is no stable line yet:
-the newest published release is the supported one
-(`lyona-update set-channel preview` follows them). Older releases may be asked
-to upgrade before receiving a fix.
+Security fixes are developed on `main` and included in the next release. The
+newest stable release is the supported one, and so is a pre-release newer than
+it (`lyona-update set-channel preview` follows those). Fixes are not backported:
+an older release gets them by updating.
 
 ## Reporting a Vulnerability
 

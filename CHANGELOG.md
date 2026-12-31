@@ -16,7 +16,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   leaves the new files in place, as the older release that runs it does not back
   them up (#627).
 - `Super` + `Ctrl` + `L` locks the screen (#629). It is also added to an
-  existing `hotkeys.toml` that does not use the key.
+  existing `hotkeys.toml` that does not use the key and whose Suspend line is as
+  Lyona shipped it; the Keybindings page has the line to add otherwise.
 - The panel's menus, with the network, Bluetooth and volume popups, the power
   menu, the Control Center, System Health and the lists in Settings > Network and
   Bluetooth work from the keyboard: Up and Down move, Enter chooses, and a
@@ -31,7 +32,7 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   a second instead of two.
 - A release is built only once the full test suite has passed for its files, on
   Xorg, XLibre and aarch64, and the suite fails when a test is skipped
-  unexpectedly (#631).
+  unexpectedly (#631). A job's newest result counts.
 - The documentation again matches the software in 20 places, among them how to
   update to a given release, how the tags are shared between monitors, and the
   ARM images. The Installation Guide says how to uninstall (#631).
@@ -58,6 +59,30 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   Carolina, US", which was too long for the popup (#614). Open-Meteo gives
   only the full name, so `lyona-weather` shortens it, also for a place it
   resolved and cached before; other countries keep the full region name.
+- The full test suite runs on XLibre (#599). XLibre's Xvfb 25.1.11 reports a
+  1280x1024 RandR output whatever screen size it starts with, so a test whose
+  screen was another size failed on the mismatch; only the desktop smoke test
+  corrected it. Every test that starts its own Xvfb now corrects the output
+  size once Xvfb is ready, with the new `tests/xvfb-match-screen`
+  (`lyona_xvfb_match_screen` in `tests/lib.sh`, `match_screen` in
+  `tests/lyona_xvfb.py`). Nothing changes on Xorg's Xvfb or on a real display.
+  XLibre has fixed it upstream (X11Libre/xserver 65f586fd0), in a release
+  still to come.
+- The graphical tests run on Xorg's Xvfb 26.1.0, which reports a 1280x1024
+  output as XLibre's does and dropped the corrected size between the test
+  helper's `xrandr` calls. `tests/xvfb-match-screen` now keeps a client
+  connected while it sets the size.
+
+### Removed
+
+- The options of the tools 2026.12 replaced, which did nothing there:
+  `install.sh --install-herdr`, `--skip-herdr` and `--skip-topgrade` are now
+  refused as unknown, and `DWM_INSTALL_HERDR` and `DWM_INSTALL_TOPGRADE` are not
+  read. `DWM_HERDR=1` no longer opens tmux: set `DWM_TMUX=1` instead.
+- Commands of the shell's helpers that nothing used: `status`, `devices`,
+  `connections` and `wifi-scan` of `dwm-quickshell-network` (`snapshot` has them
+  all), and `bluetooth-status` and `bluetooth-devices` of
+  `dwm-quickshell-controls`.
 
 ### Fixed
 
@@ -113,8 +138,9 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   a crash or a power loss: it says that the update did not finish (#627).
 - `check_on_login=false` is followed: Settings no longer asks for a new release
   at each login (#627).
-- Updating (#627): a cancelled update no longer leaves a backup that the next
-  rollback picks and cannot restore; a second update or rollback at the same
+- Updating (#627), from the update after the one to this release, as an update
+  runs the updater already installed: a cancelled update no longer leaves a
+  backup that the next rollback picks and cannot restore; a second update or rollback at the same
   time is refused; updates work with `XDG_STATE_HOME` set to another folder; a
   checksum that could not be read is looked up again on the next try; a file
   that cannot be copied stops the install; the check afterwards covers every
@@ -172,20 +198,6 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   pushed the grid and the Today button past the card's edge. Both popups now
   have the same padding as the others, and the weather card is as tall as
   what it shows, with no empty gap above its footer.
-
-- The full test suite runs on XLibre (#599). XLibre's Xvfb 25.1.11 reports a
-  1280x1024 RandR output whatever screen size it starts with, so a test whose
-  screen was another size failed on the mismatch; only the desktop smoke test
-  corrected it. Every test that starts its own Xvfb now corrects the output
-  size once Xvfb is ready, with the new `tests/xvfb-match-screen`
-  (`lyona_xvfb_match_screen` in `tests/lib.sh`, `match_screen` in
-  `tests/lyona_xvfb.py`). Nothing changes on Xorg's Xvfb or on a real display.
-  XLibre has fixed it upstream (X11Libre/xserver 65f586fd0), in a release
-  still to come.
-- The graphical tests run on Xorg's Xvfb 26.1.0, which reports a 1280x1024
-  output as XLibre's does and dropped the corrected size between the test
-  helper's `xrandr` calls. `tests/xvfb-match-screen` now keeps a client
-  connected while it sets the size.
 - `lyona-update` over SSH (#609) no longer ends a good update or rollback with
   "Quickshell tray IPC did not become ready". An SSH login is a session of its
   own, so the runtime check counted none of the desktop's Quickshell as its

@@ -212,9 +212,8 @@ channel (`stable` or `preview`) and reports one of:
   one, which needs the release's signature (`lyona-update apply --version
   VERSION --allow-downgrade` from a terminal). To return to what was installed
   before an update, roll back to its backup (below) instead;
-- **unknown**: there is no install record to compare, or nothing has been
-  published on the channel yet (lyona's releases so far are pre-releases, on
-  `preview`);
+- **unknown**: there is no install record to compare, or the channel has no
+  release;
 - **unavailable**: the install record exists but cannot be trusted;
 - **offline**: the update server could not be reached.
 

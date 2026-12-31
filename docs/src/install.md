@@ -313,8 +313,8 @@ and two displays on a Pi 4.
 - **No NVIDIA driver question**, as no supported ARM machine has an NVIDIA GPU.
 - **A Raspberry Pi has a first-boot wizard** instead of the installer.
 - **Updates:** `pacman -Syu` and Settings update the packages as on x86_64.
-  `lyona-update` only installs a release that carries aarch64 support; until
-  one has been published, `check` says so and downloads nothing (see
+  `lyona-update` only installs a release that carries aarch64 support; if your
+  channel has none, `check` says so and downloads nothing (see
   [Updating](updating.md)).
 
 ### Reporting a problem on ARM
@@ -413,9 +413,7 @@ at kitty. The choice is made when a terminal opens, not at install, so it
 follows a GPU or driver change; see
 [Configuration](configuration.md#hotkeystoml--live-keybinds) to choose a terminal yourself.
 tmux is installed too, as the optional terminal workspace: set `DWM_TMUX=1` to
-open it in every terminal. It replaces Herdr: `--install-herdr`,
-`--skip-herdr` and `DWM_INSTALL_HERDR` are accepted and do nothing in the
-2026.12 releases, and go after them.
+open every plain terminal in it (not `dwm-terminal -e COMMAND`).
 
 When matching vendor XDG entries exist for Picom, the polkit agent, or Light
 Locker, the installer copies each entry to the user autostart directory and
@@ -481,10 +479,9 @@ Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
   Offline, the existing checkout is kept.
   - **No Topgrade any more.** Earlier releases installed Topgrade here.
     `lyona-upgrade-all`, which every profile now builds and installs, replaced
-    it (see Updating). `--skip-topgrade` and `DWM_INSTALL_TOPGRADE` are
-    accepted, and do nothing, until the next release. A `topgrade-bin` an
-    earlier install put on the system stays, as your own package: remove it
-    with `sudo pacman -Rns topgrade-bin` if you no longer want it.
+    it (see Updating). A `topgrade-bin` an earlier install put on the system
+    stays, as your own package: remove it with
+    `sudo pacman -Rns topgrade-bin` if you no longer want it.
 - `full`: `recommended` plus optional extras such as wallpapers, display-manager
   setup, `rsync` and `autorandr`. x86_64 Arch full installs also
   include Steam, Gamescope, 64-bit and 32-bit GameMode and MangoHud support,
@@ -957,8 +954,15 @@ lyona-grub-theme remove            # if this machine boots with GRUB; keeps a th
 sudo lyona-x-server use xorg       # only if you want Xorg back
 ```
 
-Turn off any use of a fingerprint in **Settings > Fingerprint** too. Then, from a
-checkout of the installed release:
+Turn off any use of a fingerprint in **Settings > Fingerprint** too.
+
+If the installer set up LightDM, `/etc/lightdm/lightdm.conf` names the Lyona
+session. Put your earlier file back, kept beside it as
+`lightdm.conf.lyona.DATE.bak`, or set `user-session=` to another session.
+LightDM keeps working without the greeter's Lyona theme, but offers a session
+that is gone if you leave the line.
+
+Then, from a checkout of the installed release:
 
 ```sh
 sudo make uninstall
@@ -966,10 +970,24 @@ sudo make uninstall
 
 It removes dwm, Lyona's commands and system files, and the session from the
 login screen, so have another session installed or be ready to use a text
-console. These stay, for you to remove if you want them gone: your settings in
-`~/.config/lyona` and the shell files in your home folder, the update backups in
-`~/.local/state/lyona`, the packages and repositories the installer added, the
-services it enabled, and the `lyona-build` account.
+console. These stay, for you to remove if you want them gone:
+
+- **In your home folder:** your settings in `~/.config/lyona`, the desktop shell
+  in `~/.config/quickshell`, the shell files, and the update backups in
+  `~/.local/state/lyona`.
+- **Backups of system files:** `/var/lib/lyona/backups`, which only root can read.
+- **The login screen:** `/etc/lightdm/lightdm.conf` and `slick-greeter.conf`, and
+  its pictures, `/usr/share/pixmaps/lyona*`.
+- **The boot splash** of an install image: the `lyona` theme in
+  `/usr/share/plymouth/themes`. Choose another with
+  `sudo plymouth-set-default-theme -R THEME` before you delete it.
+- **A saved monitor layout:** `/etc/X11/xorg.conf.d/90-lyona-display.conf`. Remove
+  it if another desktop should choose the resolution itself.
+- **Printer names:** `mdns4_minimal [NOTFOUND=return]` in the `hosts:` line of
+  `/etc/nsswitch.conf`. Take it out if you remove `nss-mdns`; the file from before
+  is `/etc/nsswitch.conf.lyona.bak`.
+- **The rest:** the packages and repositories the installer added, the services
+  it enabled, and the `lyona-build` account.
 
 ## Starting the session
 

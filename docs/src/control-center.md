@@ -18,7 +18,8 @@ The popup opens from the panel logo. Applications, Power, Settings, System
 Health, Keybinds, and System Info are available directly from the main menu.
 Bar Widgets, Quick Actions, Appearance, and Power Settings replace the menu
 contents in the same card and provide a Back control. Press <kbd>Esc</kbd> or
-click outside the card to close it from any page.
+click outside the card to close it from any page. From the keyboard, Up and Down
+move through the rows and Enter chooses.
 
 The main menu also has a **Window layout** row of three buttons, Tile, Floating and
 Monocle, for people who do not know the layout keybindings. The button for the current
@@ -273,8 +274,13 @@ compositor, or polkit agent require explicit confirmation.
 
 ### Keybind Viewer
 
-Displays all bindings from `hotkeys.toml` in a Quickshell list. Same
-as pressing <kbd>Super</kbd> + <kbd>/</kbd>.
+Displays all bindings from `hotkeys.toml` in a Quickshell list, with a search
+field. Same as pressing <kbd>Super</kbd> + <kbd>/</kbd>.
+
+### Notifications
+
+The **Notifications** row opens the notification history: what was shown before,
+with the date for another day.
 
 ---
 

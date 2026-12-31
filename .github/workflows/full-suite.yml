@@ -1,8 +1,8 @@
 name: Full suite (manual)
 
-# Manual only. The smoke job in c-cpp.yml stays the per-push gate; this is the
-# occasional "run everything on a clean Arch container" check that replaced
-# nothing and blocks nothing.
+# Manual only. The smoke job in c-cpp.yml stays the per-push gate; this runs
+# everything on a clean Arch container. A release is built only once each job
+# below has passed for its files (scripts/ci-suite-passed.sh).
 on:
   workflow_dispatch:
     inputs:
@@ -15,7 +15,7 @@ on:
         type: boolean
         default: true
       aarch64:
-        description: "Also run on aarch64 (Arch Linux ARM; experimental)"
+        description: "Also run on aarch64 (Arch Linux ARM; a release needs it)"
         type: boolean
         default: true
       x_server:

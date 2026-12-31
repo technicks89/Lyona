@@ -9,8 +9,9 @@ eyebrow: "Make it yours"
 
 lyona keeps user configuration under
 `${XDG_CONFIG_HOME:-$HOME/.config}/lyona/`. **Customise lyona with these files.**
-They are read at runtime, **live-reload on save**, belong to you alone, and survive
-every update and rollback unchanged. No recompile is needed.
+They are read at runtime and **live-reload on save**. No recompile is needed. They
+belong to you: an update changes only a line that is still exactly as an earlier
+release shipped it, or adds a missing default, and keeps a backup beside the file.
 
 | File | Purpose |
 |------|---------|
@@ -148,7 +149,8 @@ A few options are compiled into dwm and have no TOML equivalent yet: the bar fon
 the tag names, the layouts, the default master size and count, the refresh rate, the
 window icon size, the floating-toggle shrink and whether the bar is shown. These live
 in `config.h`, your copy of `config.def.h` in the checkout, which `make` creates if it
-does not exist.
+does not exist. `layout.toml` sets the master size and count of one tag on one
+monitor without a rebuild.
 
 ```bash
 $EDITOR config.h
@@ -231,8 +233,7 @@ installation and upgrades.
 Set `DWM_TMUX=1` in the session environment to open every plain terminal in
 tmux. It uses `~/.config/tmux/tmux.conf` or `~/.tmux.conf` when you have one,
 and Lyona's own (mouse on, splits with `|` and `-`) otherwise. Commands such as
-`dwm-terminal -e htop` never open in tmux. `DWM_HERDR=1`, from the Herdr
-workspace tmux replaced, still works in the 2026.12 releases, with a warning.
+`dwm-terminal -e htop` never open in tmux.
 
 Default applications use freedesktop settings. Run `dwm-default-apps browsers`
 to list the installed browsers' desktop files, then

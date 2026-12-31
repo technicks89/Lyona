@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-	printf '%s\n' "usage: dwm-quickshell-controls audio-snapshot|audio-watch|volume-status|volume-watch|volume-up [step]|volume-down [step]|volume-set <percent>|volume-toggle-mute|output-status|output-devices|output-set-default <sink>|input-set-default <source>|input-volume-set <source> <percent>|input-toggle-mute <source>|stream-volume-set <index> <percent>|stream-toggle-mute <index>|mic-status|media-status|media-watch|media-play-pause|media-next|media-previous|bluetooth-snapshot|bluetooth-status|bluetooth-devices|bluetooth-scan|bluetooth-power <on|off>|bluetooth-pair <address>|bluetooth-trust <address>|bluetooth-connect <address>|bluetooth-disconnect <address>|bluetooth-remove <address>" >&2
+	printf '%s\n' "usage: dwm-quickshell-controls audio-snapshot|audio-watch|volume-status|volume-watch|volume-up [step]|volume-down [step]|volume-set <percent>|volume-toggle-mute|output-status|output-devices|output-set-default <sink>|input-set-default <source>|input-volume-set <source> <percent>|input-toggle-mute <source>|stream-volume-set <index> <percent>|stream-toggle-mute <index>|mic-status|media-status|media-watch|media-play-pause|media-next|media-previous|bluetooth-snapshot|bluetooth-scan|bluetooth-power <on|off>|bluetooth-pair <address>|bluetooth-trust <address>|bluetooth-connect <address>|bluetooth-disconnect <address>|bluetooth-remove <address>" >&2
 	exit 2
 }
 
@@ -618,38 +618,6 @@ validate_bluetooth_address() {
 	printf '%s\n' "$1" | grep -Eq '^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$' || usage
 }
 
-bluetooth_status() {
-	if ! command -v bluetoothctl >/dev/null 2>&1; then
-		printf '%s\n' "BT unavailable"
-		return 0
-	fi
-
-	powered=$(bluetoothctl show 2>/dev/null |
-		awk '
-			/^[[:space:]]*Powered:/ {
-				print $2
-				found = 1
-				exit
-			}
-			END {
-				if (!found) {
-					exit 1
-				}
-			}
-		') || {
-			printf '%s\n' "BT unavailable"
-			return 0
-		}
-
-	if [ "$powered" != yes ]; then
-		printf '%s\n' "BT off"
-		return 0
-	fi
-
-	count=$(bluetoothctl devices Connected 2>/dev/null | awk 'NF > 0 { count++ } END { print count + 0 }')
-	printf 'BT %s\n' "$count"
-}
-
 bluetooth_devices() {
 	command -v bluetoothctl >/dev/null 2>&1 || return 0
 	bluetoothctl devices | while IFS=' ' read -r _ address name; do
@@ -891,17 +859,9 @@ media-previous)
 	[ "$#" -eq 0 ] || usage
 	playerctl_action previous
 	;;
-bluetooth-status)
-	[ "$#" -eq 0 ] || usage
-	bluetooth_status
-	;;
 bluetooth-snapshot)
 	[ "$#" -eq 0 ] || usage
 	bluetooth_snapshot
-	;;
-bluetooth-devices)
-	[ "$#" -eq 0 ] || usage
-	bluetooth_devices
 	;;
 bluetooth-scan)
 	[ "$#" -eq 0 ] || usage

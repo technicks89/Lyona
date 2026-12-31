@@ -150,31 +150,6 @@ hang() {
 }
 
 case "$*" in
-show)
-	case "${DWM_TEST_BT_MODE:-on}" in
-	on)
-		printf 'Controller 00:11:22:33:44:55\n'
-		printf '\tPowered: yes\n'
-		;;
-	off)
-		printf 'Controller 00:11:22:33:44:55\n'
-		printf '\tPowered: no\n'
-		;;
-	none)
-		exit 1
-		;;
-	esac
-	;;
-"devices Connected")
-	case "${DWM_TEST_BT_CONNECTED:-0}" in
-	0)
-		;;
-	2)
-		printf 'Device AA:BB:CC:DD:EE:01 Headphones\n'
-		printf 'Device AA:BB:CC:DD:EE:02 Keyboard\n'
-		;;
-	esac
-	;;
 devices)
 	printf 'Device AA:BB:CC:DD:EE:01 Headphones\n'
 	printf 'Device AA:BB:CC:DD:EE:02 Keyboard\n'
@@ -352,24 +327,6 @@ DWM_TEST_PLAYERCTL_LOG="$work/playerctl.log" \
 	"$repo/scripts/dwm-quickshell-controls" media-previous
 grep -Fqx "previous" "$work/playerctl.log"
 
-PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-controls" bluetooth-status >"$work/bluetooth.out"
-grep -Fqx "BT 0" "$work/bluetooth.out"
-
-DWM_TEST_BT_CONNECTED=2 \
-	PATH="$work/bin:$PATH" \
-	"$repo/scripts/dwm-quickshell-controls" bluetooth-status >"$work/bluetooth-connected.out"
-grep -Fqx "BT 2" "$work/bluetooth-connected.out"
-
-DWM_TEST_BT_MODE=off \
-	PATH="$work/bin:$PATH" \
-	"$repo/scripts/dwm-quickshell-controls" bluetooth-status >"$work/bluetooth-off.out"
-grep -Fqx "BT off" "$work/bluetooth-off.out"
-
-DWM_TEST_BT_MODE=none \
-	PATH="$work/bin:$PATH" \
-	"$repo/scripts/dwm-quickshell-controls" bluetooth-status >"$work/bluetooth-none.out"
-grep -Fqx "BT unavailable" "$work/bluetooth-none.out"
-
 PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-controls" bluetooth-snapshot >"$work/bluetooth-snapshot.out"
 grep -Fqx "connectivity-protocol	1	0" "$work/bluetooth-snapshot.out"
 grep -Fqx "provider	bluetooth	available	delegated	BlueZ state and user-authorized device actions" "$work/bluetooth-snapshot.out"
@@ -402,16 +359,13 @@ DWM_TEST_BLUEZ_MODE=malformed PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-controls" bluetooth-snapshot >"$work/bluetooth-malformed.out" 2>/dev/null
 grep -Fqx "provider	bluetooth	unavailable	read-only	BlueZ returned an invalid ObjectManager response" "$work/bluetooth-malformed.out"
 
-PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-controls" bluetooth-devices >"$work/bluetooth-devices.out"
-grep -Fqx "$(printf 'AA:BB:CC:DD:EE:01\tHeadphones\tyes\tyes')" "$work/bluetooth-devices.out"
-grep -Fqx "$(printf 'AA:BB:CC:DD:EE:02\tKeyboard\tno\tno')" "$work/bluetooth-devices.out"
-
 : >"$work/bluetoothctl.log"
 DWM_TEST_BLUETOOTHCTL_LOG="$work/bluetoothctl.log" \
 	PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-controls" bluetooth-scan >"$work/bluetooth-scan.out"
 grep -Fqx "scan" "$work/bluetoothctl.log"
 grep -Fqx "$(printf 'AA:BB:CC:DD:EE:01\tHeadphones\tyes\tyes')" "$work/bluetooth-scan.out"
+grep -Fqx "$(printf 'AA:BB:CC:DD:EE:02\tKeyboard\tno\tno')" "$work/bluetooth-scan.out"
 
 : >"$work/bluetoothctl.log"
 DWM_TEST_BLUETOOTHCTL_LOG="$work/bluetoothctl.log" PATH="$work/bin:$PATH" \

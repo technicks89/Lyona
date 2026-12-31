@@ -26,8 +26,12 @@ use `make native` for published binaries.
    that was never published are retired: delete the file, and point its
    `CHANGELOG.md` entry at the deleting commit (`git show COMMIT^:PATH`).
 10. Tag the release only after all applicable `SPEC.md` acceptance criteria
-    and required GitHub checks pass. The ISO workflow (see "Automated ISO
-    builds and releases" below) creates the tag; run it only then.
+    and required GitHub checks pass.
+11. Run **Full suite (manual)** with its default choices on the release commit
+    and wait until every job is green: the ISO workflow refuses to build
+    otherwise.
+12. Run the ISO workflow (see "Automated ISO builds and releases" below). It
+    creates the tag and the release.
 
 `scripts/run-tests` creates an isolated directory below
 `${DWM_TEST_TMP_ROOT:-$HOME/tmp}` and removes it on success, failure, or
@@ -345,8 +349,8 @@ install succeeds, stops it from relaunching and re-wiping the disk on a
 later tty1 relogin; re-run `lyona-install` by hand if you ever want to.)
 
 It's a short, opinionated wizard drawn with `gum`, not `archinstall`'s own
-menu system: a LYONA wordmark banner, then Wi-Fi when there is no wired
-network, keyboard layout (applied to the console at once), target disk, btrfs
+menu system: a LYONA wordmark banner, then keyboard layout (applied to the
+console at once), Wi-Fi when there is no wired network, target disk, btrfs
 or ext4 (each with optional LUKS encryption), username/password, hostname,
 timezone (detected online after the user agrees, and confirmed), package mirrors, and, only if an NVIDIA
 GPU is detected, a driver choice. The summary can change any one answer. There is one image for every GPU (SPEC.md).
@@ -420,7 +424,8 @@ checks they match). Before anything is built, the `full-suite-passed` job checks
 that the full suite is green for these files
 (`scripts/ci-suite-passed.sh`): run **Full suite (manual)** with its default
 choices, on the release commit or on the branch it was squash-merged from
-unchanged, and run a job that failed again by itself if need be. It is run by hand, from the Actions tab or:
+unchanged, and run a job that failed again by itself if need be: the newest
+result of each job counts. It is run by hand, from the Actions tab or:
 
 ```sh
 gh workflow run build-iso.yml -f channel=main -f notes=docs/RELEASE-NOTES-2026.12.0.md

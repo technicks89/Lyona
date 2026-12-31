@@ -113,8 +113,8 @@ lyona-cachyos sync-packagekit` (see "CachyOS repositories and kernel" in
 
 ## Updating everything: lyona-upgrade-all
 
-A new install has `lyona-upgrade-all`, which replaced Topgrade in this
-release. Run it in a terminal to update everything it finds, in one go.
+A new install has `lyona-upgrade-all`, which replaced Topgrade in 2026.12.0.
+Run it in a terminal to update everything it finds, in one go.
 
 **Updated from an earlier release and the command is missing?** It is built
 from source and needs two header packages, `tomlplusplus` and `cli11`. An

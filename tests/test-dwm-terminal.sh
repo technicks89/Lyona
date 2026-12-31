@@ -4,7 +4,7 @@ set -euo pipefail
 # dwm-terminal (#552): the terminal the user chose, else the best one this
 # machine's OpenGL can run (Ghostty with 4.3, kitty with 3.3, xfce4-terminal
 # otherwise), the probe cached per GPU and driver; each terminal's own way of
-# running a command; and tmux with DWM_TMUX=1 (DWM_HERDR=1 for one release).
+# running a command; and tmux with DWM_TMUX=1.
 
 # shellcheck source=tests/lib.sh
 . "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
@@ -278,17 +278,8 @@ rm -r "$XDG_CONFIG_HOME/tmux"
 DWM_TMUX=1 run
 expect ghostty -e "$bin/tmux" new-session
 rm "$HOME/.tmux.conf"
-# DWM_HERDR=1 still opens it, with a warning, for one release; DWM_TMUX=0
-# wins over it.
-DWM_HERDR=1 run 2>"$work/herdr-err"
-expect ghostty -e "$bin/tmux" -f "$repo/scripts/../config/tmux/tmux.conf" new-session
-grep -Fq 'DWM_HERDR is replaced by DWM_TMUX=1' "$work/herdr-err"
-DWM_TMUX=0 DWM_HERDR=1 run 2>"$work/herdr-err"
+DWM_TMUX=0 run
 expect ghostty
-[[ ! -s $work/herdr-err ]] || {
-	cat "$work/herdr-err" >&2
-	exit 1
-}
 # Without tmux installed, the plain terminal.
 rm "$bin/tmux"
 DWM_TMUX=1 run

@@ -3,7 +3,8 @@
 # before it builds a release. Every job below must have succeeded in a run of
 # full-suite.yml with target "check", at that commit or at one with the same
 # files (a pull request's branch and the squash merge of it have the same tree).
-# Several runs count together, so one failed job can be run again by itself.
+# Several runs count together, so one failed job can be run again by itself; of
+# several results for a job, the one that finished last counts.
 #
 # Usage: GH_REPO=OWNER/NAME scripts/ci-suite-passed.sh COMMIT
 # Needs gh, with a token that can read the repository's contents and Actions.
@@ -30,14 +31,21 @@ tree=$(tree_of "$commit") || {
 	exit 1
 }
 runs=$(gh api "repos/$GH_REPO/actions/workflows/full-suite.yml/runs?status=completed&per_page=100" --paginate \
-	--jq '.workflow_runs[] | "\(.id) \(.head_sha)"') || {
+	--jq '.workflow_runs[] | "\(.updated_at) \(.id) \(.head_sha)"' | LC_ALL=C sort -r) || {
 		printf '::error::Could not look up the full suite runs.\n'
 		exit 1
 	}
 
-declare -A passed=() same_tree=(["$commit"]=1)
-while read -r run head; do
+# The run changed last comes first: a job run again keeps the run it was in, so
+# neither a run's number nor its creation says which result is newer. No job of a
+# run finished after the run's last change, so older runs need no look once every
+# job has a result that is newer than that.
+declare -A result=() finished=() same_tree=(["$commit"]=1)
+while read -r updated run head; do
 	[[ -n $run ]] || continue
+	older=1
+	for job in "${wanted[@]}"; do [[ ${finished[$job]:-} > $updated ]] || older=0; done
+	((older == 0)) || break
 	if [[ -z ${same_tree[$head]:-} ]]; then
 		# A commit that is gone cannot be compared, so it does not count.
 		if [[ $(tree_of "$head" 2>/dev/null || :) == "$tree" ]]; then
@@ -48,19 +56,24 @@ while read -r run head; do
 	fi
 	[[ ${same_tree[$head]} == 1 ]] || continue
 	jobs=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" \
-		--jq '.jobs[] | select(.conclusion == "success") | .name') || {
+		--jq '.jobs[] | select(.conclusion == ("success", "failure", "timed_out")) | "\(.completed_at) \(.conclusion) \(.name)"') || {
 			printf '::error::Could not look up the jobs of full suite run %s.\n' "$run"
 			exit 1
 		}
-	while IFS= read -r job; do
-		[[ -z $job ]] || passed[$job]=$run
+	while read -r completed conclusion job; do
+		[[ -n $job && $completed > ${finished[$job]:-} ]] || continue
+		finished[$job]=$completed
+		result[$job]="$conclusion $run"
 	done <<<"$jobs"
 done <<<"$runs"
 
 missing=0
 for job in "${wanted[@]}"; do
-	if [[ -n ${passed[$job]:-} ]]; then
-		printf 'Passed: %s (run %s)\n' "$job" "${passed[$job]}"
+	if [[ ${result[$job]:-} == success\ * ]]; then
+		printf 'Passed: %s (run %s)\n' "$job" "${result[$job]#* }"
+	elif [[ -n ${result[$job]:-} ]]; then
+		printf '::error::The newest full suite result for %s is a failure: %s (run %s)\n' "${commit:0:12}" "$job" "${result[$job]#* }"
+		missing=1
 	else
 		printf '::error::The full suite has not passed for %s: %s\n' "${commit:0:12}" "$job"
 		missing=1

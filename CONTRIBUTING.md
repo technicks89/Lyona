@@ -118,8 +118,8 @@ one); each job's log is attached to the run as `full-suite-log-xorg` or
 green (`docs/RELEASING.md`). A passing manual run does not
 replace local `scripts/run-tests make check` before merge.
 
-With `aarch64` ticked (the default), the run also has an experimental aarch64
-job (ARM1-05): GitHub's `ubuntu-24.04-arm` runner builds an Arch Linux ARM
+With `aarch64` ticked (the default), the run also has an aarch64 job, which a
+release needs too (ARM1-05): GitHub's `ubuntu-24.04-arm` runner builds an Arch Linux ARM
 image from Arch Linux ARM's own root filesystem
 (`scripts/ci-archlinuxarm-image.sh`, which checks its signature by the Arch
 Linux ARM Build System key and its published checksum) and runs the same

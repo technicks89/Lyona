@@ -14,7 +14,7 @@ whether lyona needs GSettings and GTK at all.
 | Where | What it does | Replaceable? |
 |---|---|---|
 | `scripts/theme-apply.sh` (~590-594) | Writes `org.gnome.desktop.interface` `color-scheme`, `gtk-theme`, `cursor-theme`, `cursor-size` | Partly; see below. |
-| `scripts/dwm-settings-power` (~320-330, 405, 513), `scripts/dwm-settings-provider` (~598) | Reads and writes light-locker's `apps.light-locker` `lock-after-screensaver` and `lock-on-suspend` | Yes, easily. |
+| `scripts/dwm-settings-power` (~320-330, 405, 513) | Reads and writes light-locker's `apps.light-locker` `lock-after-screensaver` and `lock-on-suspend` | Yes, easily. |
 | `scripts/dwm-settings-appearance` (`gsettings_value`, ~710) | Reads `org.gnome.desktop.interface` keys for the Appearance inventory | Yes. |
 | `config/quickshell/appearance/AppearanceModel.qml` (~118) | Watches `$XDG_CONFIG_HOME/dconf/user` for changes made outside lyona | Yes, once the items above are gone. |
 | `scripts/dwm-packages.sh` (`arch:theme`) | Installs `dconf`, the GSettings backend | Only while a key is still written; GTK apps want it anyway. |
@@ -36,7 +36,7 @@ light-locker takes its settings on the command line as well as from GSettings:
 lyona could keep the lock settings in its own TOML (as it does for other
 power settings) and start light-locker with these options from the session
 autostart, restarting it when Settings > Power changes them. That removes
-GSettings from `dwm-settings-power` and `dwm-settings-provider`.
+GSettings from `dwm-settings-power`.
 
 ### The Appearance inventory
 

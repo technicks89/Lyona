@@ -203,11 +203,8 @@ if grep -Eq "emit_capability system .*'Install the" "$provider" ||
 	exit 1
 fi
 
-# Settings section wiring: "system" already existed and already excluded
-# the generic capability-list fallback (UPDATE-003); this boundary must not
-# introduce a second exclusion or a duplicate pane mount.
+# Settings section wiring: one System pane, not a duplicate mount.
 test "$(grep -c 'SystemSettingsPane {' "$settings_window")" -eq 1
-test "$(grep -c '!== "system"' "$settings_window")" -eq 1
 
 # Sync Phase 4 (92ec6e2:docs/SYNC-P4-DISCOVERY-EVENTS.md): live discovery monitoring.
 grep -Fq 'function create()' "$discovery_cycle"

@@ -60,10 +60,6 @@ case "$*" in
 		printf 'enp6s0:ethernet:connected:Wired connection 1\n'
 		printf 'wlan0:wifi:disconnected:--\n'
 		;;
-	offline)
-		printf 'enp6s0:ethernet:disconnected:--\n'
-		printf 'lo:loopback:connected:lo\n'
-		;;
 	service-fail)
 		exit 10
 		;;
@@ -255,41 +251,23 @@ esac
 SH
 chmod +x "$work/bin/nmcli"
 
-PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" status >"$work/status.out"
-grep -Fqx "NET enp6s0" "$work/status.out"
-
-DWM_TEST_NMCLI_MODE=offline \
-	PATH="$work/bin:$PATH" \
-	"$repo/scripts/dwm-quickshell-network" status >"$work/offline.out"
-grep -Fqx "NET offline" "$work/offline.out"
-
-PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" devices >"$work/devices.out"
-grep -Fqx "enp6s0	ethernet	connected	Wired connection 1" "$work/devices.out"
-if grep -Fq "loopback" "$work/devices.out"; then
-	exit 1
-fi
-
-PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" connections >"$work/connections.out"
-grep -Fqx "Wired connection 1	uuid-wired	802-3-ethernet	yes	enp6s0" "$work/connections.out"
-grep -Fqx "Home WiFi	uuid-wifi	802-11-wireless	no	" "$work/connections.out"
-grep -Fqx "Work VPN	uuid-vpn	vpn	no	" "$work/connections.out"
-grep -Fqx "lo	uuid-lo-name	802-3-ethernet	no	" "$work/connections.out"
-if grep -Fq "loopback" "$work/connections.out"; then
-	exit 1
-fi
-
-PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" wifi-scan >"$work/wifi-scan.out"
-grep -Fqx "*	AA:BB:CC:DD:EE:01	Cafe:WiFi	83	WPA2	6	wlan0" "$work/wifi-scan.out"
-grep -Fqx "	AA:BB:CC:DD:EE:02	Guest WiFi	61	--	11	wlan0" "$work/wifi-scan.out"
-grep -Fqx "	AA:BB:CC:DD:EE:03	Cafe:WiFi	50	WPA3	149	wlan0" "$work/wifi-scan.out"
-grep -Fqx "	AA:BB:CC:DD:EE:06	Legacy WiFi	42	WEP	3	wlan0" "$work/wifi-scan.out"
-
 PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" snapshot --rescan no >"$work/snapshot.out"
 [ "$(grep -Fxc "connectivity-protocol	1	0" "$work/snapshot.out")" -eq 1 ]
 grep -Fqx "provider	network	available	delegated	NetworkManager state and user-authorized actions" "$work/snapshot.out"
 grep -Fqx "network-device	enp6s0	ethernet	connected	Wired connection 1" "$work/snapshot.out"
 grep -Fqx "network-profile	Work VPN	uuid-vpn	vpn	no	-" "$work/snapshot.out"
 grep -Fqx "wifi-network	*	AA:BB:CC:DD:EE:01	Cafe:WiFi	83	WPA2	6	wlan0" "$work/snapshot.out"
+grep -Fqx "wifi-network	-	AA:BB:CC:DD:EE:02	Guest WiFi	61	--	11	wlan0" "$work/snapshot.out"
+grep -Fqx "wifi-network	-	AA:BB:CC:DD:EE:03	Cafe:WiFi	50	WPA3	149	wlan0" "$work/snapshot.out"
+grep -Fqx "wifi-network	-	AA:BB:CC:DD:EE:06	Legacy WiFi	42	WEP	3	wlan0" "$work/snapshot.out"
+grep -Fqx "network-profile	Wired connection 1	uuid-wired	802-3-ethernet	yes	enp6s0" "$work/snapshot.out"
+grep -Fqx "network-profile	Home WiFi	uuid-wifi	802-11-wireless	no	-" "$work/snapshot.out"
+# A profile named "lo" is one; the loopback device and its profile are not.
+grep -Fqx "network-profile	lo	uuid-lo-name	802-3-ethernet	no	-" "$work/snapshot.out"
+if grep -Fq loopback "$work/snapshot.out"; then
+	printf 'The loopback device is listed.\n' >&2
+	exit 1
+fi
 
 DWM_TEST_WIFI_SCAN_FAIL=1 PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-network" snapshot --rescan no >"$work/snapshot-wifi-restricted.out"
@@ -401,17 +379,17 @@ grep -Fqx 'connect-saved uuid-new' "$work/nmcli.log"
 
 # #629: with nothing active, the saved profiles are still listed.
 DWM_TEST_NMCLI_NO_ACTIVE=1 PATH="$work/bin:$PATH" \
-	"$repo/scripts/dwm-quickshell-network" connections >"$work/no-active.out"
-grep -Fq 'Home WiFi	uuid-wifi	802-11-wireless	no' "$work/no-active.out" || {
+	"$repo/scripts/dwm-quickshell-network" snapshot --wifi no >"$work/no-active.out"
+grep -Fq 'network-profile	Home WiFi	uuid-wifi	802-11-wireless	no' "$work/no-active.out" || {
 	printf 'No saved profile is listed while none is active.\n' >&2
 	exit 1
 }
 
-PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" wifi-scan --rescan yes >"$work/wifi-rescan.out"
-grep -Fqx "	AA:BB:CC:DD:EE:04	New WiFi	74	WPA2	1	wlan0" "$work/wifi-rescan.out"
+PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" snapshot --rescan yes >"$work/wifi-rescan.out"
+grep -Fqx "wifi-network	-	AA:BB:CC:DD:EE:04	New WiFi	74	WPA2	1	wlan0" "$work/wifi-rescan.out"
 
-PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" wifi-scan --rescan yes wlan1 >"$work/wifi-ifname.out"
-grep -Fqx "	AA:BB:CC:DD:EE:05	Office WiFi	90	WPA2	36	wlan1" "$work/wifi-ifname.out"
+PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" snapshot --rescan yes wlan1 >"$work/wifi-ifname.out"
+grep -Fqx "wifi-network	-	AA:BB:CC:DD:EE:05	Office WiFi	90	WPA2	36	wlan1" "$work/wifi-ifname.out"
 
 DWM_TEST_NMCLI_LOG="$work/nmcli.log" \
 	PATH="$work/bin:$PATH" \

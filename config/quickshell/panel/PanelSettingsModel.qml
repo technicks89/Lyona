@@ -155,14 +155,10 @@ Scope {
 
     Component.onCompleted: root.refresh()
 
-    FileView {
+    ChangeWatch {
         id: configWatch
         path: root.configPath
-        watchChanges: true
-        printErrors: false
-        onLoaded: settleTimer.restart()
-        onLoadFailed: settleTimer.restart()
-        onFileChanged: reload()
+        onSettled: settleTimer.restart()
     }
 
     Timer {

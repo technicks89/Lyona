@@ -29,7 +29,6 @@ grep -Fq 'function versionCommand(action, args)' "$commands"
 # introducing a new section id.
 grep -Fq 'SystemSettingsPane {' "$settings_window"
 grep -Fq 'root.settingsModel.selectedSectionId === "system"' "$settings_window"
-grep -Fq '&& root.settingsModel.selectedSectionId !== "system"' "$settings_window"
 grep -Fq 'root.updateModel.refresh()' "$settings_model"
 grep -Fq 'id === "system" && root.updateModel' "$settings_model"
 

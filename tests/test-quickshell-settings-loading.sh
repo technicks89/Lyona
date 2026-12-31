@@ -62,6 +62,13 @@ need("system/UpdateModel.qml",
 need("settings/SettingsWindow.qml",
      "dataLoading: root.systemManagementModel.initialLoading || root.updateModel.initialLoading",
      "the System pane waits for the update card")
+# Every page has a pane of its own: nothing else would show for it.
+pages = re.findall(r'\{ "id": "([a-z]+)"', source("settings/SettingsSearch.js"))
+if len(pages) < 10:
+    failures.append(f"settings/SettingsSearch.js: only {len(pages)} pages found")
+for page in pages:
+    need("settings/SettingsWindow.qml",
+         f'selected: root.settingsModel.selectedSectionId === "{page}"', f"the {page} page has no pane")
 need("appearance/PicomModel.qml",
      "readonly property bool statusBusy: statusProcess.running || root.pending", "statusBusy")
 need("settings/SettingsModel.qml",

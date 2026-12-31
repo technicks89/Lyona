@@ -152,6 +152,16 @@ and resizing keep the geometry they start from.
 | `Super` + `Ctrl` + `Shift` + `R` | Reboot: opens the power menu at its confirmation |
 | `Super` + `Ctrl` + `Shift` + `S` | Suspend. A notification says so when the computer cannot, as a Raspberry Pi 4 |
 
+An update adds the lock key to an existing `hotkeys.toml` only when nothing else
+uses `Super` + `Ctrl` + `L` and the Suspend line is still as Lyona shipped it.
+Otherwise add it yourself, inside `keys = [ ... ]`. If something else uses that
+key, change or remove its line first, or pick another key here: two lines with the
+same key both run.
+
+```toml
+  { mod="SUPER CTRL", key="l", desc="Lock the screen", func="spawn", exec=["dwm-quickshell-controlcenter", "session-action", "lock", "--notify"] },
+```
+
 ## Mouse
 
 | Action | Function |
