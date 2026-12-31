@@ -585,6 +585,8 @@ iso_publisher="Arch Linux <https://archlinux.org>"
 iso_application="Arch Linux Live/Rescue CD"
 iso_version="$(date +%Y.%m.%d)"
 install_dir="arch"
+airootfs_image_type="squashfs"
+airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86,arm64' '-b' '1M' '-Xdict-size' '1M')
 file_permissions=(
   ["/etc/shadow"]="0:0:400"
 )
@@ -658,6 +660,14 @@ fi
 expected_label=${expected_label^^}
 grep -Fqx 'iso_name="lyona"' "$profiledef" || {
 	printf 'staged profiledef.sh does not set iso_name to lyona.\n' >&2
+	exit 1
+}
+# Without mksquashfs's duplicate check, which can stop the build (squashfs-tools
+# #361), and with releng's other options as they were.
+grep -Fqx "airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86,arm64' '-b' '1M' '-Xdict-size' '1M' '-no-duplicates')" \
+	"$profiledef" || {
+	printf 'staged profiledef.sh does not turn off the duplicate check:\n' >&2
+	grep '^airootfs_image_tool_options' "$profiledef" >&2
 	exit 1
 }
 grep -Fqx "iso_version=\"$config_version\"" "$profiledef" || {
@@ -1206,8 +1216,6 @@ cp -a "$releng91" "$releng_aarch64"
 cat >>"$releng_aarch64/profiledef.sh" <<'EOF'
 bootmodes=('bios.syslinux'
            'uefi.systemd-boot')
-airootfs_image_type="squashfs"
-airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86,arm64' '-b' '1M' '-Xdict-size' '1M')
 kernel_params_aarch64="clk_ignore_unused pd_ignore_unused arm64.nopauth"
 EOF
 printf '%s\n' base edk2-shell ghostty-terminfo linux linux-dtbs linux-firmware linux-firmware-qcom stubble >"$releng_aarch64/packages.aarch64"
@@ -1253,6 +1261,7 @@ staged_bootmodes=$(
 # linux-aarch64 reads only the arm64 BCJ filter.
 grep -Fq "'-Xbcj' 'arm64'" "$aarch64_profiledef" || aarch64_fail 'does not compress with -Xbcj arm64'
 ! grep -q 'x86,arm64' "$aarch64_profiledef" || aarch64_fail 'still compresses with the x86 filter'
+grep -Fq "'1M' '-no-duplicates')" "$aarch64_profiledef" || aarch64_fail 'does not turn off the duplicate check'
 grep -Fqx 'kernel_params_aarch64="clk_ignore_unused pd_ignore_unused arm64.nopauth"' \
 	"$aarch64_profiledef" || aarch64_fail "lost releng's aarch64 kernel parameters"
 
@@ -1351,7 +1360,7 @@ grep -Fqx '  ["/root/lyona/install.sh"]="0:0:755"' "$aarch64_profiledef" ||
 	aarch64_fail 'would lose the embedded checkout executable bits'
 
 # A releng whose shape changed fails the staging, naming what it did not find.
-for change in xbcj memdisk kernel uefi; do
+for change in xbcj memdisk kernel uefi options; do
 	releng_changed=$work/releng-aarch64-$change
 	rm -rf -- "$releng_changed"
 	cp -a "$releng_aarch64" "$releng_changed"
@@ -1371,6 +1380,10 @@ for change in xbcj memdisk kernel uefi; do
 	uefi)
 		sed -i "s/'uefi.systemd-boot'/'uefi.grub'/" "$releng_changed/profiledef.sh"
 		expected_text='has no uefi.systemd-boot boot mode'
+		;;
+	options)
+		sed -i "/^airootfs_image_tool_options=/ s/ '-b'/\n  '-b'/" "$releng_changed/profiledef.sh"
+		expected_text='has no one-line airootfs_image_tool_options'
 		;;
 	esac
 	expect_failure "a releng with no $change shape" "$expected_text" \

@@ -43,7 +43,9 @@ screen, and network printers are found. See
   unexpectedly (#631). A job's newest result counts, and one that hung until its
   time limit counts as failed.
 - The full test suite runs in three parts side by side for each X server and
-  aarch64, and should take under 15 minutes instead of 33.
+  aarch64, and takes about 16 minutes instead of 33.
+- The ISO images are built without `mksquashfs`'s duplicate check, as a bug in
+  squashfs-tools 4.7.5 can stop the build there. They are about 0.4% larger.
 - Settings > Default apps uses almost no processor time while it is open. Its two
   watchers looked at their processes up to 20 times a second.
 - `make uninstall` removes the files outside `/usr/bin`, `/usr/lib/lyona` and

@@ -343,6 +343,17 @@ for key in iso_name iso_label iso_version iso_application; do
 	}
 done
 
+# mksquashfs 4.7 to 4.7.5 can read a fragment's size before it is written while
+# it looks for duplicate files, and then stops with "xz uncompress failed with
+# error code 9" (plougher/squashfs-tools #361 and #362). Without the look-up the
+# image is about 0.4% larger. Drop this once Arch and Arch Linux ARM have 4.7.6.
+info "Turning off mksquashfs's duplicate check..."
+sed -i "s/^\(airootfs_image_tool_options=('-comp' .*\))\$/\1 '-no-duplicates')/" "$profile_dir/profiledef.sh"
+grep -q "^airootfs_image_tool_options=('-comp' .* '-no-duplicates')\$" "$profile_dir/profiledef.sh" || {
+	err "releng's profiledef.sh has no one-line airootfs_image_tool_options; the archiso profile format changed."
+	exit 1
+}
+
 info "Quieting the primary boot entries' console output..."
 # The primary entry's parameters end at archisosearchuuid, then, since archiso
 # 91, a %KERNEL_PARAMS% placeholder. The accessibility entry's go on to
