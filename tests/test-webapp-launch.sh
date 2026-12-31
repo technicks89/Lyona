@@ -154,6 +154,15 @@ mv "$apps/chromium.desktop" "$work/system-share/applications/"
 DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://system.example
 assert_line "$browser_log" '--app=https://system.example'
 rm "$work/system-share/applications/chromium.desktop"
+mv "$work/helium.aside" "$apps/helium.desktop"
+# A default browser that is gone, and one whose entry was left behind.
+DWM_TEST_BROWSER_DESKTOP=chromium.desktop run_webapp https://gone.example
+assert_line "$browser_log" '--app=https://gone.example'
+printf '[Desktop Entry]\nType=Application\nName=Gone\nExec=%s/gone %%U\n' "$work" >"$apps/chromium.desktop"
+DWM_TEST_BROWSER_DESKTOP=chromium.desktop run_webapp https://stale.example
+assert_line "$browser_log" '--app=https://stale.example'
+rm "$apps/chromium.desktop"
+mv "$apps/helium.desktop" "$work/helium.aside"
 if DWM_TEST_OPEN_FAIL=1 DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://none.example 2>"$work/none.err"; then
 	fail 'webapp-launch reported success although nothing opened the page'
 fi

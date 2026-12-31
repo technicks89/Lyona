@@ -209,6 +209,14 @@ if printf '%s\n' "$output" | grep -E 'TryMissing|TryNotExecutable|TryDirectory';
 	printf 'The launcher lists an application whose TryExec program cannot run.\n' >&2
 	exit 1
 fi
+# An empty PATH element is the current directory.
+mkdir "$work/here"
+printf '#!/bin/sh\n' >"$work/here/only-here"
+chmod +x "$work/here/only-here"
+try_entry TryHere only-here
+(cd "$work/here" && XDG_DATA_HOME="$work/data" XDG_DATA_DIRS="$work/empty" PATH=":$PATH" \
+	"$repo/scripts/dwm-quickshell-launcher" list) >"$work/here.out"
+grep -Fq TryHere "$work/here.out"
 if printf '%s\n' "$output" | grep -F 'Hidden App'; then
 	exit 1
 fi

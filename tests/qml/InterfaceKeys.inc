@@ -24,6 +24,9 @@
             const row = systemHealthModel.rows.find(item => item.id === "broken-unit");
             return row ? row.status + " " + row.summary : "none";
         }
+        function healthUserRows(): string {
+            return systemHealthModel.rows.map(row => row.id).filter(id => id.startsWith("user-")).sort().join(" ");
+        }
         function askRepair(): void {
             systemHealthModel.requestRepair({ kind: "check", category: "services", status: "error", id: "broken-unit",
                 title: "Broken", summary: "Failed", evidence: "", repairId: "restart-bluetooth",

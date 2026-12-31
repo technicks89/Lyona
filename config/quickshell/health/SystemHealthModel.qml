@@ -25,6 +25,8 @@ Scope {
     // The row the running repair is for, and what the helper says it did.
     property var runningRepair: null
     property string repairSummary: ""
+    // The checks the user scan has reported so far.
+    property var userScanIds: ({})
     property var targetScreen: null
 
     readonly property bool busy: root.userRunning || root.systemRunning || root.repairRunning || root.shareRunning
@@ -124,7 +126,7 @@ Scope {
         userScanProcess.running = true;
     }
 
-    function ingestLine(data) {
+    function ingestLine(data, scan) {
         const line = data.trim();
         if (line.length === 0) {
             return;
@@ -143,11 +145,18 @@ Scope {
             "evidence": fields[6],
             "repairId": fields[7],
             "repairLabel": fields[8],
-            "privilege": fields[9]
+            "privilege": fields[9],
+            "scan": scan
         };
 
         if (record.kind === "meta") {
-            if (record.id === "scan-system") {
+            if (record.id === "scan-user") {
+                root.userScanIds = {};
+            } else if (record.id === "scan-user-complete") {
+                // What it no longer reports, such as a service that has not
+                // failed any more, is gone.
+                root.rows = root.rows.filter(row => row.scan !== "user" || root.userScanIds[row.id] === true);
+            } else if (record.id === "scan-system") {
                 root.coverageMessage = record.status === "restricted" ? record.summary : "Privileged scan running...";
                 if (record.status === "restricted") {
                     root.markRestricted(record.summary, record.evidence);
@@ -161,6 +170,7 @@ Scope {
             return;
         }
 
+        if (scan === "user") root.userScanIds[record.id] = true;
         root.upsertRecord(record);
     }
 
@@ -361,7 +371,7 @@ Scope {
 
         stdout: SplitParser {
             onRead: function(data) {
-                root.ingestLine(data);
+                root.ingestLine(data, "user");
             }
         }
     }
@@ -383,7 +393,7 @@ Scope {
 
         stdout: SplitParser {
             onRead: function(data) {
-                root.ingestLine(data);
+                root.ingestLine(data, "system");
             }
         }
     }

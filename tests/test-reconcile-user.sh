@@ -131,6 +131,22 @@ run --profile core >/dev/null 2>&1
 grep -Fq 'desc="Quit dwm now"' "$hotkeys" && fail 'the direct quit was added over a chord the user had bound'
 grep -Fxq -- "$taken" "$hotkeys" || fail "the user's binding on that chord was not kept"
 
+# #629: Super+Ctrl+L locks, unless it is taken, however the binding is written.
+old_suspend=$(sed -n 's/^- \(.*systemctl suspend.*\)$/\1/p' "$table" | tail -n 1)
+[[ -n $old_suspend ]] || fail 'the table has no old Suspend line'
+printf '%s\n' "$old_suspend" >"$hotkeys"
+run --profile core >/dev/null 2>&1
+grep -Fq '"suspend", "--notify"' "$hotkeys" || fail 'the old Suspend line was not migrated'
+grep -Fq 'desc="Lock the screen"' "$hotkeys" || fail 'the lock key was not added on its free chord'
+for taken_mod in '"SUPER CTRL"' '"CTRL SUPER"' '"ControlMask MODKEY"' '["CTRL", "SUPER"]'; do
+	for taken_key in l L; do
+		printf '%s\n' "$old_suspend" "  { mod=$taken_mod, key=\"$taken_key\", desc=\"Mine\", func=\"spawn\", cmd=\"true\" }," >"$hotkeys"
+		run --profile core >/dev/null 2>&1
+		! grep -Fq 'desc="Lock the screen"' "$hotkeys" ||
+			fail "the lock key was added over the user's binding with mod=$taken_mod key=$taken_key"
+	done
+done
+
 # A symlinked hotkeys.toml is the user's arrangement: left alone.
 rm -f "$hotkeys" "$hotkeys".bak.*
 printf '%s\n' "${olds[0]}" >"$work/linked.toml"

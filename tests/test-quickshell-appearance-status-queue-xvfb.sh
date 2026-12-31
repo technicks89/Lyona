@@ -63,9 +63,35 @@ case "\$helper \$1" in
 	done
 	;;
 esac
-exec "$repo/scripts/\$helper" "\$@"
+status=0
+"$repo/scripts/\$helper" "\$@" || status=\$?
+printf 'done\n' >>"\$APPEARANCE_DIR/ended"
+exit "\$status"
 STUB
-chmod +x "$work/appearance-stub"
+# settled WANTED MARK: writes MARK once WANTED has run and every read has ended,
+# with none started for a second after that.
+cat >"$work/settled" <<'SETTLED'
+#!/bin/sh
+cd "$APPEARANCE_DIR" || exit 1
+quiet=0
+last=
+tries=0
+while [ "$quiet" -lt 10 ] && [ "$tries" -lt 150 ]; do
+	tries=$((tries + 1))
+	sleep 0.1
+	started=$(grep -c '^dwm-settings-' calls 2>/dev/null) || :
+	watches=$(grep -c ' watch-inventory$' calls 2>/dev/null) || :
+	ended=$(grep -c . ended 2>/dev/null) || :
+	if grep -Fqx "$1" calls 2>/dev/null && [ "$((started - watches))" = "$ended" ] && [ "$started" = "$last" ]; then
+		quiet=$((quiet + 1))
+	else
+		quiet=0
+	fi
+	last=$started
+done
+[ "$quiet" -lt 10 ] || printf '%s\n' "$2" >>calls
+SETTLED
+chmod +x "$work/appearance-stub" "$work/settled"
 
 Xvfb -displayfd 3 -screen 0 1024x768x24 -nolisten tcp -extension GLX \
 	3>"$work/display" >"$work/xvfb.log" 2>&1 &
@@ -98,8 +124,7 @@ if [ "$status" -ne 0 ] || ! grep -Fq 'Appearance status queue: PASS' "$work/ui.l
 	exit 1
 fi
 # #629: a login, with Settings closed, reads the colors, the font and a preview
-# left running, once each; and opening Appearance reads everything once, up to
-# the inventory read that the test asks for itself.
+# left running, once each; and opening Appearance reads everything once.
 login_reads=$(sed '/^settings opened$/,$d' "$work/calls" | sort)
 expected_reads=$(printf '%s\n' 'dwm-settings-appearance snapshot' 'dwm-settings-font status' \
 	'dwm-settings-theme preview-status')
@@ -107,11 +132,12 @@ if [ "$login_reads" != "$expected_reads" ]; then
 	printf 'Appearance reads at login: expected\n%s\ngot\n%s\n' "$expected_reads" "$login_reads" >&2
 	exit 1
 fi
-repeated_reads=$(sed '1,/^settings opened$/d; /^dwm-settings-appearance inventory$/,$d' "$work/calls" |
+repeated_reads=$(sed '1,/^settings opened$/d; /^settings read$/,$d' "$work/calls" |
 	sort | uniq -d)
 if [ -n "$repeated_reads" ]; then
 	printf 'Opening Appearance read more than once:\n%s\n' "$repeated_reads" >&2
 	exit 1
 fi
 grep -Fqx 'dwm-settings-theme mutation-ready' "$work/calls"
+grep -Fqx 'settings read' "$work/calls"
 printf 'Appearance status queue: PASS\n'

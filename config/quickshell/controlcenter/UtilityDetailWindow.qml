@@ -31,7 +31,7 @@ FloatingWindow {
         if (!root.searchable) return controlCenterModel.infoRows;
         const words = searchInput.text.toLowerCase().split(/[+\s]+/).filter(word => word.length > 0);
         return controlCenterModel.keybindRows.filter(row => {
-            const text = (row.keys + " " + row.description).toLowerCase();
+            const text = (row.keys + " " + row.description + " " + row.alsoKeys).toLowerCase();
             return words.every(word => text.indexOf(word) >= 0);
         });
     }

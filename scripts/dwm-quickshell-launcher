@@ -132,7 +132,8 @@ desktop_entry_summary() {
 			if (program == "") return 1
 			count = program ~ /\// ? 1 : split(ENVIRON["PATH"], dirs, ":")
 			for (i = 1; i <= count; i++) {
-				path = program ~ /\// ? program : dirs[i] "/" program
+				# An empty PATH element is the current directory.
+				path = program ~ /\// ? program : (dirs[i] == "" ? "." : dirs[i]) "/" program
 				if (stat(path, info, 1) == 0 && info["type"] == "file" && and(info["mode"], 73)) return 1
 			}
 			return 0

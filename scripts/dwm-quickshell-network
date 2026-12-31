@@ -258,36 +258,76 @@ wifi_connect() {
 	fi
 }
 
+# Whether nmcli's text OUTPUT, about SSID, is about the password (secret), about
+# no network answering (absent), or neither (other). The name it quotes is left
+# out first: a network may be called "password cafe".
+wifi_failure_kind() {
+	failure_text=$2
+	# shellcheck disable=SC1111 # the quotes a translated nmcli prints
+	for failure_quote in "'$1'" "\"$1\"" "“$1”"; do
+		while :; do
+			case $failure_text in
+			*"$failure_quote"*) failure_text=${failure_text%%"$failure_quote"*}${failure_text#*"$failure_quote"} ;;
+			*) break ;;
+			esac
+		done
+	done
+	case $failure_text in
+	*[Ss]ecrets* | *password* | *802-1x* | *psk*) printf '%s\n' secret ;;
+	*[Nn]o\ network\ with\ SSID* | *not\ found* | *[Tt]imeout* | *timed\ out*) printf '%s\n' absent ;;
+	*) printf '%s\n' other ;;
+	esac
+}
+
 # Why SSID was not joined, on stderr: a plain reason, then nmcli's own text.
 wifi_failure() {
-	case $2 in
-	*[Ss]ecrets* | *password* | *802-1x* | *psk*) printf '%s\n' "wrong password, or the network asked for one it did not get" >&2 ;;
-	*[Nn]o\ network\ with\ SSID* | *not\ found* | *[Tt]imeout* | *timed\ out*) printf '%s\n' "no network named $1 answered" >&2 ;;
+	case $(wifi_failure_kind "$1" "$2") in
+	secret) printf '%s\n' "wrong password, or the network asked for one it did not get" >&2 ;;
+	absent) printf '%s\n' "no network named $1 answered" >&2 ;;
 	esac
 	printf '%s\n' "$2" | tail -n 3 >&2
 }
 
 # connect-saved IFNAME SSID: joins a network with the profile saved for it
 # (#629), the one used last when there are several, as after a password changed.
-# Exit 20: no profile is saved for it. Exit 21: its password was refused.
+# A profile bound to another adapter is not one. Exit 20: no profile is saved
+# for it. Exit 21: its password was refused.
 connect_saved() {
 	need_nmcli
 	[ "$#" -eq 2 ] || usage
 	saved=
-	for uuid in $(nmcli -t -f TIMESTAMP,TYPE,UUID connection show |
+	unread=
+	profiles=$(nmcli -t -f TIMESTAMP,TYPE,UUID connection show) || {
+		printf '%s\n' "the saved networks could not be read" >&2
+		exit 1
+	}
+	for uuid in $(printf '%s\n' "$profiles" |
 		sort -t : -k 1,1nr | awk -F : '$2 == "802-11-wireless" || $2 == "wifi" { print $3 }'); do
-		if [ "$(nmcli --escape no -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null)" = "$2" ]; then
+		profile_ssid=$(nmcli --escape no -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null) || {
+			unread=1
+			continue
+		}
+		[ "$profile_ssid" = "$2" ] || continue
+		profile_ifname=$(nmcli --escape no -g connection.interface-name connection show uuid "$uuid" 2>/dev/null) || {
+			unread=1
+			continue
+		}
+		case $profile_ifname in
+		'' | "$1")
 			saved=$uuid
 			break
-		fi
+			;;
+		esac
 	done
-	[ -n "$saved" ] || exit 20
+	if [ -z "$saved" ]; then
+		[ -n "$unread" ] || exit 20
+		printf '%s\n' "the saved networks could not be read" >&2
+		exit 1
+	fi
 	output=$(run_bounded 90 nmcli connection up uuid "$saved" ifname "$1" 2>&1) || {
 		status=$?
 		wifi_failure "$2" "$output"
-		case $output in
-		*[Ss]ecrets* | *password* | *psk*) exit 21 ;;
-		esac
+		[ "$(wifi_failure_kind "$2" "$output")" != secret ] || exit 21
 		return "$status"
 	}
 }

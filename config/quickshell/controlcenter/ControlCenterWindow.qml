@@ -217,14 +217,16 @@ ClickAwayPopup {
             event.accepted = true;
         }
 
-        // The row the keyboard is on, kept in view.
-        readonly property Item focusedRow: controlCard.Window.activeFocusItem
-        onFocusedRowChanged: {
-            if (focusedRow === null || focusedRow.menuItem !== true) return;
-            const top = focusedRow.mapToItem(menuColumn, 0, 0).y;
+        // The row or header button the keyboard is on, kept in view.
+        readonly property Item focusedItem: controlCard.Window.activeFocusItem
+        onFocusedItemChanged: {
+            let ancestor = focusedItem;
+            while (ancestor && ancestor !== menuColumn) ancestor = ancestor.parent;
+            if (!ancestor || focusedItem === menuColumn) return;
+            const top = focusedItem.mapToItem(menuColumn, 0, 0).y;
             if (top < menuFlick.contentY) menuFlick.contentY = top;
-            else if (top + focusedRow.height > menuFlick.contentY + menuFlick.height)
-                menuFlick.contentY = top + focusedRow.height - menuFlick.height;
+            else if (top + focusedItem.height > menuFlick.contentY + menuFlick.height)
+                menuFlick.contentY = top + focusedItem.height - menuFlick.height;
         }
 
         Flickable {

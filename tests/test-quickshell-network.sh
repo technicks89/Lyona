@@ -161,8 +161,14 @@ case "$*" in
 "-t -f TIMESTAMP,TYPE,UUID connection show")
 	printf '1700000000:802-11-wireless:uuid-old\n0:802-3-ethernet:uuid-wired\n1800000000:802-11-wireless:uuid-new\n1900000000:802-11-wireless:uuid-other\n'
 	;;
+"-g connection.interface-name connection show uuid "*)
+	[ "${DWM_TEST_NMCLI_MODE:-}" != other-adapter ] || printf 'wlan7\n'
+	;;
 "-g 802-11-wireless.ssid connection show uuid uuid-other") printf 'Somewhere else\n' ;;
-"-g 802-11-wireless.ssid connection show uuid "*) printf 'Cafe:WiFi\n' ;;
+"-g 802-11-wireless.ssid connection show uuid "*)
+	[ "${DWM_TEST_NMCLI_MODE:-}" != unread ] || exit 8
+	printf '%s\n' "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
+	;;
 "connection up uuid uuid-new ifname wlan0")
 	printf 'connect-saved uuid-new\n' >>"$DWM_TEST_NMCLI_LOG"
 	case "${DWM_TEST_NMCLI_MODE:-}" in
@@ -171,7 +177,7 @@ case "$*" in
 		exit 4
 		;;
 	saved-gone)
-		printf "Error: Connection activation failed: No network with SSID 'Cafe:WiFi' found.\n" >&2
+		printf "Error: Connection activation failed: No network with SSID '%s' found.\n" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}" >&2
 		exit 4
 		;;
 	esac
@@ -308,6 +314,18 @@ grep -Fqx 'connect-saved uuid-new' "$work/nmcli.log"
 grep -Fqx 'wrong password, or the network asked for one it did not get' "$work/saved.err"
 [ "$(connect_saved saved-gone Cafe:WiFi)" = 4 ]
 grep -Fqx 'no network named Cafe:WiFi answered' "$work/saved.err"
+# The network's own name is no reason.
+export DWM_TEST_NMCLI_SSID='password cafe'
+[ "$(connect_saved saved-gone 'password cafe')" = 4 ]
+grep -Fqx 'no network named password cafe answered' "$work/saved.err"
+export DWM_TEST_NMCLI_SSID=password
+[ "$(connect_saved saved-secret password)" = 21 ]
+unset DWM_TEST_NMCLI_SSID
+# A profile bound to another adapter is none for this one, and profiles that
+# cannot be read are an error, not a missing password.
+[ "$(connect_saved other-adapter Cafe:WiFi)" = 20 ]
+[ "$(connect_saved unread Cafe:WiFi)" = 1 ]
+grep -Fqx 'the saved networks could not be read' "$work/saved.err"
 
 # #629: with nothing active, the saved profiles are still listed.
 DWM_TEST_NMCLI_NO_ACTIVE=1 PATH="$work/bin:$PATH" \

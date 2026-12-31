@@ -367,6 +367,7 @@ keybinds() {
 			if (tag_key == "") next
 			if (tag_count++ == 0) first_tag = tag_key
 			last_tag = tag_key
+			tag_keys = tag_keys " " tag_key
 			next
 		}
 
@@ -390,10 +391,11 @@ keybinds() {
 		END {
 			if (tag_count == 0) exit
 			tags = tag_count == 1 ? first_tag : first_tag " to " last_tag
-			printf "Super + %s\tGo to that tag\n", tags
-			printf "Super Shift + %s\tSend the window to that tag\n", tags
-			printf "Super Ctrl + %s\tShow that tag as well\n", tags
-			printf "Super Ctrl Shift + %s\tShow the window on that tag as well\n", tags
+			# The third field is searched, not shown: each key by itself.
+			printf "Super + %s\tGo to that tag\t%s\n", tags, tag_keys
+			printf "Super Shift + %s\tSend the window to that tag\t%s\n", tags, tag_keys
+			printf "Super Ctrl + %s\tShow that tag as well\t%s\n", tags, tag_keys
+			printf "Super Ctrl Shift + %s\tShow the window on that tag as well\t%s\n", tags, tag_keys
 		}
 	' "$(config_file hotkeys.toml)"
 }

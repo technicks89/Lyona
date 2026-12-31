@@ -273,7 +273,7 @@ Scope {
 
         stdout: StdioCollector {
             onStreamFinished: {
-                root.keybindRows = root.parseRows(this.text, ["keys", "description"]);
+                root.keybindRows = root.parseRows(this.text, ["keys", "description", "alsoKeys"]);
                 root.message = root.keybindRows.length + " keybinds";
             }
         }

@@ -630,6 +630,13 @@ shown_rows=$(printf '%s\n' "$shown_output" | awk -F '\t' '$1 == "capability" { p
 [ "$shown_rows" = 'display-persistence health authorization package-updates administration updates ' ] ||
 	fail "a discovery of named rows reported: $shown_rows"
 [ ! -s "$probe_log" ] || fail "a discovery of named rows ran: $(tr '\n' ' ' <"$probe_log")"
+# Every row by its own name, and only that row.
+for shown_name in $(printf '%s\n' "$arch_output" | awk -F '\t' '$1 == "capability" { print $3 }'); do
+	shown_rows=$(PATH="$shown_bin" XDG_CONFIG_HOME="$work/arch-config" DWM_TEST_PROBE_LOG="$probe_log" \
+		DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover "$shown_name" |
+		awk -F '\t' '$1 == "capability" { print $3 }')
+	[ "$shown_rows" = "$shown_name" ] || fail "a discovery of $shown_name reported: $shown_rows"
+done
 if PATH="$shown_bin" "$provider" discover 'not a name' >/dev/null 2>&1; then
 	fail 'discovery accepted a name that is not one'
 fi

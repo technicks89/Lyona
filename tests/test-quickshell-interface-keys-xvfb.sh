@@ -47,6 +47,10 @@ export LYONA_DEV_SCRIPTS="$work/scripts"
 # The keybind viewer has no id to ask through.
 sed -i 's/^    UtilityDetailWindow {$/&\n        id: utilityUnderTest/' "$work/qml/shell.qml"
 grep -Fq 'id: utilityUnderTest' "$work/qml/shell.qml"
+# A Control Center too low for its rows, which says where it is scrolled to.
+sed -i '/^            id: menuFlick$/,/anchors.fill: parent/s/anchors.fill: parent/width: parent.width; height: 150\n            onContentYChanged: console.log("MENU Y " + Math.round(contentY))/' \
+	"$work/qml/controlcenter/ControlCenterWindow.qml"
+grep -Fq 'MENU Y' "$work/qml/controlcenter/ControlCenterWindow.qml"
 python3 "$repo/tests/fixtures/shell-stub.py" "$work/qml" "$repo/tests/qml/InterfaceKeys.inc" \
 	dwm-quickshell-network,dwm-quickshell-controls,dwm-quickshell-controlcenter,dwm-system-health:INTERFACE_STUB:helper
 
@@ -56,12 +60,22 @@ printf '%s\n' "$*" >>"$INTERFACE_LOG"
 case "$1 $2" in
 'dwm-quickshell-controlcenter keybinds')
 	printf 'Super + r\tApp launcher\nSuper Ctrl + l\tLock the screen\nSuper + F1\tControl center\n'
+	printf 'Super + 1 to 9\tGo to that tag\t 1 2 3 4 5 6 7 8 9\n'
 	;;
 'dwm-quickshell-controlcenter theme-set')
+	[ "$3" = Broken ] || exit 0
 	printf 'theme list is locked\nmore detail\n' >&2
 	exit 1
 	;;
 'dwm-quickshell-controlcenter themes') printf 'active\tNord\n' ;;
+'dwm-system-health scan-user')
+	printf 'meta\toverview\tinfo\tscan-user\tUser scan\tRunning\tdetail\t\t\tuser\n'
+	# Its service works again once something was repaired.
+	grep -q 'repair-privileged' "$INTERFACE_LOG" ||
+		printf 'check\tservices\terror\tuser-failed-x\tx.service (user)\tFailed\tdetail\t\t\tuser\n'
+	printf 'check\tservices\tok\tuser-other\tOther\tFine\tdetail\t\t\tuser\n'
+	printf 'meta\toverview\tok\tscan-user-complete\tUser scan\tComplete\tdetail\t\t\tuser\n'
+	;;
 'dwm-system-health repair-privileged')
 	printf 'repair\toverview\tok\t%s\tRepair completed\t%s completed\tdetail\t\t\tsystem\n' "$3" "$3"
 	;;
@@ -208,6 +222,18 @@ expect widgets page
 # Tab from the page reaches Back.
 keys Tab Return
 expect overview page
+# The last row, then Tab to the header: what has the keyboard is in view.
+menu_y() { sed -n 's/.*MENU Y //p' "$work/quickshell.log" | tail -1; }
+settle
+keys Up
+settle
+[ "$(menu_y)" -gt 0 ]
+keys Tab
+settle
+[ "$(menu_y)" -lt 20 ] || {
+	printf 'Close has the keyboard but is scrolled out of view: %s\n' "$(menu_y)" >&2
+	exit 1
+}
 keys Escape
 expect closed page
 
@@ -215,19 +241,41 @@ stage='showing a theme error'
 ipc controlcenter open
 ask setTheme Broken
 expect 'The theme was not changed: theme list is locked' message
+settle
+# From the keyboard: the keys still work once a theme was set, when its row was
+# disabled and the themes were read again.
+themes_set=$(grep -c 'theme-set' "$work/log")
+keys Down Return
+i=0
+until [ "$(grep -c 'theme-set' "$work/log")" -gt "$themes_set" ]; do
+	i=$((i + 1))
+	[ "$i" -lt 100 ]
+	sleep 0.05
+done
+settle
+keys Down Return
+i=0
+until [ "$(grep -c 'theme-set' "$work/log")" -gt $((themes_set + 1)) ]; do
+	i=$((i + 1))
+	[ "$i" -lt 100 ]
+	sleep 0.05
+done
 ipc controlcenter close
 
 stage='searching the keybinds'
 ask openKeybinds
-expect 'Super + r,Super Ctrl + l,Super + F1' keybinds
+expect 'Super + r,Super Ctrl + l,Super + F1,Super + 1 to 9' keybinds
 settle
 xdotool type --delay 20 'super+lock'
 expect 'Super Ctrl + l' keybinds
+keys ctrl+a
+xdotool type --delay 20 'super+5'
+expect 'Super + 1 to 9' keybinds
 # Closed as Super+Q does: it opens again, with the search empty.
 xdotool windowquit "$(xdotool search --onlyvisible --name '^dwm control center utility$' | head -1)"
 expect false utilityVisible
 ask openKeybinds
-expect 'Super + r,Super Ctrl + l,Super + F1' keybinds
+expect 'Super + r,Super Ctrl + l,Super + F1,Super + 1 to 9' keybinds
 xdotool search --sync --onlyvisible --name '^dwm control center utility$' >/dev/null
 settle
 keys Escape
@@ -240,6 +288,7 @@ expect false healthBusy
 settle
 keys Down Down Return
 expect boot category
+expect 'user-failed-x user-other' healthUserRows
 ask askRepair
 settle
 # Enter cancels; Tab goes to Run Repair, nothing behind the question.
@@ -255,6 +304,7 @@ scans=$(grep -c 'scan-privileged' "$work/log")
 keys Tab Return
 expect 'Restart Bluetooth: done. Choose Refresh to run the administrator checks again.' healthMessage
 expect 'info Repaired. Choose Refresh to check it again.' healthRow
+expect user-other healthUserRows
 expect false healthBusy
 expect 'Restart Bluetooth: done. Choose Refresh to run the administrator checks again.' healthMessage
 [ "$(grep -c 'scan-privileged' "$work/log")" = "$scans" ] || {

@@ -482,6 +482,8 @@ emit_capability() {
 	provider=$6
 	detail=$7
 
+	# One probe can answer for more rows than were asked for.
+	wanted "$section" "$id" || return 0
 	# Nearly every row has nothing to clean, and each field cleaned costs two
 	# processes (#629).
 	case $* in
@@ -585,7 +587,7 @@ discover() {
 		"$(clean_field "$platform_family_name")" \
 		"$(clean_field "$platform_pretty")"
 
-	if wanted displays; then
+	if wanted displays randr display-changes; then
 		emit_probed_command_capability displays randr 'Display discovery' read-only xrandr \
 			'RandR display state is available' \
 			'Install the X11 RandR tools and open Settings from X11' \
@@ -670,7 +672,7 @@ discover() {
 		fi
 	fi
 
-	if wanted power; then
+	if wanted power dpms auto-lock; then
 		emit_probed_command_capability power dpms 'Display power management' user-session xset \
 			'X11 DPMS state is available' \
 			'Install xset and open Settings from X11' \
@@ -690,7 +692,7 @@ discover() {
 		fi
 	fi
 
-	if wanted defaults; then
+	if wanted defaults xdg-defaults xdg-autostart; then
 		if run_bounded_probe xdg-settings get default-web-browser &&
 			run_bounded_probe xdg-mime query default text/html; then
 			emit_capability defaults xdg-defaults 'Default applications' available user-session xdg-utils \
@@ -750,7 +752,7 @@ discover() {
 
 	emit_accessibility_capabilities
 
-	wanted system || return 0
+	wanted system health authorization package-updates administration updates || return 0
 	if provider_available dwm-system-health; then
 		emit_capability system health 'System health' available read-only dwm-system-health \
 			'Unprivileged health state is available'

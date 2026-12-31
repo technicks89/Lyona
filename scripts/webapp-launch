@@ -48,6 +48,8 @@ parse_exec_path() {
 	printf '%s\n' "$result"
 }
 
+# Prints the program $browser starts. 1: not installed, or its entry cannot be
+# used. 2: installed, but only behind a wrapper.
 find_browser_exec() {
 	local desktop_file line exec_path dir
 	local -a data_dirs=()
@@ -65,13 +67,15 @@ find_browser_exec() {
 				"${0##*/}" "$desktop_file" >&2
 			return 1
 		fi
+		# Left behind by a browser that is gone.
+		command -v -- "$exec_path" >/dev/null 2>&1 || continue
 		# A wrapper takes its own arguments before the browser's, so --app=
 		# would land on the wrapper instead of the browser.
 		case ${exec_path##*/} in
 		flatpak | flatpak-* | snap | env)
 			printf '%s: unsupported browser wrapper in %s: %s\n' \
 				"${0##*/}" "$desktop_file" "$exec_path" >&2
-			return 1
+			return 2
 			;;
 		esac
 		printf '%s\n' "$exec_path"
@@ -113,16 +117,19 @@ https://chatgpt.com | https://chatgpt.com/)
 esac
 
 # A window of its own needs a Chromium-family browser: the default one, or else
-# one that is installed. The arguments after the URL are for such a browser.
+# one that is installed, also when the default is gone. The arguments after the
+# URL are for such a browser.
 browser=$(xdg-settings get default-web-browser 2>/dev/null || true)
 case $browser in
 google-chrome* | brave-* | microsoft-edge* | opera* | vivaldi* | helium* | chromium*) candidates=("$browser") ;;
-*) candidates=(helium.desktop helium-browser.desktop chromium.desktop) ;;
+*) candidates=() ;;
 esac
-for browser in "${candidates[@]}"; do
-	if browser_exec=$(find_browser_exec); then
-		exec "$browser_exec" --app="$url" "${@:2}" >/dev/null 2>&1
-	fi
+for browser in "${candidates[@]}" helium.desktop helium-browser.desktop chromium.desktop; do
+	find_status=0
+	browser_exec=$(find_browser_exec) || find_status=$?
+	((find_status != 0)) || exec "$browser_exec" --app="$url" "${@:2}" >/dev/null 2>&1
+	# The default browser is there: the page opens in it, not in another.
+	((find_status != 2)) || break
 done
 
 # None: the page opens in the default browser, whatever it is (#629).

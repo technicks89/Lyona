@@ -167,11 +167,26 @@ migrate_hotkeys_lines() {
 			sub(/"$/, "", v)
 			return "\"" v "\""
 		}
-		function chord(s,   mod, key) {
-			if ((mod = field(s, "(^|[^a-z_])mod")) == "" || (key = field(s, "(^|[^a-z_])key")) == "") return ""
-			return mod " " key
+		# The keys of a binding, the same however it writes them: dwm takes
+		# the modifiers in any order, as a string or a list, and by the
+		# names in parse_single_mod (config.c).
+		function chord(s,   v, key, names, n, i, held, result) {
+			if ((key = field(s, "(^|[^a-z_])key")) == "") return ""
+			if (!match(s, /(^|[^a-z_])mod[ \t]*=[ \t]*("[^"]*"|\[[^]]*\])/)) return ""
+			v = substr(s, RSTART, RLENGTH)
+			sub(/^[^=]*=/, "", v)
+			gsub(/[^A-Za-z0-9]+/, " ", v)
+			n = split(v, names, " ")
+			for (i = 1; i <= n; i++) held[names[i] in alias ? alias[names[i]] : names[i]] = 1
+			n = split("SUPER SHIFT CTRL ALT Mod2Mask Mod3Mask Mod5Mask", names, " ")
+			for (i = 1; i <= n; i++) if (names[i] in held) result = result names[i] " "
+			return result (length(key) == 3 ? tolower(key) : key)
 		}
 		BEGIN {
+			alias["MODKEY"] = alias["Mod4Mask"] = "SUPER"
+			alias["ShiftMask"] = "SHIFT"
+			alias["ControlMask"] = "CTRL"
+			alias["Mod1Mask"] = "ALT"
 			while ((getline line < table) > 0) {
 				if (line ~ /^- /) { old = substr(line, 3); replace[old] = ""; guarded[old] = "" }
 				else if (line ~ /^\+\? /) guarded[old] = guarded[old] substr(line, 4) "\n"
