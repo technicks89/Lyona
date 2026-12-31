@@ -105,14 +105,42 @@ theme_file() {
 	printf '%s/%s/theme.txt' "$theme_root" "$1"
 }
 
+# The literal value of an assignment's right-hand side, read as text: a quoted
+# one up to its closing quote, an unquoted one up to the first blank, so a
+# trailing "# comment" or blank is dropped. A shell word cannot hold an unquoted
+# blank, and a "#" inside one is literal. A quoted part with more glued after it
+# ("Arch"Linux is ArchLinux) is kept whole: never Arch's plain name, so the
+# user's.
+literal_value() {
+	local value=$1 rest
+	case $value in
+	\"*)
+		rest=${value#\"}
+		value=${rest%%\"*}
+		rest=${rest#"$value"}
+		rest=${rest#\"}
+		;;
+	\'*)
+		rest=${value#\'}
+		value=${rest%%\'*}
+		rest=${rest#"$value"}
+		rest=${rest#\'}
+		;;
+	*)
+		value=${value%%[[:space:]]*}
+		rest=
+		;;
+	esac
+	[[ -z $rest || $rest == [[:space:]]* ]] || value=$value${rest%%[[:space:]]*}
+	printf '%s\n' "$value"
+}
+
 # The GRUB_THEME currently selected, or empty. Only uncommented assignments
 # count, and the last one wins the same way the shell that sources this file
 # would resolve it.
 selected_theme_file() {
 	[[ -f $grub_defaults ]] || return 0
-	sed -n 's/^[[:space:]]*GRUB_THEME=//p' "$grub_defaults" |
-		sed 's/^"//; s/"$//; s/^'\''//; s/'\''$//' |
-		tail -n 1
+	literal_value "$(sed -n 's/^[[:space:]]*GRUB_THEME=//p' "$grub_defaults" | tail -n 1)"
 }
 
 backup_defaults() {
@@ -259,31 +287,7 @@ last_distributor() {
 		value=$(sed -En "s/${pattern}//p" "$file" | tail -n 1)
 	done
 	[[ -n $found ]] || return 1
-	# The literal value only: a quoted one up to its closing quote, an unquoted
-	# one up to the first blank, so a trailing "# comment" or blank is dropped.
-	# A shell word cannot hold an unquoted blank, and a "#" inside one is
-	# literal. A quoted part with more glued after it ("Arch"Linux is
-	# ArchLinux) is kept whole: never Arch's plain name, so the user's.
-	local rest
-	case $value in
-	\"*)
-		rest=${value#\"}
-		value=${rest%%\"*}
-		rest=${rest#"$value"}
-		rest=${rest#\"}
-		;;
-	\'*)
-		rest=${value#\'}
-		value=${rest%%\'*}
-		rest=${rest#"$value"}
-		rest=${rest#\'}
-		;;
-	*)
-		value=${value%%[[:space:]]*}
-		rest=
-		;;
-	esac
-	[[ -z $rest || $rest == [[:space:]]* ]] || value=$value${rest%%[[:space:]]*}
+	value=$(literal_value "$value")
 	printf '%s\t%s\n' "$found" "$value"
 }
 

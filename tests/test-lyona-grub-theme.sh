@@ -467,6 +467,19 @@ assert_no_file "$case_dir/default-grub.d/90-lyona-menu.cfg" 'remove left the Boo
 assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'remove left the name drop-in beside another theme'
 [ -s "$case_dir/calls.log" ] || fail 'remove did not regenerate for the drop-ins'
 
+# CyberRe is still lyona's however its line is quoted, with a comment after it.
+for quote in '"' "'" ''; do
+	case_dir=$(new_case remove-commented-theme </dev/null)
+	theme=$case_dir/themes/CyberRe/theme.txt
+	printf 'GRUB_THEME=%s%s%s  # boot theme\n' "$quote" "$theme" "$quote" >"$case_dir/default-grub"
+	run_helper "$case_dir" status || fail 'status failed with a comment after the theme'
+	assert_line "$case_dir/out" "grub-theme: $theme"
+	run_helper "$case_dir" remove || fail 'remove failed with a comment after the theme'
+	if grep -q '^GRUB_THEME=' "$case_dir/default-grub"; then
+		fail "remove kept CyberRe, quoted with <$quote> and commented"
+	fi
+done
+
 # ── a GRUB_GFXMODE the user chose is left alone ──────────────────────────
 
 case_dir=$(
