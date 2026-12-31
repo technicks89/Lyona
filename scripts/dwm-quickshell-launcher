@@ -298,6 +298,12 @@ launch_app() {
 		return 0
 	fi
 
+	# Part of glib2, which every desktop has.
+	if command -v gio >/dev/null 2>&1; then
+		launch_background gio launch "$file"
+		return 0
+	fi
+
 	# Never the Exec line through a shell, whose quoting differs (#629).
 	printf 'no program to start applications with; install dex\n' >&2
 	return 127

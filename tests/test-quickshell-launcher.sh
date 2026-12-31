@@ -337,6 +337,20 @@ if PATH="$no_starter" "$repo/scripts/dwm-quickshell-launcher" launch "$work/data
 	exit 1
 fi
 grep -Fq 'install dex' "$work/no-starter.err"
+
+# With only gio (glib2), as on CI's smoke container, that starts the entry.
+cat >"$no_starter/gio" <<EOF
+#!$(command -v bash)
+printf '%s\n' "\$*" >"$work/gio.log"
+EOF
+chmod +x "$no_starter/gio"
+PATH="$no_starter" "$repo/scripts/dwm-quickshell-launcher" launch "$work/data/applications/crafted.desktop"
+i=0
+while [ ! -s "$work/gio.log" ] && [ "$i" -lt 100 ]; do
+	i=$((i + 1))
+	sleep 0.05
+done
+grep -Fqx "launch $work/data/applications/crafted.desktop" "$work/gio.log"
 sleep 0.3
 [ ! -e "$work/shell-ran" ]
 
