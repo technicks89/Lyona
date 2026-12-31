@@ -46,6 +46,18 @@ status=0
 "$skips" run x86_64 "$work/run.log" echo 'SKIP: python tkinter is unavailable' >/dev/null 2>&1 || status=$?
 [[ $status == 1 ]] || fail "a run with a refused skip gave $status"
 "$skips" run x86_64 "$work/run.log" true || fail 'a clean run failed'
+# A log that cannot be read, or was not written whole, is no clean run.
+if "$skips" check x86_64 "$work/no-such.log" >/dev/null 2>&1; then fail 'a missing log passed'; fi
+mkdir "$work/tee"
+# shellcheck disable=SC2016 # the stub's own argument
+printf '#!/bin/sh\ncat >"$2"\nexit 1\n' >"$work/tee/tee"
+chmod +x "$work/tee/tee"
+if PATH="$work/tee:$PATH" "$skips" run x86_64 "$work/run.log" echo shown >/dev/null 2>&1; then
+	fail 'a log that was cut short passed'
+fi
+status=0
+PATH="$work/tee:$PATH" "$skips" run x86_64 "$work/run.log" sh -c 'exit 3' >/dev/null 2>&1 || status=$?
+[[ $status == 3 ]] || fail "a command that failed with 3, its log cut short, gave $status"
 # Each allowed reason is one a test or the Makefile still prints.
 while read -r _ reason; do
 	# shellcheck disable=SC2016 # as the Makefile has it
@@ -59,49 +71,75 @@ while IFS= read -r file; do
 done < <(grep -lE 'exit 77|SystemExit\(77\)' "$repo"/tests/*.sh "$repo"/tests/*.py)
 
 # ── the release gate ──────────────────────────────────────────────────────
-# gh api: a commit's tree is the file commit-SHA; the runs are the file runs,
-# and a run's green jobs jobs-ID. A missing file is a failed lookup.
+# gh api, with the JSON GitHub answers and the query given to --jq run on it: a
+# commit is the file commit-SHA; the runs are the file runs and, only with
+# --paginate, the second page runs-2; a run's jobs are jobs-ID. A missing file
+# is a failed lookup.
 cat >"$work/bin/gh" <<'STUB'
 #!/bin/sh
-case $2 in
-*/git/commits/*) cat "$STUB_DIR/commit-${2##*/}" ;;
-*/workflows/full-suite.yml/runs*) cat "$STUB_DIR/runs" ;;
+path=$2 query=. paginate=
+shift 2
+while [ $# -gt 0 ]; do
+	case $1 in
+	--jq) query=$2 && shift ;;
+	--paginate) paginate=1 ;;
+	*) exit 9 ;;
+	esac
+	shift
+done
+case $path in
+*/git/commits/*) set -- "$STUB_DIR/commit-${path##*/}" ;;
+*/workflows/full-suite.yml/runs*)
+	set -- "$STUB_DIR/runs"
+	if [ -n "$paginate" ] && [ -f "$STUB_DIR/runs-2" ]; then set -- "$@" "$STUB_DIR/runs-2"; fi
+	;;
 */actions/runs/*/jobs*)
-	run=${2%/jobs*}
-	cat "$STUB_DIR/jobs-${run##*/}"
+	run=${path%/jobs*}
+	set -- "$STUB_DIR/jobs-${run##*/}"
 	;;
 *) exit 9 ;;
 esac
+exec jq -r "$query" "$@"
 STUB
 chmod +x "$work/bin/gh"
 here=$(printf '1%.0s' {1..40}) branch=$(printf '2%.0s' {1..40}) other=$(printf '3%.0s' {1..40}) gone=$(printf '4%.0s' {1..40})
 passed() { env PATH="$work/bin:$PATH" STUB_DIR="$work" GH_REPO=owner/lyona "$repo/scripts/ci-suite-passed.sh" "${1:-$here}" >"$work/out" 2>&1; }
-echo tree-a >"$work/commit-$here"
-echo tree-a >"$work/commit-$branch"
-echo tree-b >"$work/commit-$other"
+# "ID COMMIT" lines, and "CONCLUSION JOB" lines, as GitHub's JSON.
+runs_json() { jq -Rn '{workflow_runs: [inputs | split(" ") | {id: (.[0] | tonumber), head_sha: .[1]}]}'; }
+jobs_json() { jq -Rn '{jobs: [inputs | capture("^(?<conclusion>[a-z]+) (?<name>.*)$")]}'; }
+echo '{"tree": {"sha": "tree-a"}}' | tee "$work/commit-$here" >"$work/commit-$branch"
+echo '{"tree": {"sha": "tree-b"}}' >"$work/commit-$other"
 all='make check (xorg)
 make check (xlibre)
 make check (aarch64)
 display helper security (root, disposable container)
 update helper backups (root, disposable container)
 clang build'
-printf '%s\n' "$all" >"$work/jobs-10"
-printf '10 %s\n' "$here" >"$work/runs"
+green="success ${all//$'\n'/$'\n'success }"
+jobs_json <<<"$green" >"$work/jobs-10"
+runs_json <<<"10 $here" >"$work/runs"
 passed || fail "a green suite at the commit was refused: $(cat "$work/out")"
-printf '10 %s\n' "$gone" "$branch" >"$work/runs"
+printf '10 %s\n' "$gone" "$branch" | runs_json >"$work/runs"
 passed || fail "a green suite for the same files was refused: $(cat "$work/out")"
-printf '10 %s\n' "$gone" "$other" >"$work/runs"
+printf '10 %s\n' "$gone" "$other" | runs_json >"$work/runs"
 if passed; then fail 'a green suite for other files was accepted'; fi
-: >"$work/runs"
+# The green run can be past the first page of runs.
+runs_json <<<"10 $here" >"$work/runs-2"
+passed || fail "a green suite on the second page of runs was refused: $(cat "$work/out")"
+rm "$work/runs-2"
+runs_json </dev/null >"$work/runs"
 if passed; then fail 'a commit with no suite was accepted'; fi
 grep -Fq 'Full suite (manual)' "$work/out" || fail "the refusal does not say what to run: $(cat "$work/out")"
-# One job missing is refused and named; a second run can supply it.
-printf '%s\n' "$all" | grep -v xlibre >"$work/jobs-10"
-printf '10 %s\n' "$here" >"$work/runs"
-if passed; then fail 'a suite without XLibre was accepted'; fi
-grep -Fq ': make check (xlibre)' "$work/out" || fail "the missing job is not named: $(cat "$work/out")"
-echo 'make check (xlibre)' >"$work/jobs-11"
-printf '%s\n' "11 $branch" "10 $here" >"$work/runs"
+# One job missing, or there but not green, is refused and named; a second run
+# can supply it.
+runs_json <<<"10 $here" >"$work/runs"
+for conclusion in missing failure cancelled skipped; do
+	sed -e "s/^success \(make check (xlibre)\)/$conclusion \1/" -e '/^missing /d' <<<"$green" | jobs_json >"$work/jobs-10"
+	if passed; then fail "a suite whose XLibre job is $conclusion was accepted"; fi
+	grep -Fq ': make check (xlibre)' "$work/out" || fail "the $conclusion job is not named: $(cat "$work/out")"
+done
+jobs_json <<<'success make check (xlibre)' >"$work/jobs-11"
+printf '%s\n' "11 $branch" "10 $here" | runs_json >"$work/runs"
 passed || fail "two runs together were refused: $(cat "$work/out")"
 # A lookup that fails is no pass.
 rm "$work/jobs-11"

@@ -200,10 +200,20 @@ lyona-update apply
 ```
 
 This installs the newest release on your channel. `--version V` only confirms
-which one you expect: it stops if the channel offers another. To install a
-different release, download its source archive and give it with `--file PATH
---version V`; to go back to what you had before an update, use
-[`rollback`](#rolling-back).
+which one you expect: it stops if the channel offers another. To go back to
+what you had before an update, use [`rollback`](#rolling-back).
+
+To install a different release, download its source archive, its
+`lyona-VERSION-SHA256SUMS` and, for a signed release (from `2026.10.0-beta.2`
+on), its `lyona-VERSION.sigstore.json`. Give both paths in full, and as `HASH`
+the archive's value from the SHA256SUMS file:
+
+```sh
+lyona-update apply --version VERSION --file ~/Downloads/lyona-VERSION.tar.gz \
+    --sha256 HASH --bundle ~/Downloads/lyona-VERSION.sigstore.json
+```
+
+Add `--allow-downgrade` when that release is older than the installed one.
 
 Nine steps, in this exact order, so an interruption at any point is always
 recoverable:

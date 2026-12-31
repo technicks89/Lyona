@@ -57,6 +57,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- `lyona-grub-theme remove` keeps a GRUB theme other than CyberRe, and takes away
+  only lyona's own settings (#631).
 - Wi-Fi (#629): a saved network connects with its saved password instead of
   asking for it again, **Connect** is no longer ignored while the list
   refreshes, the choice stays on the network you chose, and a failure says why

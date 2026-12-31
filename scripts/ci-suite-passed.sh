@@ -29,7 +29,7 @@ tree=$(tree_of "$commit") || {
 	printf '::error::Could not look up commit %s.\n' "$commit"
 	exit 1
 }
-runs=$(gh api "repos/$GH_REPO/actions/workflows/full-suite.yml/runs?status=completed&per_page=100" \
+runs=$(gh api "repos/$GH_REPO/actions/workflows/full-suite.yml/runs?status=completed&per_page=100" --paginate \
 	--jq '.workflow_runs[] | "\(.id) \(.head_sha)"') || {
 		printf '::error::Could not look up the full suite runs.\n'
 		exit 1

@@ -61,7 +61,9 @@ prompt, when a system installed before lyona-upgrade-all lacks them.
                your channel), after backing up the running one. Asks first
                unless --yes; --dry-run only shows the plan. --version V says
                which release you expect and stops if the channel offers
-               another; to install a different one, use --file with --version.
+               another. To install a different one, download it and use
+               --version V --file PATH --sha256 HASH --bundle FILE, with
+               --allow-downgrade if it is older than the installed one.
                A release's signature is checked with cosign, which needs the
                network. --file installs a tarball you have; its signature is
                downloaded unless you give it (--bundle, the release's

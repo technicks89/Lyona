@@ -27,8 +27,13 @@ list_skips() {
 
 # tests/allowed-skips has an architecture (or "any") and a reason on each line.
 check_skips() {
-	local arch=$1 reason unexpected=0
+	local arch=$1 reason reasons unexpected=0
 	shift
+	reasons=$(list_skips "$@") || {
+		printf 'Could not read the skips from: %s\n' "$*" >&2
+		return 1
+	}
+	[[ -n $reasons ]] || return 0
 	while IFS= read -r reason; do
 		if grep -Fxq -e "any $reason" -e "$arch $reason" -- "$allowed"; then
 			printf 'Skipped, as expected: %s\n' "$reason"
@@ -36,7 +41,7 @@ check_skips() {
 			printf 'Skipped, but not in tests/allowed-skips for %s: %s\n' "$arch" "$reason" >&2
 			unexpected=1
 		fi
-	done < <(list_skips "$@")
+	done <<<"$reasons"
 	return "$unexpected"
 }
 
@@ -56,8 +61,12 @@ check | run)
 		(($# >= 2)) || usage
 		log=$1
 		shift
-		status=0
-		"$@" 2>&1 | tee -- "$log" || status=${PIPESTATUS[0]}
+		# The command's own failure first, then tee's: a log cut short could
+		# lack a skip.
+		codes=(0 0)
+		"$@" 2>&1 | tee -- "$log" || codes=("${PIPESTATUS[@]}")
+		status=${codes[0]}
+		((status != 0)) || status=${codes[1]}
 		check_skips "$arch" "$log" || ((status != 0)) || status=1
 		exit "$status"
 	fi

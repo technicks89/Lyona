@@ -940,7 +940,7 @@ Manage it afterwards with:
 lyona-grub-theme status    # detected bootloader and selected theme
 lyona-grub-theme list      # installed themes
 lyona-grub-theme apply     # select CyberRe (or apply <name>)
-lyona-grub-theme remove    # back to the default GRUB appearance, entries and names
+lyona-grub-theme remove    # undo CyberRe and lyona's entry settings; another theme is kept
 ```
 
 The theme is vendored from
@@ -953,7 +953,7 @@ First undo what changed files outside Lyona, while its commands are still
 there:
 
 ```sh
-lyona-grub-theme remove            # if this machine boots with GRUB
+lyona-grub-theme remove            # if this machine boots with GRUB; keeps a theme other than CyberRe
 sudo lyona-x-server use xorg       # only if you want Xorg back
 ```
 
