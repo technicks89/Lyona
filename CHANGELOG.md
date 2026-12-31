@@ -32,7 +32,15 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   a second instead of two.
 - A release is built only once the full test suite has passed for its files, on
   Xorg, XLibre and aarch64, and the suite fails when a test is skipped
-  unexpectedly (#631). A job's newest result counts.
+  unexpectedly (#631). A job's newest result counts, and one that hung until its
+  time limit counts as failed.
+- The full test suite runs in three parts side by side for each X server and
+  aarch64, and should take under 15 minutes instead of 33.
+- Settings > Default apps uses almost no processor time while it is open. Its two
+  watchers looked at their processes up to 20 times a second.
+- `make uninstall` removes the files outside `/usr/bin`, `/usr/lib/lyona` and
+  `/usr/share/lyona` by the list the updater uses, and the check after an update
+  reports one of them that is missing.
 - The documentation again matches the software in 20 places, among them how to
   update to a given release, how the tags are shared between monitors, and the
   ARM images. The Installation Guide says how to uninstall (#631).
@@ -110,7 +118,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 - Wi-Fi (#629): a saved network connects with its saved password instead of
   asking for it again, **Connect** is no longer ignored while the list
   refreshes, the choice stays on the network you chose, and a failure says why
-  in plain words. A saved profile whose password is refused asks for it too.
+  in plain words. A saved profile whose password is refused asks for it too, and
+  the one you type is saved there, not in a second profile.
 - A Wi-Fi password with a backslash, or with a space at its start or end, is
   passed on as it was typed. It was changed on the way and then refused.
 - The Wi-Fi password asked for in Settings goes into its field. The keyboard

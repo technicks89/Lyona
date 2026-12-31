@@ -209,6 +209,18 @@ case "$*" in
 		;;
 	esac
 	;;
+"connection up uuid uuid-new ifname wlan0 passwd-file "*)
+	for argument do
+		password_file=$argument
+	done
+	[ "$(stat -c '%a' "$password_file")" = "600" ]
+	grep -Fqx '802-11-wireless-security.psk:correct horse battery staple' "$password_file"
+	printf 'password-file %s\nconnect-saved uuid-new with a password\n' "$password_file" >>"$DWM_TEST_NMCLI_LOG"
+	[ "${DWM_TEST_NMCLI_MODE:-}" != saved-secret ] || {
+		printf 'Error: Connection activation failed: Secrets were required, but not provided.\n' >&2
+		exit 4
+	}
+	;;
 "connection up uuid uuid-wifi")
 	printf 'connect uuid-wifi\n' >>"$DWM_TEST_NMCLI_LOG"
 	[ "${DWM_TEST_NMCLI_MODE:-}" != saved-secret ] || {
@@ -350,6 +362,18 @@ grep -Fqx 'wrong password, or the network asked for one it did not get' "$work/s
 [ "$(connect_saved saved-gone Cafe:WiFi)" = 4 ]
 grep -Fqx 'no network named Cafe:WiFi answered' "$work/saved.err"
 [ "$(LC_ALL=de_DE.UTF-8 LANGUAGE=de connect_saved saved-secret Cafe:WiFi)" = 21 ]
+# The password typed then goes to that profile, on the same adapter, in a file
+# that does not stay; refused too, it is asked for again.
+for saved_mode in '' saved-secret; do
+	: >"$work/nmcli.log"
+	saved_status=0
+	printf 'correct horse battery staple\n' |
+		DWM_TEST_NMCLI_MODE=$saved_mode DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
+			"$repo/scripts/dwm-quickshell-network" connect-saved wlan0 Cafe:WiFi --password-stdin 2>/dev/null || saved_status=$?
+	[ "$saved_status" = "${saved_mode:+21}" ] || [ "$saved_status$saved_mode" = 0 ]
+	grep -Fqx 'connect-saved uuid-new with a password' "$work/nmcli.log"
+	[ ! -e "$(sed -n 's/^password-file //p' "$work/nmcli.log")" ]
+done
 # The network's own name is no reason.
 export DWM_TEST_NMCLI_SSID='password cafe'
 [ "$(connect_saved saved-gone 'password cafe')" = 4 ]

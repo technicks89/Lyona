@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid> [--password-stdin]|connect-saved <ifname> <ssid>|disconnect <device>|forget <uuid>|monitor|editor" >&2
+	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid> [--password-stdin]|connect-saved <ifname> <ssid> [--password-stdin]|disconnect <device>|forget <uuid>|monitor|editor" >&2
 	exit 2
 }
 
@@ -285,13 +285,14 @@ wifi_failure() {
 	printf '%s\n' "$2" | tail -n 3 >&2
 }
 
-# connect-saved IFNAME SSID: joins a network with the profile saved for it
+# connect-saved IFNAME SSID [--password-stdin]: joins a network with the profile saved for it
 # (#629), the one used last when there are several, as after a password changed.
 # A profile bound to another adapter is not one. Exit 20: no profile is saved
-# for it. Exit 21: its password was refused.
+# for it. Exit 21: its password was refused. The one given then is saved in that
+# profile, as connect does.
 connect_saved() {
 	need_nmcli
-	[ "$#" -eq 2 ] || usage
+	[ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && [ "$3" = --password-stdin ]; } || usage
 	ifname=$1
 	ssid=$2
 	saved=
@@ -301,7 +302,11 @@ connect_saved() {
 		exit 1
 	}
 	[ -n "$saved" ] || exit 20
-	output=$(join_wifi connection up uuid "$saved" ifname "$ifname" 2>&1) || {
+	password_file=
+	[ "$#" -eq 2 ] || read_saved_password
+	set -- connection up uuid "$saved" ifname "$ifname"
+	[ -z "$password_file" ] || set -- "$@" passwd-file "$password_file"
+	output=$(join_wifi "$@" 2>&1) || {
 		status=$?
 		wifi_failure "$ssid" "$output"
 		[ "$(wifi_failure_kind "$ssid" "$output")" != secret ] || exit 21
@@ -461,31 +466,35 @@ wifi_connect_hidden() {
 	return "$status"
 }
 
+# Sets password_file to a file with the password on stdin, for NetworkManager to
+# ask for when it refuses the one in a saved profile, and to save there. The file
+# goes when the script ends.
+read_saved_password() {
+	umask 077
+	trap '[ -z "$password_file" ] || rm -f "$password_file"' EXIT
+	trap 'exit 1' HUP INT TERM
+	if ! IFS= read -r password || [ -z "$password" ]; then
+		printf '%s\n' "Wi-Fi password required on stdin" >&2
+		exit 2
+	fi
+	password_file=$(mktemp "${TMPDIR:-/tmp}/dwm-network-password.XXXXXX")
+	password=$(printf '%s\n' "$password" | passwd_value)
+	# Whichever of them the profile uses.
+	for secret in psk wep-key0 wep-key1 wep-key2 wep-key3; do
+		printf '802-11-wireless-security.%s:%s\n' "$secret" "$password"
+	done >"$password_file"
+	unset password
+}
+
 # connect UUID [--password-stdin]: starts a saved profile. A Wi-Fi one fails with
 # the reasons of connect-saved; exit 21 also names its adapter, its security and
-# its network on stdout, so that its password can be asked for. The one given
-# then is for NetworkManager to ask for, when it refuses the saved one, and save.
+# its network on stdout, so that its password can be asked for, and given then.
 connect_uuid() {
 	need_nmcli
 	[ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = --password-stdin ]; } || usage
 	uuid=$1
 	password_file=
-	if [ "$#" -eq 2 ]; then
-		umask 077
-		trap '[ -z "$password_file" ] || rm -f "$password_file"' EXIT
-		trap 'exit 1' HUP INT TERM
-		if ! IFS= read -r password || [ -z "$password" ]; then
-			printf '%s\n' "Wi-Fi password required on stdin" >&2
-			exit 2
-		fi
-		password_file=$(mktemp "${TMPDIR:-/tmp}/dwm-network-password.XXXXXX")
-		password=$(printf '%s\n' "$password" | passwd_value)
-		# Whichever of them the profile uses.
-		for secret in psk wep-key0 wep-key1 wep-key2 wep-key3; do
-			printf '802-11-wireless-security.%s:%s\n' "$secret" "$password"
-		done >"$password_file"
-		unset password
-	fi
+	[ "$#" -eq 1 ] || read_saved_password
 	set -- connection up uuid "$uuid"
 	[ -z "$password_file" ] || set -- "$@" passwd-file "$password_file"
 	output=$(join_wifi "$@" 2>&1) || {

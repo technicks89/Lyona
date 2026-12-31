@@ -1316,7 +1316,7 @@ are therefore frozen: a release may add to them, never rename or drop them
 commands `install-system` removes, which the helper backs up when installed so
 a rollback restores them; it may be empty, #569) and `SYSTEM_FILES` (the single
 files and folders `install-system` puts outside its lists and outside `PREFIX`'s
-own lyona folders). From `SYSTEM_FILES` and the paths of `config/shipped-files`
+own lyona folders; `uninstall` removes them). From `SYSTEM_FILES` and the paths of `config/shipped-files`
 the helper takes only names of lyona's own in the folders it knows
 (`managed_system_file`, `shipped_system_file`); a new kind of place has to be
 added there one release before it is used. Only `dwm.c` includes `config.h`.
@@ -1326,7 +1326,10 @@ The installed `lyona-update` and its library, `lyona-install-verify.sh`, read
 the new tree too, as the user (#627), and what they read is frozen the same way.
 Targets: `all` (with `WITH_UPGRADE_ALL=no`), `clean` and `install-user`.
 Variables: `INSTALL_COMMANDS`, `INSTALL_LIBS`, `INSTALL_PYTHON`,
-`INSTALL_SESSION_SCRIPTS`, `INSTALL_DEFAULTS` and `PRIVILEGED_HELPERS`. Files:
+`INSTALL_SESSION_SCRIPTS`, `INSTALL_DEFAULTS`, `PRIVILEGED_HELPERS` and
+`SYSTEM_FILES`: one of these that is missing after an update is reported, so each
+is always installed, but for those of `lyona-upgrade-all`, which is not always
+built. Files:
 `config.mk` (`VERSION`), `config.def.h`, `dwm.1`, `dwm.desktop`,
 `config/themes.toml`, `config/quickshell/`, `assets/cursors/`,
 `scripts/dwm-packages.sh` and its groups, `scripts/configure-build.sh`,

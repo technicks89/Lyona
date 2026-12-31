@@ -112,19 +112,22 @@ Hosted CI runs only the desktop smoke job on every push. To run the whole
 suite on a clean Arch container, open **Actions → Full suite (manual) → Run
 workflow**. Leave `target` as `check` for everything, or name one `make`
 target (for example `check-system-management`) to rerun a single gate. The
-suite runs on Xorg and on XLibre side by side, in a job each (`x_server` picks
-one); each job's log is attached to the run as `full-suite-log-xorg` or
-`full-suite-log-xlibre`. A release waits for a run with the default choices to be
+suite runs on Xorg and on XLibre side by side (`x_server` picks one), each in
+three jobs with a part of `make check` (`scripts/ci-part.sh`), so that it takes
+under 15 minutes instead of 33. A part runs one target at a time, all of them also
+when one fails. `tests/check-durations` has the times the parts are balanced by.
+Each job's log is attached to the run as `full-suite-log-SERVER-PART`, such as
+`full-suite-log-xorg-1`. A release waits for a run with the default choices to be
 green (`docs/RELEASING.md`). A passing manual run does not
 replace local `scripts/run-tests make check` before merge.
 
-With `aarch64` ticked (the default), the run also has an aarch64 job, which a
+With `aarch64` ticked (the default), the run also has three aarch64 jobs, which a
 release needs too (ARM1-05): GitHub's `ubuntu-24.04-arm` runner builds an Arch Linux ARM
 image from Arch Linux ARM's own root filesystem
 (`scripts/ci-archlinuxarm-image.sh`, which checks its signature by the Arch
 Linux ARM Build System key and its published checksum) and runs the same
-target in it through `scripts/ci-local.sh --base-image`. Its log is
-`full-suite-aarch64-log`. Checks of x86_64-only features are pinned to x86_64
+targets in it through `scripts/ci-local.sh --base-image`. Their logs are
+`full-suite-log-aarch64-PART`. Checks of x86_64-only features are pinned to x86_64
 and run there as on an x86_64 host; `check-shell` skips, as ShellCheck is not
 packaged for aarch64. It stays manual until it has been green several times in a row.
 

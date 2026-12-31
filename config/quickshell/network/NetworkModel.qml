@@ -433,26 +433,26 @@ Scope {
         }
 
         // The profile saved for it is tried first (#629). The helper finds it by
-        // network name, which a profile's own name need not be.
-        const needsMore = network.secured && root.wifiPassword.length === 0;
-        const useSaved = needsMore && root.connections.some(profile => root.isWifiProfile(profile.type));
-        if (needsMore && !useSaved) {
+        // network name, which a profile's own name need not be. A password typed
+        // because that profile's was refused goes to it, not to a second one.
+        const withPassword = network.secured && root.wifiPassword.length > 0;
+        const useSaved = network.secured && (withPassword ? network.savedRefused === true
+            : root.connections.some(profile => root.isWifiProfile(profile.type)));
+        if (network.secured && !withPassword && !useSaved) {
             root.askWifiPassword(network, origin, "");
             return;
         }
 
         const args = useSaved ? [network.device, network.ssid] : [network.device, network.bssid, network.ssid];
-        if (network.secured && !useSaved) {
-            args.push("--password-stdin");
-            args.push(network.security);
-        }
+        if (withPassword) args.push("--password-stdin");
+        if (withPassword && !useSaved) args.push(network.security);
 
         root.busy = true;
         root.actionFailed = false;
         root.actionOrigin = origin || "panel";
         root.actionLabel = "Could not connect to " + network.ssid;
         root.actionNetwork = network;
-        root.actionUsesPasswordStdin = network.secured && !useSaved;
+        root.actionUsesPasswordStdin = withPassword;
         root.wifiPasswordPromptVisible = false;
         root.wifiPromptNetwork = null;
         root.wifiPromptMessage = "";
@@ -539,7 +539,8 @@ Scope {
         const network = named ? Object.assign({}, root.wifiNetworks.find(row => row.ssid === ssid
             && (named[1].length === 0 || row.device === named[1]))
             || { "ssid": ssid, "bssid": "", "device": named[1], "security": named[2], "secured": true },
-            root.actionProfile) : root.actionNetwork;
+            root.actionProfile) : root.actionNetwork === null ? null
+            : Object.assign({}, root.actionNetwork, { "savedRefused": exitCode === 21 });
         const origin = root.actionOrigin;
         const label = root.actionLabel;
         const watched = origin === "settings" ? root.settingsVisible : root.visible;

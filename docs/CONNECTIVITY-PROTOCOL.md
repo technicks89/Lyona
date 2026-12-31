@@ -46,10 +46,11 @@ seconds; a profile that does not connect is deleted, and the first line of
 stderr says why (a wrong password, or no network answering). Other security
 kinds are the editor's.
 
-`connect-saved IFNAME SSID` (#629) joins a listed network with the profile
+`connect-saved IFNAME SSID [--password-stdin]` (#629) joins a listed network with the profile
 saved for it, the one used last when there are several. It exits 20 when none
 is saved and 21 when its password was refused; the models then ask for the
-password. When a network does not connect, the first line of stderr says why in
+password. After 21 they run it again with the password on stdin, which
+NetworkManager saves in that profile; after 20, `wifi-connect` makes one. When a network does not connect, the first line of stderr says why in
 plain words, and what NetworkManager said follows.
 
 `connect UUID [--password-stdin]` starts a saved profile, with the password on

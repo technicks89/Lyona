@@ -488,7 +488,8 @@ cat >"$adapter_work/stub" <<SH
 echo \$\$ >>"$adapter_work/pids"
 # One of them has nothing to say, so no closed pipe would end it.
 [ "\$1" != watch-time ] || exec sleep 60
-while :; do echo changed; sleep 0.1; done
+# Not a loop with a sleep: the last one could outlive it.
+exec yes changed
 SH
 chmod +x "$adapter_work/stub"
 mkfifo "$adapter_work/in"

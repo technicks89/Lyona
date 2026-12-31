@@ -4,7 +4,9 @@
 # full-suite.yml with target "check", at that commit or at one with the same
 # files (a pull request's branch and the squash merge of it have the same tree).
 # Several runs count together, so one failed job can be run again by itself; of
-# several results for a job, the one that finished last counts.
+# several results for a job, the one that finished last counts. A cancelled job is
+# no result, unless it ran for ten minutes or longer: GitHub also cancels a job
+# that hangs until its time limit, and every limit in full-suite.yml is longer.
 #
 # Usage: GH_REPO=OWNER/NAME scripts/ci-suite-passed.sh COMMIT
 # Needs gh, with a token that can read the repository's contents and Actions.
@@ -16,9 +18,15 @@ commit=${1:-}
 	exit 2
 }
 wanted=(
-	"make check (xorg)"
-	"make check (xlibre)"
-	"make check (aarch64)"
+	"make check (xorg, part 1)"
+	"make check (xorg, part 2)"
+	"make check (xorg, part 3)"
+	"make check (xlibre, part 1)"
+	"make check (xlibre, part 2)"
+	"make check (xlibre, part 3)"
+	"make check (aarch64, part 1)"
+	"make check (aarch64, part 2)"
+	"make check (aarch64, part 3)"
 	"display helper security (root, disposable container)"
 	"update helper backups (root, disposable container)"
 	"clang build"
@@ -58,7 +66,10 @@ while read -r updated run head; do
 	# Every attempt, also of a run being run again: the latest alone leaves out
 	# that a job failed before its cancelled or unfinished rerun.
 	jobs=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?filter=all&per_page=100" --paginate \
-		--jq '.jobs[] | select(.conclusion == ("success", "failure", "timed_out")) | "\(.completed_at) \(.conclusion) \(.name)"') || {
+		--jq '.jobs[] | select(.conclusion == ("success", "failure", "timed_out") or
+			(.conclusion == "cancelled" and .started_at != null and
+				(.completed_at | fromdate) - (.started_at | fromdate) >= 600)) |
+			"\(.completed_at) \(.conclusion) \(.name)"') || {
 			printf '::error::Could not look up the jobs of full suite run %s.\n' "$run"
 			exit 1
 		}
@@ -74,7 +85,7 @@ for job in "${wanted[@]}"; do
 	if [[ ${result[$job]:-} == success\ * ]]; then
 		printf 'Passed: %s (run %s)\n' "$job" "${result[$job]#* }"
 	elif [[ -n ${result[$job]:-} ]]; then
-		printf '::error::The newest full suite result for %s is a failure: %s (run %s)\n' "${commit:0:12}" "$job" "${result[$job]#* }"
+		printf '::error::The newest full suite result for %s is a failure (%s): %s (run %s)\n' "${commit:0:12}" "${result[$job]%% *}" "$job" "${result[$job]#* }"
 		missing=1
 	else
 		printf '::error::The full suite has not passed for %s: %s\n' "${commit:0:12}" "$job"

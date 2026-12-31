@@ -1447,9 +1447,12 @@ next_watch_component() {
 	printf '%s\n' "${remainder%%/*}"
 }
 
+# The two loops below wait with read's timeout on a pipe nothing is written to:
+# a sleep would be a new process every time.
 monitor_defaults_watch_children() {
-	local fifo=$1 child
+	local fifo=$1 child quiet_fd
 	shift
+	exec {quiet_fd}<> <(:)
 	while :; do
 		for child in "$@"; do
 			if ! kill -0 "$child" 2>/dev/null; then
@@ -1457,14 +1460,15 @@ monitor_defaults_watch_children() {
 				return
 			fi
 		done
-		sleep 0.05
+		read -r -t 1 -u "$quiet_fd" _ || :
 	done
 }
 
 monitor_defaults_watch_owner() {
-	local owner_pid=$1 owner_starttime=$2 watcher_pid=$3 watcher_starttime=$4
+	local owner_pid=$1 owner_starttime=$2 watcher_pid=$3 watcher_starttime=$4 quiet_fd
+	exec {quiet_fd}<> <(:)
 	while process_identity_is_live "$owner_pid" "$owner_starttime"; do
-		sleep 0.1
+		read -r -t 1 -u "$quiet_fd" _ || :
 	done
 	if process_identity_is_live "$watcher_pid" "$watcher_starttime"; then
 		kill -TERM "$watcher_pid" 2>/dev/null || :
@@ -1520,9 +1524,13 @@ watch_defaults() {
 	defaults_watch_work=$(mktemp -d "${TMPDIR:-/tmp}/dwm-default-apps-watch.XXXXXX")
 	trap defaults_watch_cleanup EXIT
 	trap 'exit 143' HUP INT TERM
-	monitor_defaults_watch_owner "$owner_pid" "$owner_starttime" \
-		"$watcher_pid" "$watcher_starttime" &
-	defaults_watch_owner_watchdog=$!
+	# Started by Quickshell (Commands.watchCommand), this process gets SIGTERM
+	# when its parent exits: nothing to look for.
+	if [[ ${LYONA_PARENT_BOUND_SELF:-} != "$watcher_pid" ]]; then
+		monitor_defaults_watch_owner "$owner_pid" "$owner_starttime" \
+			"$watcher_pid" "$watcher_starttime" &
+		defaults_watch_owner_watchdog=$!
+	fi
 	while :; do
 		application_dirs=()
 		application_generation_dirs=()

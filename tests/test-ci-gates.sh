@@ -113,22 +113,29 @@ STUB
 chmod +x "$work/bin/gh"
 here=$(printf '1%.0s' {1..40}) branch=$(printf '2%.0s' {1..40}) other=$(printf '3%.0s' {1..40}) gone=$(printf '4%.0s' {1..40})
 passed() { env PATH="$work/bin:$PATH" STUB_DIR="$work" GH_REPO=owner/lyona "$repo/scripts/ci-suite-passed.sh" "${1:-$here}" >"$work/out" 2>&1; }
-# "ID COMMIT [MINUTE]" lines, and "CONCLUSION JOB[@MINUTE]" lines, as GitHub's
-# JSON. A run changed last, and a job finished, at that minute: without one, the
-# run's number, and the argument or 10.
+# "ID COMMIT [MINUTE]" lines, and "CONCLUSION JOB[@MINUTE[+RAN]]" lines, as
+# GitHub's JSON. A run changed last, and a job finished, at that minute: without
+# one, the run's number, and the argument or 10. The job ran for RAN minutes, or 1.
 runs_json() {
 	jq -Rn '{workflow_runs: [inputs | split(" ") |
 		{id: (.[0] | tonumber), head_sha: .[1], updated_at: "2027-01-01T00:\(.[2] // .[0]):30Z"}]}'
 }
 jobs_json() {
-	jq -Rn --arg minute "${1:-10}" '{jobs: [inputs | capture("^(?<conclusion>[a-z_]+) (?<name>[^@]*)(@(?<at>[0-9]+))?$") |
-		{conclusion, name, completed_at: "2027-01-01T00:\(.at // $minute):00Z"}]}'
+	jq -Rn --arg minute "${1:-10}" '{jobs: [inputs | capture("^(?<conclusion>[a-z_]+) (?<name>[^@]*)(@(?<at>[0-9]+)([+](?<ran>[0-9]+))?)?$") |
+		"2027-01-01T00:\(.at // $minute):00Z" as $end | (.ran // "1" | tonumber * 60) as $ran |
+		{conclusion, name, completed_at: $end, started_at: ($end | fromdate - $ran | todate)}]}'
 }
 echo '{"tree": {"sha": "tree-a"}}' | tee "$work/commit-$here" >"$work/commit-$branch"
 echo '{"tree": {"sha": "tree-b"}}' >"$work/commit-$other"
-all='make check (xorg)
-make check (xlibre)
-make check (aarch64)
+all='make check (xorg, part 1)
+make check (xorg, part 2)
+make check (xorg, part 3)
+make check (xlibre, part 1)
+make check (xlibre, part 2)
+make check (xlibre, part 3)
+make check (aarch64, part 1)
+make check (aarch64, part 2)
+make check (aarch64, part 3)
 display helper security (root, disposable container)
 update helper backups (root, disposable container)
 clang build'
@@ -151,11 +158,11 @@ grep -Fq 'Full suite (manual)' "$work/out" || fail "the refusal does not say wha
 # can supply it.
 runs_json <<<"10 $here" >"$work/runs"
 for conclusion in missing failure cancelled skipped; do
-	sed -e "s/^success \(make check (xlibre)\)/$conclusion \1/" -e '/^missing /d' <<<"$green" | jobs_json >"$work/jobs-10"
+	sed -e "s/^success \(make check (xlibre, part 2)\)/$conclusion \1/" -e '/^missing /d' <<<"$green" | jobs_json >"$work/jobs-10"
 	if passed; then fail "a suite whose XLibre job is $conclusion was accepted"; fi
-	grep -Fq ': make check (xlibre)' "$work/out" || fail "the $conclusion job is not named: $(cat "$work/out")"
+	grep -Fq ': make check (xlibre, part 2)' "$work/out" || fail "the $conclusion job is not named: $(cat "$work/out")"
 done
-jobs_json 11 <<<'success make check (xlibre)' >"$work/jobs-11"
+jobs_json 11 <<<'success make check (xlibre, part 2)' >"$work/jobs-11"
 printf '%s\n' "11 $branch" "10 $here" | runs_json >"$work/runs"
 passed || fail "two runs together were refused: $(cat "$work/out")"
 # The newest result counts: a job that failed after it had passed is refused,
@@ -182,6 +189,13 @@ done
 jobs_json 12 <<<'cancelled clang build' >"$work/jobs-12"
 printf '%s\n' "12 $here" "10 $here" | runs_json >"$work/runs"
 passed || fail "a cancelled job took a green one away: $(cat "$work/out")"
+# One that hung until its time limit is reported as cancelled too.
+jobs_json 12 <<<'cancelled clang build@12+9' >"$work/jobs-12"
+passed || fail "a job cancelled after 9 minutes took a green one away: $(cat "$work/out")"
+jobs_json 12 <<<'cancelled clang build@12+10' >"$work/jobs-12"
+if passed; then fail 'a job that ran until its time limit was ignored'; fi
+grep -Fq 'is a failure (cancelled): clang build (run 12)' "$work/out" || fail "the refusal does not say why: $(cat "$work/out")"
+jobs_json 12 <<<'cancelled clang build' >"$work/jobs-12"
 # Not when it was run again after a failure: that still is its newest result.
 jobs_json 12 <<<'failure clang build' >"$work/jobs-12-earlier"
 if passed; then fail 'a cancelled rerun hid the failure before it'; fi
@@ -201,11 +215,57 @@ if passed main; then fail 'a name was accepted as a commit'; fi
 workflow=$repo/.github/workflows/full-suite.yml
 while IFS= read -r job; do
 	# shellcheck disable=SC2016 # GitHub's expressions, not the shell's
-	name=$(sed -e 's/make check (x[a-z]*)/make ${{ inputs.target }} (${{ matrix.x_server }})/' \
-		-e 's/make check (aarch64)/make ${{ inputs.target }} (aarch64)/' <<<"$job")
+	name=$(sed -E -e 's/make check \(x[a-z]*, part [0-9]\)/make ${{ inputs.target }} (${{ matrix.x_server }}, part ${{ matrix.part }})/' \
+		-e 's/make check \(aarch64, part [0-9]\)/make ${{ inputs.target }} (aarch64, part ${{ matrix.part }})/' <<<"$job")
 	grep -Fxq "    name: $name" "$workflow" || fail "full-suite.yml has no job named $job"
 	grep -Fq "\"$job\"" "$repo/scripts/ci-suite-passed.sh" || fail "a release does not wait for $job"
 done <<<"$all"
+# A job that is cancelled at its time limit has run for the ten minutes that make
+# it a failure.
+while read -r limit; do
+	((limit > 10)) || fail "full-suite.yml has a time limit of $limit minutes, too short to tell from a cancelled job"
+done < <(sed -n 's/^ *timeout-minutes: *//p' "$workflow")
+
+# ── the parts of make check ───────────────────────────────────────────────
+# The workflow and the release check have every part, and the parts together have
+# every target once, after a build of their own.
+parts=$(sed -n 's/^parts=//p' "$repo/scripts/ci-part.sh")
+list=$(seq -s ', ' "$parts")
+[[ $(grep -Fc "'[$list]'" "$workflow") == 2 ]] || fail "full-suite.yml does not run parts $list in both of its suite jobs"
+for server in xorg xlibre aarch64; do
+	[[ $(grep -Fc "make check ($server, part " "$repo/scripts/ci-suite-passed.sh") == "$parts" ]] ||
+		fail "a release does not wait for $parts parts on $server"
+done
+for ((part = 1; part <= parts; part++)); do
+	"$repo/scripts/ci-part.sh" "$part" >"$work/part"
+	[[ $(head -n 2 "$work/part" | tr '\n' ' ') == 'clean all ' ]] || fail "part $part does not start with a clean build"
+	tail -n +3 "$work/part"
+done >"$work/parts"
+# shellcheck disable=SC2016 # make's variable, not the shell's
+sed -n '/^check:/,/^$/s/^\t$(MAKE) //p' "$repo/Makefile" | grep -vx -e clean -e all | LC_ALL=C sort >"$work/recipe"
+[[ $(wc -l <"$work/recipe") -gt 150 ]] || fail 'the check recipe was not read'
+LC_ALL=C sort "$work/parts" | cmp - "$work/recipe" || fail 'the parts are not make check, each target once'
+for wrong in '' 0 "$((parts + 1))" x; do
+	if "$repo/scripts/ci-part.sh" "$wrong" >/dev/null 2>&1; then fail "part '$wrong' was accepted"; fi
+done
+# Run, each target is, also after one that failed, which fails the part.
+mkdir -p "$work/tree/scripts" "$work/tree/tests"
+cp "$repo/scripts/ci-part.sh" "$repo/scripts/ci-schedule.sh" "$work/tree/scripts/"
+printf 'check:\n' >"$work/tree/Makefile"
+# shellcheck disable=SC2016 # make's variable, not the shell's
+printf '\t$(MAKE) %s\n' clean all check-a check-b check-c check-d >>"$work/tree/Makefile"
+cat >"$work/tree/scripts/run-tests" <<'STUB'
+#!/bin/sh
+echo "$2" >>"$STUB_RAN"
+[ "$2" != "$STUB_FAILS" ]
+STUB
+chmod +x "$work/tree/scripts/run-tests"
+run_part() { env STUB_RAN="$work/ran" STUB_FAILS="$1" "$work/tree/scripts/ci-part.sh" 1 run >"$work/out" 2>&1; }
+run_part none || fail "a part that passed failed: $(cat "$work/out")"
+rm "$work/ran"
+if run_part all; then fail 'a part with a failed target passed'; fi
+[[ $(tr '\n' ' ' <"$work/ran") == 'clean all check-a check-d ' ]] || fail "the part ran: $(cat "$work/ran")"
+grep -Fxq '1 of 4 target(s) failed: all' "$work/out" || fail "the failed target is not named: $(cat "$work/out")"
 
 # ── the Arch Linux ARM root filesystem's age ──────────────────────────────
 cat >"$work/bin/curl" <<'STUB'
