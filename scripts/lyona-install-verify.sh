@@ -366,7 +366,13 @@ verify_install() {
 	esac
 	if [ -n "$upgrade_all_program" ]; then
 		verify_file "$expected_upgrade_all_man" "$upgrade_all_man_target" "lyona-upgrade-all man page"
-		for completion_shell in bash zsh fish; do
+		# A release from before #594 installs no completions, and its program has
+		# no --gen-completion: a downgrade to one would never verify.
+		completion_shells=
+		if grep -q '^UPGRADE_ALL_BASH_COMPLETION' "$repo_dir/Makefile" 2>/dev/null; then
+			completion_shells='bash zsh fish'
+		fi
+		for completion_shell in $completion_shells; do
 			case $completion_shell in
 			bash) completion_target=$data_root/bash-completion/completions/lyona-upgrade-all ;;
 			zsh) completion_target=$data_root/zsh/site-functions/_lyona-upgrade-all ;;

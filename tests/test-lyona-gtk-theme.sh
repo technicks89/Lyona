@@ -21,6 +21,13 @@ assert_file "$themes"
 out=$work/themes
 "$generator" generate-all "$themes" "$out" || fail 'generate-all failed'
 
+# For every account to read, whatever the caller's umask.
+for mask in 000 077; do
+	(umask "$mask" && "$generator" generate-all "$themes" "$work/masked-$mask") || fail 'generate-all failed'
+	wrong=$(find "$work/masked-$mask" -mindepth 1 \( -type d ! -perm 755 -o -type f ! -perm 644 \) -printf '%m %P\n')
+	[ -z "$wrong" ] || fail "the themes follow the umask $mask: $(printf '%s\n' "$wrong" | head -3)"
+done
+
 # One directory per [theme.*] section, no more and no fewer.
 expected=$(grep -c '^\[theme\.' "$themes")
 actual=$(find "$out" -mindepth 1 -maxdepth 1 -type d | wc -l)

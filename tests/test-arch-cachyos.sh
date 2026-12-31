@@ -956,6 +956,24 @@ fi
 status=0
 grep -q '^\[cachyos' "$case_dir"/pacman.conf.lyona-backup-* || status=$?
 [[ $status == 1 ]] || fail 'the backup after a killed run is missing, or holds the half-made setup'
+# A finished setup that names the same server is a finished one.
+# shellcheck disable=SC2016 # pacman's own variables
+sed -i 's|^Include = /etc/pacman.d/cachyos-mirrorlist$|Server = https://cdn77.cachyos.org/repo/$arch/$repo|' "$case_dir/pacman.conf"
+installed=cachyos-mirrorlist run_helper "$case_dir" status >"$case_dir/out" 2>&1 || :
+grep -Fxq 'cachyos-repos: configured' "$case_dir/out" ||
+	fail 'a setup with the CDN as its server does not count as configured' "$case_dir/out"
+# What a run of 2026.12.0 that was killed left: no mark, and no mirrorlists yet.
+case_dir=$work/interrupted-legacy
+mkdir -p "$case_dir/boot"
+fixture_pacman_conf "$case_dir/pacman.conf"
+! LYONA_TEST_SIGNAL=KILL run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail 'a killed add-repos reported success' "$case_dir/out"
+sed -i '/^# lyona: the CachyOS setup/d' "$case_dir/pacman.conf"
+rm -f "$case_dir"/pacman.conf.lyona-backup-*
+run_helper "$case_dir" add-repos >"$case_dir/out" 2>&1 ||
+	fail "add-repos failed after 2026.12.0's killed run" "$case_dir/out"
+grep -Fxq 'Include = /etc/pacman.d/cachyos-mirrorlist' "$case_dir/pacman.conf" ||
+	fail "add-repos took 2026.12.0's half-made setup for a finished one" "$case_dir/pacman.conf"
 # Also when that next run fails at the signing key.
 case_dir=$work/interrupted-key
 mkdir -p "$case_dir/boot"

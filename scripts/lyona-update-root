@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# What root installs is for every account, whatever umask the caller has.
+umask 022
 
 install_prefix='@PREFIX@'
 # The rest of the layout comes from /etc/lyona-release at run time (see
@@ -48,6 +50,48 @@ shipped_files_rel=(
 	usr/share/plymouth/themes/lyona/pixel.png
 )
 
+# The files above are this release's. A later release names its own in its tree,
+# SYSTEM_FILES in its Makefile and the paths of config/shipped-files (the
+# release-tree contract, SPEC.md), so one it adds is backed up and rolled back
+# too. Only paths of these forms are taken from there: files of lyona's own, by
+# name, in folders lyona installs into.
+managed_system_file() {
+	local path=$1 rel name='[A-Za-z0-9._-]+'
+	[[ /$path/ != */../* && /$path/ != */./* ]] || return 1
+	[[ $path =~ ^etc/systemd/system/(${name}\.d/)?lyona-${name}$ ||
+		$path =~ ^usr/lib/(sysusers|tmpfiles)\.d/lyona-${name}\.conf$ ||
+		$path =~ ^etc/xdg/autorandr/(preswitch|postswitch|block)\.d/[0-9]+-lyona-${name}$ ]] && return 0
+	rel=${path#"${install_manprefix#/}/man1/"}
+	[[ $rel == "$path" || ! $rel =~ ^(lyona|dwm)-${name}\.1$ ]] || return 0
+	rel=${path#"${install_datadir#/}/"}
+	[[ $rel != "$path" ]] || return 1
+	[[ $rel =~ ^applications/lyona-${name}\.desktop$ ||
+		$rel =~ ^bash-completion/completions/(lyona|dwm)-${name}$ ||
+		$rel =~ ^zsh/site-functions/_(lyona|dwm)-${name}$ ||
+		$rel =~ ^fish/vendor_completions\.d/(lyona|dwm)-${name}\.fish$ ||
+		$rel =~ ^grub/themes/CyberRe$ ]]
+}
+shipped_system_file() {
+	local path=$1 name='[A-Za-z0-9._-]+'
+	[[ /$path/ != */../* && /$path/ != */./* ]] || return 1
+	[[ $path == boot/lyona.txt ||
+		$path =~ ^etc/(lightdm|plymouth)/${name}\.conf$ ||
+		$path =~ ^usr/share/pixmaps/lyona${name}$ ||
+		$path =~ ^usr/share/plymouth/themes/lyona/${name}$ ||
+		$path =~ ^etc/systemd/system/${name}\.d/lyona-${name}\.conf$ ]]
+}
+
+# Add the paths FILE, a config/shipped-files, names to shipped_files_rel.
+add_shipped_files() { # FILE
+	local sum path
+	[[ -f $1 ]] || return 0
+	while read -r sum path; do
+		[[ $sum =~ ^[0-9a-f]{64}$ ]] || continue
+		shipped_system_file "$path" || continue
+		listed_in "$path" "${shipped_files_rel[@]}" || shipped_files_rel+=("$path")
+	done <"$1"
+}
+
 # listed_in PATH ITEM...: PATH is one of the items.
 listed_in() {
 	local path=$1 item
@@ -59,7 +103,7 @@ listed_in() {
 }
 
 die() {
-	printf 'lyona-update-root: %s\n' "$*" >&2
+	printf 'lyona-update-root: %s\n' "$*" >&2 || :
 	exit 1
 }
 
@@ -67,8 +111,30 @@ die() {
 # so the live install may now mix two releases. lyona-update tells the caller
 # to roll back to the backup this helper took first (#333).
 die_part_way() {
-	printf 'lyona-update-root: %s\n' "$*" >&2
+	printf 'lyona-update-root: %s\n' "$*" >&2 || :
 	exit 3
+}
+
+# While the live files change, what this helper and make say goes to files only
+# root can reach, shown when it ends. Written straight to the caller, it would
+# stop the install half-way when the reader is gone: a closed terminal ends the
+# caller's log, and the next line written gets SIGPIPE.
+held_output=
+hold_output() {
+	held_output=$(mktemp -d) || {
+		held_output=
+		return 0
+	}
+	exec 5>&1 6>&2 >"$held_output/out" 2>"$held_output/err"
+}
+show_held_output() {
+	[[ -n $held_output ]] || return 0
+	exec >&5 2>&6 5>&- 6>&-
+	# cat, not this shell, takes the SIGPIPE of a reader that is gone.
+	cat -- "$held_output/out" || :
+	cat -- "$held_output/err" >&2 || :
+	rm -rf -- "$held_output"
+	held_output=
 }
 
 # BEGIN dwm-trust.sh -- a verbatim copy of scripts/dwm-trust.sh's functions. A
@@ -126,7 +192,7 @@ log_outcome() {
 	printf '%s\t%s\t%s\t%s\t%s\n' \
 		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$verb" "$version" "$target" "$outcome" |
 		runuser -u "$invoking_user" -- sh -c \
-			'umask 077 && mkdir -p -- "${1%/*}" && cat >>"$1"' sh "$log_file" 2>/dev/null || :
+			'umask 077 && mkdir -p -- "${1%/*}" && cat >>"$1"' sh "$log_file" >/dev/null 2>&1 5>&- 6>&- 8>&- || :
 }
 
 [[ $EUID == 0 ]] || die "this helper must run as root"
@@ -231,10 +297,14 @@ set_backups_keep() { # COUNT
 	system_backups_keep=$((10#$1))
 }
 
-# One install or restore at a time, whoever started it (#627). Held until this
-# helper ends.
+# One update or rollback at a time, whichever account started it (#627). Held
+# until this helper ends. Only root can open the file, and what runs as another
+# user is started without it (8>&-), so no other process can hold the lock.
 lock_install() {
-	exec 8>/run/lyona-update.lock || die "could not open the update lock"
+	if ! (umask 077 && : >>/run/lyona-update.lock) || ! chmod 0600 /run/lyona-update.lock ||
+		! exec 8>>/run/lyona-update.lock; then
+		die "could not open the update lock"
+	fi
 	flock -n 8 || die "another lyona update or rollback is running; try again when it has finished"
 }
 
@@ -264,6 +334,8 @@ prepare_system_backups_root() {
 tree_make_values() {
 	local tree=$1 expr=$2
 	"$make_path" -s -C "$tree" --no-print-directory \
+		PREFIX="$install_prefix" MANPREFIX="$install_manprefix" \
+		DATADIR="$install_datadir" XSESSIONSDIR="$install_xsessionsdir" \
 		--eval="lyona-root-print: ; @printf '%s\\n' $expr" lyona-root-print
 }
 
@@ -327,12 +399,12 @@ build_dwm_unprivileged() {
 	fi
 	if ! env -i PATH=/usr/bin:/bin HOME=/nonexistent LANG=C.UTF-8 \
 		"$setpriv_path" --reuid="$build_user" --regid="$build_user" --clear-groups --no-new-privs \
-		"$make_path" -C "$build" dwm; then
+		"$make_path" -C "$build" dwm 8>&-; then
 		rm -rf -- "$build"
 		die "failed to build dwm for the verified release"
 	fi
 	for file in dwm.o dwm; do
-		if ! runuser -u "$build_user" -- cat -- "$build/$file" | cat >"$tree/$file"; then
+		if ! runuser -u "$build_user" -- cat -- "$build/$file" 8>&- | cat >"$tree/$file"; then
 			rm -rf -- "$build"
 			die "could not read the built $file back"
 		fi
@@ -357,12 +429,18 @@ prune_system_backups() {
 	done < <(find "$system_backups_root" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r)
 }
 
+# What a restore that failed twice left (undo_restore below): the only copy of
+# the files it could not put back, until an install or a restore succeeds.
+prune_undo_copies() {
+	find "$system_backups_root" -mindepth 1 -maxdepth 1 -type d -name '.undo.*' -exec rm -rf -- {} + || :
+}
+
 # Back up the managed system files that installing TREE is about to replace.
 # The file list comes from TREE's Makefile (the lists install-system installs
 # from); the contents come from the live system, read by root.
 backup_system_files() {
 	local tree=$1 id=$2 dir name path out
-	local -a names retired helpers themes policies palettes
+	local -a names retired helpers themes policies palettes system_files=()
 	valid_backup_id "$id" || die "malformed backup id: $id"
 	prepare_system_backups_root ||
 		die "$system_backups_root is not a private root-owned directory; refusing to back up into it"
@@ -403,6 +481,20 @@ backup_system_files() {
 			"$tree/config/themes.toml" 2>/dev/null)
 	fi
 	((${#names[@]} > 1)) || die "the new release reported no installed commands"
+	# The single files it installs outside the lists above. A release before
+	# 2027.01.0 has no such variable; the names at the top of this helper are its.
+	# shellcheck disable=SC2016
+	out=$(tree_make_values "$tree" '$(SYSTEM_FILES)') || out=''
+	while IFS= read -r path; do
+		path=${path#/}
+		[[ -n $path ]] || continue
+		if managed_system_file "$path"; then
+			system_files+=("$path")
+		else
+			printf 'lyona-update-root: a rollback will not cover /%s, which the new release names in an unknown place\n' "$path" >&2
+		fi
+	done < <(awk 'NF' <<<"$out")
+	add_shipped_files "$tree/config/shipped-files"
 
 	mkdir -m 0700 -- "$dir" || die "could not create the system backup directory"
 
@@ -446,8 +538,8 @@ backup_system_files() {
 			"$avahi_dropin_rel" "$avahi_path_rel" "$avahi_service_rel" \
 			"$sysusers_rel" "${autorandr_hooks_rel[@]}" \
 			"$appimage_entry_rel" "$grub_theme_rel" \
-			etc/lyona-release
-	} | while IFS= read -r path; do
+			"${system_files[@]}" etc/lyona-release
+	} | awk '!seen[$0]++' | while IFS= read -r path; do
 		[[ $path != */../* && $path != ../* && -n ${path##*/} ]] || continue
 		if [[ -e /$path || -L /$path ]]; then
 			printf '%s\n' "$path"
@@ -600,7 +692,7 @@ install-system | install-unverified | install-downgrade)
 		# can never make root read a file the user could not read themselves.
 		# Written by root's own cat, here and below: the user's process never holds
 		# root's copy open, which could then change after it was checked.
-		runuser -u "$invoking_user" -- cat -- "$tarball_path" | cat >"$verified_tarball" ||
+		runuser -u "$invoking_user" -- cat -- "$tarball_path" 8>&- | cat >"$verified_tarball" ||
 			die "could not read the tarball as the invoking user"
 		actual_sha256=$(sha256sum -- "$verified_tarball" | awk '{ print $1 }')
 		# The expected digest comes from the invoking user's side, so a match only
@@ -610,7 +702,7 @@ install-system | install-unverified | install-downgrade)
 		[[ ${actual_sha256,,} == "${expected_sha256,,}" ]] ||
 			die "tarball checksum does not match the expected release digest; refusing to install"
 		if [[ $install_mode != install-unverified ]]; then
-			runuser -u "$invoking_user" -- cat -- "$bundle_path" | cat >"$verified_bundle" ||
+			runuser -u "$invoking_user" -- cat -- "$bundle_path" 8>&- | cat >"$verified_bundle" ||
 				die "could not read the signature bundle as the invoking user"
 			verify_release_signature "$verified_tarball" "$verified_bundle"
 		fi
@@ -643,7 +735,7 @@ install-system | install-unverified | install-downgrade)
 		fi
 
 		if [[ $config_h_path != - ]]; then
-			runuser -u "$invoking_user" -- cat -- "$config_h_path" | cat >"$verified_dir/config.h" ||
+			runuser -u "$invoking_user" -- cat -- "$config_h_path" 8>&- | cat >"$verified_dir/config.h" ||
 				die "could not read config.h as the invoking user"
 		fi
 
@@ -678,6 +770,8 @@ install-system | install-unverified | install-downgrade)
 		# Ctrl-C or a closed terminal from here on would leave two releases
 		# mixed (#627): the copy takes seconds, so it is finished first.
 		trap '' HUP INT TERM
+		trap 'show_held_output; rm -rf "$verified_dir" "$verified_tarball" "$verified_bundle" "$verified_home"' EXIT
+		hold_output
 		backup_system_files "$verified_dir" "$backup_id"
 
 		# Into the locations this helper was installed for, so an update never
@@ -692,8 +786,8 @@ install-system | install-unverified | install-downgrade)
 			OWNER="$invoking_user"; then
 			log_outcome "$install_mode" "$requested_version" "$verified_dir" failed
 			die_part_way "install-system stopped part-way; the live install may now mix $requested_version with the release installed before. Its system files were backed up first as $backup_id: run lyona-update rollback to restore them"
-
 		fi
+		prune_undo_copies
 		log_outcome "$install_mode" "$requested_version" "$tarball_path" succeeded
 		;;
 	*)
@@ -732,6 +826,8 @@ restore-system)
 		die "$system_backups_root is missing or not a private root-owned directory; nothing to restore"
 	lock_install
 	backup_dir=$system_backups_root/$backup_id
+	# The installed release's own list.
+	add_shipped_files "$install_prefix/share/lyona/shipped-files"
 	root_private_dir "$backup_dir" ||
 		die "no system backup was kept for $backup_id (backups made before system backups moved to $system_backups_root cannot restore system files)"
 	system_archive=$backup_dir/system-files.tar
@@ -766,6 +862,13 @@ restore-system)
 	backup_manifest=$backup_dir/manifest
 	[[ -f $backup_manifest && ! -L $backup_manifest && $(stat -c %u -- "$backup_manifest") == 0 ]] ||
 		die "the system backup $backup_id has no root-owned manifest"
+	# And the login screen and boot files the release it was taken for named: the
+	# installed list is still the older one when that release's install failed.
+	while IFS= read -r shipped_path; do
+		shipped_system_file "$shipped_path" || continue
+		managed_system_file "$shipped_path" || listed_in "$shipped_path" "${shipped_files_rel[@]}" ||
+			shipped_files_rel+=("$shipped_path")
+	done <"$backup_manifest"
 	in_manifest() {
 		local member=${1%/} entry
 		while IFS= read -r entry; do
@@ -802,11 +905,10 @@ restore-system)
 			"$avahi_dropin_rel" | "$avahi_path_rel" | "$avahi_service_rel") ;;
 			"$upgrade_all_bash_completion_rel" | "$upgrade_all_zsh_completion_rel" | "$upgrade_all_fish_completion_rel") ;;
 			"$sysusers_rel" | "$appimage_entry_rel" | "$grub_theme_rel") ;;
-			etc/xdg/autorandr/*)
-				listed_in "$added_path" "${autorandr_hooks_rel[@]}" ||
+			*)
+				managed_system_file "$added_path" ||
 					die "the added-paths list of $backup_id names a path outside the managed install locations: $added_path"
 				;;
-			*) die "the added-paths list of $backup_id names a path outside the managed install locations: $added_path" ;;
 			esac
 			! in_manifest "$added_path" ||
 				die "the added-paths list of $backup_id names a path the backup holds: $added_path"
@@ -869,7 +971,7 @@ restore-system)
 		"$sysusers_rel" | "$appimage_entry_rel") ;;
 		"$grub_theme_rel" | "$grub_theme_rel/"*) ;;
 		*)
-			listed_in "$member_path" "${autorandr_hooks_rel[@]}" "${shipped_files_rel[@]}" ||
+			managed_system_file "$member_path" || listed_in "$member_path" "${shipped_files_rel[@]}" ||
 				die "backup archive contains a path outside the managed install locations: $member_path"
 			;;
 		esac
@@ -898,7 +1000,7 @@ restore-system)
 	# the shared code of the other.
 	undo_dir=$(mktemp -d "$system_backups_root/.undo.XXXXXX") ||
 		die "could not create a directory for the current system files; nothing was restored"
-	trap 'rm -rf -- "$undo_dir"' EXIT
+	trap 'show_held_output; rm -rf -- "$undo_dir"' EXIT
 	{
 		grep . "$backup_manifest" || :
 		((${#added_paths[@]} == 0)) || printf '%s\n' "${added_paths[@]}"
@@ -924,6 +1026,7 @@ restore-system)
 	}
 	# As in an install, not stopped half-way by Ctrl-C or a closed terminal.
 	trap '' HUP INT TERM
+	hold_output
 
 	# The shared code and defaults are put back whole: files the newer release
 	# added there go, as they would not have existed in the version restored.
@@ -950,7 +1053,7 @@ restore-system)
 		done
 		if ! undo_restore; then
 			# The only copy of what was there: kept, and named.
-			trap - EXIT
+			trap show_held_output EXIT
 			log_outcome restore-system unknown "$backup_id" failed
 			die "restoring the system backup $backup_id failed, and the system files could not all be put back; they are kept in $undo_dir/current.tar. Free some disk space, then run lyona-update rollback again"
 		fi
@@ -961,7 +1064,7 @@ restore-system)
 		rm -rf -- "/${whole_dir:?}.lyona-restore-old"
 	done
 	for exclude in "${restore_excludes[@]}"; do
-		printf 'kept /%s, which was changed since the update\n' "${exclude#--exclude=}"
+		printf 'kept /%s, which was changed since the update\n' "${exclude#--exclude=}" || :
 	done
 	# What the release being rolled back added (#456): gone, as it would not
 	# have existed in the version just restored. Said on stdout, so
@@ -973,10 +1076,10 @@ restore-system)
 		else
 			rm -f -- "/$added_path"
 		fi
-		printf 'removed /%s, which the release rolled back had added\n' "$added_path"
+		printf 'removed /%s, which the release rolled back had added\n' "$added_path" || :
 		# Its folder too, once empty: nothing else of lyona's is in it.
 		case $added_path in
-		"$packagekit_dropin_rel" | "$avahi_dropin_rel") rmdir -- "/${added_path%/*}" 2>/dev/null || : ;;
+		etc/systemd/system/*.d/*) rmdir -- "/${added_path%/*}" 2>/dev/null || : ;;
 		esac
 	done
 	# A backup taken by a helper from before #594 lists lyona-upgrade-all's
@@ -992,7 +1095,7 @@ restore-system)
 		[[ $listed_added == false ]] || continue
 		[[ -f /$completion_rel || -L /$completion_rel ]] || continue
 		rm -f -- "/$completion_rel"
-		printf 'removed /%s, which the release rolled back had added\n' "$completion_rel"
+		printf 'removed /%s, which the release rolled back had added\n' "$completion_rel" || :
 	done
 	# The same for Avahi's host name watch, which no release before #623 had. An
 	# Avahi left running keeps the removed watch until its next start, harmless.
@@ -1001,12 +1104,13 @@ restore-system)
 		[[ -f /$unit_rel && ! -L /$unit_rel ]] || continue
 		rm -f -- "/$unit_rel"
 		[[ $unit_rel != "$avahi_dropin_rel" ]] || rmdir -- "/${unit_rel%/*}" 2>/dev/null || :
-		printf 'removed /%s, which the release rolled back had added\n' "$unit_rel"
+		printf 'removed /%s, which the release rolled back had added\n' "$unit_rel" || :
 	done
 	# systemd reads units that were restored or removed only once reloaded.
 	if [[ -d /run/systemd/system ]]; then
-		systemctl daemon-reload || printf 'lyona-update-root: systemd was not reloaded; run systemctl daemon-reload\n' >&2
+		systemctl daemon-reload || printf 'lyona-update-root: systemd was not reloaded; run systemctl daemon-reload\n' >&2 || :
 	fi
+	prune_undo_copies
 	log_outcome restore-system unknown "$backup_id" succeeded
 	;;
 *)

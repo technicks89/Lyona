@@ -1604,9 +1604,143 @@ for case in 1:gone 4:gone 3:kept 130:kept 143:kept 0:kept; do
 	assert_equals "${case#*:}" "$found" "the backup after exit ${case%%:*}"
 	rm -rf "$work/a-backup"
 done
-# shellcheck disable=SC2016 # the literal text of the script
-assert_equals 1 "$(body_of cmd_apply | grep -c '((privileged_status == 1)) || unused_backup_dir=$')" \
-	'only a refusal leaves the backup unused'
+
+# ── a signal between the two halves of an install ───────────────────────
+# Once the root helper installs it goes on to the end, so the user's half must
+# follow, whatever happens to the terminal. The real lines of cmd_apply, in a
+# process group of their own that gets the signal as a terminal's would. env: a
+# test run in the background starts with SIGINT ignored, which bash cannot undo.
+{
+	printf 'warn() { printf "%%s\\n" "$*" >&2; }\ndie() { warn "$*"; exit 1; }\n'
+	extract_function defer_signals
+	cat <<'EOF'
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'printf "%s\n" "${unused_backup_dir:-used}" >"$PROBE/backup"' EXIT
+interrupted=
+status_phase= status_detail= status_target= install_subcommand= tarball= checksum= requested_version=2 config_h_arg=
+backup_id=1 bundle_path= keep_backups=5 staging_dir=/staged config_home= data_home= state_home=
+unused_backup_dir=unused signature_verified=true
+# The root helper: it ignores the signals from when it writes, or was still
+# building when one ended it.
+run_privileged() {
+	case $PROBE_WHEN in
+	install) bash -c 'trap "" HUP INT TERM; kill -s "$1" 0; sleep 0.2; echo system >>"$PROBE/log"' bash "$PROBE_SIGNAL" ;;
+	build) bash -c 'kill -s "$1" 0; sleep 5' bash "$PROBE_SIGNAL" ;;
+	*) echo system >>"$PROBE/log" ;;
+	esac
+}
+EOF
+	body_of cmd_apply | sed -n "/^\tdefer_signals\$/,/^\ttrap 'exit 143' TERM\$/p"
+	# shellcheck disable=SC2016 # expanded by the probe
+	printf 'echo finished >>"$PROBE/log"\n'
+} >"$work/signal-probe.sh"
+mkdir -p "$work/signal-bin"
+cat >"$work/signal-bin/make" <<'EOF'
+#!/bin/sh
+[ "$PROBE_WHEN" != user ] || { kill -s "$PROBE_SIGNAL" -- "-$PROBE_GROUP"; sleep 0.2; }
+echo user >>"$PROBE/log"
+EOF
+chmod +x "$work/signal-bin/make"
+for when in install user; do
+	for signal in HUP INT TERM; do
+		rm -f "$work/log"
+		status=0
+		# shellcheck disable=SC2016 # expanded by the inner bash
+		PATH="$work/signal-bin:$PATH" PROBE="$work" PROBE_WHEN=$when PROBE_SIGNAL=$signal \
+			env --default-signal=HUP,INT,TERM setsid -w bash -c 'export PROBE_GROUP=$$; . "$1"' bash "$work/signal-probe.sh" 2>"$work/err" || status=$?
+		assert_equals 0 "$status" "an update that got SIG$signal during the $when half"
+		assert_equals 'system user finished' "$(tr '\n' ' ' <"$work/log" | sed 's/ $//')" "what ran after SIG$signal during the $when half"
+		assert_equals used "$(cat "$work/backup")" 'the backup of an install that was made'
+	done
+done
+rm -f "$work/log"
+status=0
+# shellcheck disable=SC2016 # expanded by the inner bash
+PATH="$work/signal-bin:$PATH" PROBE="$work" PROBE_WHEN=build PROBE_SIGNAL=INT \
+	env --default-signal=HUP,INT,TERM setsid -w bash -c 'export PROBE_GROUP=$$; . "$1"' bash "$work/signal-probe.sh" 2>"$work/err" || status=$?
+assert_equals 1 "$status" 'an update interrupted before it installed'
+assert_contains "$work/err" 'interrupted before anything was installed'
+assert_equals unused "$(cat "$work/backup")" 'the backup of an install that was never made'
+[ ! -e "$work/log" ] || fail 'an update interrupted before it installed went on'
+
+# The log outlives the terminal: with tee gone, the next line would end the run.
+{
+	extract_function start_operation_log
+	cat <<'EOF'
+self=lyona-update
+log_file=$PROBE/logged/update.log
+trap : HUP INT TERM
+start_operation_log apply
+printf 'before\n'
+sleep 0.2
+kill -s "$PROBE_SIGNAL" 0
+sleep 0.2
+printf 'after\n'
+printf 'after on stderr\n' >&2
+echo survived >"$PROBE/survived"
+EOF
+} >"$work/log-probe.sh"
+for signal in HUP INT TERM; do
+	rm -rf "$work/logged" "$work/survived"
+	PROBE="$work" PROBE_SIGNAL=$signal env --default-signal=HUP,INT,TERM setsid -w bash "$work/log-probe.sh" 2>&1 | true
+	tries=0
+	until [ -e "$work/survived" ] && grep -Fxq 'after on stderr' "$work/logged/update.log" 2>/dev/null; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 100 ] || fail "the run ended with its log after SIG$signal and a reader that was gone"
+		sleep 0.05
+	done
+	assert_line "$work/logged/update.log" after
+done
+
+# ── rollback: key bindings an update had moved ──────────────────────────
+{
+	printf 'warn() { printf "%%s\\n" "$*" >&2; }\n'
+	extract_function revert_hotkeys
+} >"$work/revert.sh"
+revert() { # FILE RESTORED NEWER
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	bash -c '. "$1"; revert_hotkeys "$2" "$3" <"$4"' bash "$work/revert.sh" "$1" "$2" "$3" 2>"$work/err"
+}
+mkdir -p "$work/keys"
+newer_keys=$repo/config/hotkeys.toml
+migration=$(sed -n '/^# After 2026.12.0:/,$p' "$repo/scripts/hotkeys-migrations")
+old_suspend=$(printf '%s\n' "$migration" | sed -n 's/^- //p' | head -n1)
+new_suspend=$(printf '%s\n' "$migration" | sed -n 's/^+ //p' | head -n1)
+lock_key=$(printf '%s\n' "$migration" | sed -n 's/^+? //p' | head -n1)
+[ -n "$old_suspend" ] && [ -n "$new_suspend" ] && [ -n "$lock_key" ] || fail 'the Suspend migration was not found'
+for line in "$new_suspend" "$lock_key"; do
+	grep -Fxq -- "$line" "$newer_keys" || fail 'the shipped hotkeys.toml does not have the migrated lines'
+done
+# The release before: the old Suspend line, no lock key.
+awk -v old="$old_suspend" -v new="$new_suspend" -v lock="$lock_key" '$0 == lock { next } $0 == new { print old; next } { print }' \
+	"$newer_keys" >"$work/keys/restored.toml"
+own_line='    { mod="SUPER",            key="z",       desc="Mine",                    func="spawn",       exec=["mine"] },'
+awk -v own="$own_line" '/key="F1"/ && !done { print own; done = 1 } { print }' "$work/keys/restored.toml" >"$work/keys/before.toml"
+awk -v own="$own_line" '/key="F1"/ && !done { print own; done = 1 } { print }' "$newer_keys" >"$work/keys/user.toml"
+chmod 600 "$work/keys/user.toml"
+revert "$work/keys/user.toml" "$work/keys/restored.toml" "$newer_keys" || fail 'the key bindings were not put back'
+cmp "$work/keys/before.toml" "$work/keys/user.toml" || fail 'the key bindings after a rollback are not the ones before the update'
+assert_equals 600 "$(stat -c %a "$work/keys/user.toml")" 'the mode of hotkeys.toml after a rollback'
+set -- "$work"/keys/user.toml.bak.*
+[ -f "$1" ] || fail 'the rollback kept no copy of hotkeys.toml'
+rm -f "$@"
+# Changed by the user, or already the restored release's: left alone.
+printf '%s\n' "$lock_key" | sed 's/Lock the screen/Lock it/' >>"$work/keys/user.toml"
+cp "$work/keys/user.toml" "$work/keys/expected.toml"
+revert "$work/keys/user.toml" "$work/keys/restored.toml" "$newer_keys" || fail 'a hotkeys.toml with nothing to put back failed'
+cmp "$work/keys/expected.toml" "$work/keys/user.toml" || fail 'a line the user changed was put back'
+set -- "$work"/keys/user.toml.bak.*
+[ ! -e "$1" ] || fail 'a hotkeys.toml with nothing to put back was backed up'
+revert "$work/keys/user.toml" "$work/keys/missing.toml" "$newer_keys" || fail 'a restored release without its defaults failed the rollback'
+# The rollback reads the newer defaults before the restore replaces them.
+# shellcheck disable=SC2016 # the helper's own source text
+keys_line=$(line_of 'newer_hotkeys=$(cat')
+[ -n "$keys_line" ] && [ "$keys_line" -lt "$privileged_line" ] || fail 'rollback reads the newer key bindings after they are replaced'
+# shellcheck disable=SC2016 # the helper's own source text
+revert_line=$(line_of 'revert_hotkeys "$config_home')
+[ -n "$revert_line" ] && [ "$revert_line" -gt "$privileged_line" ] || fail 'rollback does not put the key bindings back'
 # shellcheck disable=SC2016
 body_of cmd_apply | grep -Fq '((privileged_status < 128)) || privileged_status=3' ||
 	fail 'an install ended by a signal is reported as untouched'

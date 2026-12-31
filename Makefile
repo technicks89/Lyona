@@ -266,7 +266,8 @@ PACKAGEKIT_DROPIN_DIR = /etc/systemd/system/packagekit.service.d
 PACKAGEKIT_DROPIN_NAME = lyona-architectures.conf
 # Avahi reads the host name only when it starts: while it runs, a path unit
 # restarts it on a change (#623). The drop-in starts the watch with Avahi, so
-# there is nothing to enable. lyona-update-root names the same three files.
+# there is nothing to enable. lyona-update-root names them too, for
+# a release tree without SYSTEM_FILES below.
 AVAHI_HOSTNAME_UNITS = lyona-avahi-hostname.path lyona-avahi-hostname.service
 AVAHI_DROPIN = config/systemd/avahi-daemon-lyona-hostname.conf
 AVAHI_DROPIN_DIR = /etc/systemd/system/avahi-daemon.service.d
@@ -328,6 +329,21 @@ UPGRADE_ALL_FISH_COMPLETION = ${DATADIR}/fish/vendor_completions.d/lyona-upgrade
 UPGRADE_ALL_COMPLETIONS = ${UPGRADE_ALL_BASH_COMPLETION} ${UPGRADE_ALL_ZSH_COMPLETION} ${UPGRADE_ALL_FISH_COMPLETION}
 UPGRADE_ALL_CXXFLAGS ?= ${OPTIMISATIONS} -std=c++20 -Wall -Wextra -pedantic \
 	-Wformat -Wformat-security -fstack-protector-strong -fPIE
+
+# The single files and folders install-system puts outside its lists above and
+# outside PREFIX's own lyona folders: what the root helper already on a system
+# backs up before it installs this release, and a rollback restores or removes
+# (the release-tree contract, SPEC.md). It takes only names of lyona's own in
+# the folders managed_system_file (scripts/lyona-update-root) knows.
+SYSTEM_FILES = ${SYSUSERS_DIR}/lyona-update.conf \
+	${PACKAGEKIT_DROPIN_DIR}/${PACKAGEKIT_DROPIN_NAME} \
+	${AVAHI_DROPIN_DIR}/${AVAHI_DROPIN_NAME} \
+	$(addprefix /etc/systemd/system/,${AVAHI_HOSTNAME_UNITS}) \
+	$(foreach phase,preswitch postswitch,$(addprefix ${AUTORANDR_HOOK_DIR}/${phase}.d/,${AUTORANDR_HOOKS})) \
+	$(addprefix ${AUTORANDR_HOOK_DIR}/block.d/,${AUTORANDR_BLOCK_HOOKS}) \
+	${DATADIR}/applications/lyona-appimage.desktop \
+	${DATADIR}/grub/themes/${GRUB_THEME_NAME} \
+	${UPGRADE_ALL_COMPLETIONS} ${MANPREFIX}/man1/lyona-upgrade-all.1
 
 all: dwm ${THUMB} ${TOML_TOOL} ${XWATCH} ${CLIPBOARD} upgrade-all-if-headers
 
@@ -674,7 +690,9 @@ stamp-system:
 
 install-gtk-themes:
 	@echo "==> Generating GTK themes from the palettes..."
-	mkdir -p "${DESTDIR}${DATADIR}/themes"
+	@# These three targets write for every account, whatever the umask: cp and
+	@# mkdir follow it, where install sets the mode itself.
+	umask 022 && mkdir -p "${DESTDIR}${DATADIR}/themes"
 	scripts/lyona-gtk-theme generate-all config/themes.toml \
 		"${DESTDIR}${DATADIR}/themes"
 
@@ -683,12 +701,13 @@ install-cursors:
 	rm -rf \
 		"${DESTDIR}${DATADIR}/icons/${CAPITAINE_DARK_THEME}" \
 		"${DESTDIR}${DATADIR}/icons/${CAPITAINE_LIGHT_THEME}"
-	mkdir -p "${DESTDIR}${DATADIR}/icons"
+	umask 022 && mkdir -p "${DESTDIR}${DATADIR}/icons"
 	@# --no-preserve=ownership: run as root, cp -a would keep the building user's
-	@# ownership, leaving system cursor themes that user could rewrite.
-	cp -a --no-preserve=ownership "assets/cursors/${CAPITAINE_DARK_THEME}" \
+	@# ownership, leaving system cursor themes that user could rewrite. Nor the
+	@# mode of a checkout made under a strict umask.
+	umask 022 && cp -a --no-preserve=ownership,mode "assets/cursors/${CAPITAINE_DARK_THEME}" \
 		"${DESTDIR}${DATADIR}/icons/"
-	cp -a --no-preserve=ownership "assets/cursors/${CAPITAINE_LIGHT_THEME}" \
+	umask 022 && cp -a --no-preserve=ownership,mode "assets/cursors/${CAPITAINE_LIGHT_THEME}" \
 		"${DESTDIR}${DATADIR}/icons/"
 	install -Dm644 assets/cursors/COPYING \
 		"${DESTDIR}${CAPITAINE_LICENSE_DIR}/COPYING"
@@ -698,10 +717,10 @@ install-cursors:
 install-grub-theme:
 	@echo "==> Installing the ${GRUB_THEME_NAME} GRUB theme..."
 	rm -rf "${DESTDIR}${DATADIR}/grub/themes/${GRUB_THEME_NAME}"
-	mkdir -p "${DESTDIR}${DATADIR}/grub/themes"
+	umask 022 && mkdir -p "${DESTDIR}${DATADIR}/grub/themes"
 	@# --no-preserve=ownership because GRUB parses theme.txt as root at boot,
 	@# so it must not stay owned by the user who ran the build.
-	cp -a --no-preserve=ownership "assets/grub/${GRUB_THEME_NAME}" \
+	umask 022 && cp -a --no-preserve=ownership,mode "assets/grub/${GRUB_THEME_NAME}" \
 		"${DESTDIR}${DATADIR}/grub/themes/"
 	install -Dm644 assets/grub/LICENSE \
 		"${DESTDIR}${GRUB_THEME_LICENSE_DIR}/LICENSE"
