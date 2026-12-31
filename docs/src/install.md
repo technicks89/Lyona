@@ -380,7 +380,8 @@ The installer separately asks before enabling the `multilib` repository for
 Steam, Gamescope, GameMode, and MangoHud. Declining skips the gaming subset
 without affecting other full-profile extras.
 
-The script requires `ID=arch` before handling dependency installation, font
+The script requires `ID=arch`, or `ID=archarm` on aarch64 (Arch Linux ARM),
+before handling dependency installation, font
 copying, display-manager integration, or config placement. Every other
 operating-system identity is rejected before changes are made.
 Existing user configuration and `.xinitrc` files are preserved. Upgrades remove
@@ -924,7 +925,8 @@ Every one of those is printed as it happens. Replaced lines are commented out
 rather than deleted, so the previous values stay readable in the file next to
 the backup.
 
-The lyona image's own installs boot with GRUB, so they get the theme. Machines
+Installs made from the x86_64 and aarch64 installer images boot with GRUB, so
+they get the theme; the Raspberry Pi image does not use GRUB. Machines
 that do not boot with GRUB are reported and left completely alone. A theme step
 that fails does not fail the install.
 
@@ -944,6 +946,30 @@ lyona-grub-theme remove    # back to the default GRUB appearance, entries and na
 The theme is vendored from
 [ChrisTitusTech/bootloader-themes](https://github.com/ChrisTitusTech/bootloader-themes)
 (MIT) so it is available during an offline install.
+
+## Uninstall
+
+First undo what changed files outside Lyona, while its commands are still
+there:
+
+```sh
+lyona-grub-theme remove            # if this machine boots with GRUB
+sudo lyona-x-server use xorg       # only if you want Xorg back
+```
+
+Turn off any use of a fingerprint in **Settings > Fingerprint** too. Then, from a
+checkout of the installed release:
+
+```sh
+sudo make uninstall
+```
+
+It removes dwm, Lyona's commands and system files, and the session from the
+login screen, so have another session installed or be ready to use a text
+console. These stay, for you to remove if you want them gone: your settings in
+`~/.config/lyona` and the shell files in your home folder, the update backups in
+`~/.local/state/lyona`, the packages and repositories the installer added, the
+services it enabled, and the `lyona-build` account.
 
 ## Starting the session
 

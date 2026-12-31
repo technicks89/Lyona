@@ -24,9 +24,10 @@ If nothing seems to happen, look for that question in the top-right corner;
 closing it cancels.
 
 Opening an AppImage uses `lyona-appimage`. If it says the file is not an
-AppImage it can read, the file is unsupported or unreadable: not a type-2 x86
+AppImage it can read, the file is unsupported or unreadable: not a type-2
 AppImage (very old type-1 ones are not supported), or damaged or truncated, for
-example by an interrupted download. Run it from a terminal to see why it
+example by an interrupted download. It must also be built for your machine's
+processor (x86_64 or aarch64). Run it from a terminal to see why it
 stopped:
 
 ```sh

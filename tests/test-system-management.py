@@ -14572,5 +14572,43 @@ class ArmCpuModelTests(unittest.TestCase):
         self.assertEqual(run({}), None)
 
 
+def run_side_by_side(jobs):
+    """Each test class in a process of its own, JOBS at a time (#631).
+
+    Most of the time goes on waiting for deadlines, so this takes about a
+    quarter of it with four.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    names = [name for name, value in globals().items()
+             if isinstance(value, type) and issubclass(value, unittest.TestCase)]
+    # First the ones that wait longest, so that none is left running alone.
+    slow = ("RegionalMutationTests", "HardwareReadTests", "RegionalReadTests", "FirewallUnitReadTests",
+            "RepositoryReadTests")
+    names.sort(key=lambda name: slow.index(name) if name in slow else len(slow))
+
+    def run(name):
+        return name, subprocess.run([sys.executable, __file__, name], stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, errors="replace")
+
+    count = 0
+    failed = []
+    with ThreadPoolExecutor(max(1, min(jobs, os.cpu_count() or 1))) as pool:
+        for name, result in pool.map(run, names):
+            ran = re.search(r"^Ran ([0-9]+) tests? in ", result.stdout, re.MULTILINE)
+            count += int(ran.group(1)) if ran else 0
+            if result.returncode != 0 or not ran or ran.group(1) == "0":
+                failed.append(name)
+            if name in failed or "skipped=" in result.stdout:
+                print(f"== {name}\n{result.stdout}", flush=True)
+    expected = unittest.defaultTestLoader.loadTestsFromModule(sys.modules["__main__"]).countTestCases()
+    if count != expected:
+        failed.append(f"{count} of {expected} tests ran")
+    print(f"Ran {count} tests in {len(names)} classes: " + (f"FAILED ({', '.join(failed)})" if failed else "OK"))
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--jobs":
+        sys.exit(run_side_by_side(int(sys.argv[2])))
     unittest.main()

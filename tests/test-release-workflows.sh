@@ -50,7 +50,11 @@ assert promote[True]["workflow_dispatch"]["inputs"]["tag"]["required"] is True, 
 assert build["permissions"]["contents"] == "read", build["permissions"]
 assert promote["permissions"]["contents"] == "write"
 jobs = build["jobs"]
-assert list(jobs) == ["authorize", "build-iso", "build-aarch64-iso", "build-rpi-image", "sign", "release"], list(jobs)
+assert list(jobs) == ["authorize", "full-suite-passed", "build-iso", "build-aarch64-iso", "build-rpi-image", "sign", "release"], list(jobs)
+# A green full suite first (#631), with a token that only reads.
+fs = jobs["full-suite-passed"]
+assert fs["needs"] == "authorize" and fs["permissions"] == {"contents": "read", "actions": "read"}, fs
+assert fs["steps"][-1]["run"] == 'scripts/ci-suite-passed.sh "$GITHUB_SHA"', fs["steps"]
 bi, sg, rl = jobs["build-iso"], jobs["sign"], jobs["release"]
 steps = [s.get("name") for s in bi["steps"]]
 # The build runs the repository's code and freshly synced packages: a
@@ -123,7 +127,7 @@ assert bi["container"]["image"] == rl["container"]["image"], "the two jobs use d
 # their work waits for it.
 for wf in (build, promote):
     assert "authorize" in wf["jobs"], wf["jobs"].keys()
-assert build["jobs"]["build-iso"]["needs"] == "authorize"
+assert build["jobs"]["build-iso"]["needs"] == ["authorize", "full-suite-passed"]
 assert build["jobs"]["release"]["needs"] == builds + ["sign"]
 assert promote["jobs"]["promote"]["needs"] == "authorize"
 # The tag is created with the release environment's admin token, and only in

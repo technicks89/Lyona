@@ -45,7 +45,8 @@ All `dwm-screenshot` capture modes omit the mouse cursor.
 `maim` region captures start selection immediately without a monitor chooser.
 The active-monitor shortcut uses the monitor under the pointer. Clipboard
 captures are PNG selections owned by `xclip`, while captures saved to disk use
-JPEG. The lightweight capture flow intentionally has no annotation toolbar.
+JPEG in the `Screenshots` folder of your Pictures folder, normally
+`~/Pictures/Screenshots`. The lightweight capture flow intentionally has no annotation toolbar.
 
 ## Applications and Web Apps
 

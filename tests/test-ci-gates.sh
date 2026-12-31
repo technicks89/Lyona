@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# What stops a run or a release that would only look green (#631):
+# - scripts/ci-skips.sh fails on a skipped test that tests/allowed-skips does
+#   not name;
+# - scripts/ci-suite-passed.sh, before a release, wants every job of the full
+#   suite green for the same files;
+# - scripts/ci-archlinuxarm-image.sh refuses a root filesystem signed too long
+#   ago.
+# With stubs for gh, curl, gpg and docker: no network, no container.
+
+# shellcheck source=tests/lib.sh
+. "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
+make_workspace
+mkdir -p "$work/bin"
+
+# ── skips ─────────────────────────────────────────────────────────────────
+skips=$repo/scripts/ci-skips.sh
+kak='the real Kakoune case (kak is not installed)'
+arm='shellcheck is not packaged for aarch64; the x86_64 job runs it'
+printf '%s\n' "SKIP: $kak" 'Something: PASS' >"$work/fine.log"
+printf 'test-x: SKIP: Xvfb is unavailable\n' >"$work/bad.log"
+printf 'Ran 9 tests in 1s\n\nOK (skipped=2)\n' >"$work/python.log"
+printf 'printf "SKIP: quoted"\nLYONA_SKIP=1\nOK\n' >"$work/none.log"
+[[ $("$skips" list "$work/bad.log" "$work/python.log") == $'2 Python test case(s)\nXvfb is unavailable' ]] ||
+	fail "the skips were listed as: $("$skips" list "$work/bad.log" "$work/python.log")"
+[[ -z $("$skips" list "$work/none.log") ]] || fail 'a line that is no skip was listed'
+"$skips" check x86_64 "$work/fine.log" >/dev/null || fail 'an allowed skip was refused'
+"$skips" check aarch64 "$work/none.log" || fail 'a log without skips was refused'
+for log in bad python; do
+	if "$skips" check x86_64 "$work/$log.log" >"$work/out" 2>&1; then fail "the skips of $log.log passed"; fi
+	grep -Fq 'not in tests/allowed-skips for x86_64' "$work/out" || fail "the refusal says: $(cat "$work/out")"
+done
+printf 'SKIP: %s\n' "$arm" >"$work/arm.log"
+"$skips" check aarch64 "$work/arm.log" >/dev/null || fail "aarch64's own skip was refused"
+if "$skips" check x86_64 "$work/arm.log" >/dev/null 2>&1; then fail "aarch64's skip passed on x86_64"; fi
+# The command's own failure, a refused skip, and a clean run.
+status=0
+"$skips" run x86_64 "$work/run.log" sh -c 'echo shown; exit 3' >"$work/out" 2>&1 || status=$?
+[[ $status == 3 ]] || fail "a command that failed with 3 gave $status"
+for log in out run.log; do
+	grep -Fxq shown "$work/$log" || fail "the command's output is not in $log"
+done
+status=0
+"$skips" run x86_64 "$work/run.log" echo 'SKIP: python tkinter is unavailable' >/dev/null 2>&1 || status=$?
+[[ $status == 1 ]] || fail "a run with a refused skip gave $status"
+"$skips" run x86_64 "$work/run.log" true || fail 'a clean run failed'
+# Each allowed reason is one a test or the Makefile still prints.
+while read -r _ reason; do
+	# shellcheck disable=SC2016 # as the Makefile has it
+	pattern=${reason//aarch64;/'$$(uname -m);'}
+	grep -rFq -e "SKIP: $reason" -e "SKIP: $pattern" "$repo/tests" "$repo/Makefile" --exclude="${0##*/}" ||
+		fail "tests/allowed-skips names a skip nothing prints: $reason"
+done < <(grep -Ev '^(#|$)' "$repo/tests/allowed-skips")
+# Every test that exits 77 says why in that form.
+while IFS= read -r file; do
+	grep -q 'SKIP: ' "$file" || fail "${file#"$repo"/} skips without a SKIP: line"
+done < <(grep -lE 'exit 77|SystemExit\(77\)' "$repo"/tests/*.sh "$repo"/tests/*.py)
+
+# ── the release gate ──────────────────────────────────────────────────────
+# gh api: a commit's tree is the file commit-SHA; the runs are the file runs,
+# and a run's green jobs jobs-ID. A missing file is a failed lookup.
+cat >"$work/bin/gh" <<'STUB'
+#!/bin/sh
+case $2 in
+*/git/commits/*) cat "$STUB_DIR/commit-${2##*/}" ;;
+*/workflows/full-suite.yml/runs*) cat "$STUB_DIR/runs" ;;
+*/actions/runs/*/jobs*)
+	run=${2%/jobs*}
+	cat "$STUB_DIR/jobs-${run##*/}"
+	;;
+*) exit 9 ;;
+esac
+STUB
+chmod +x "$work/bin/gh"
+here=$(printf '1%.0s' {1..40}) branch=$(printf '2%.0s' {1..40}) other=$(printf '3%.0s' {1..40}) gone=$(printf '4%.0s' {1..40})
+passed() { env PATH="$work/bin:$PATH" STUB_DIR="$work" GH_REPO=owner/lyona "$repo/scripts/ci-suite-passed.sh" "${1:-$here}" >"$work/out" 2>&1; }
+echo tree-a >"$work/commit-$here"
+echo tree-a >"$work/commit-$branch"
+echo tree-b >"$work/commit-$other"
+all='make check (xorg)
+make check (xlibre)
+make check (aarch64)
+display helper security (root, disposable container)
+update helper backups (root, disposable container)
+clang build'
+printf '%s\n' "$all" >"$work/jobs-10"
+printf '10 %s\n' "$here" >"$work/runs"
+passed || fail "a green suite at the commit was refused: $(cat "$work/out")"
+printf '10 %s\n' "$gone" "$branch" >"$work/runs"
+passed || fail "a green suite for the same files was refused: $(cat "$work/out")"
+printf '10 %s\n' "$gone" "$other" >"$work/runs"
+if passed; then fail 'a green suite for other files was accepted'; fi
+: >"$work/runs"
+if passed; then fail 'a commit with no suite was accepted'; fi
+grep -Fq 'Full suite (manual)' "$work/out" || fail "the refusal does not say what to run: $(cat "$work/out")"
+# One job missing is refused and named; a second run can supply it.
+printf '%s\n' "$all" | grep -v xlibre >"$work/jobs-10"
+printf '10 %s\n' "$here" >"$work/runs"
+if passed; then fail 'a suite without XLibre was accepted'; fi
+grep -Fq ': make check (xlibre)' "$work/out" || fail "the missing job is not named: $(cat "$work/out")"
+echo 'make check (xlibre)' >"$work/jobs-11"
+printf '%s\n' "11 $branch" "10 $here" >"$work/runs"
+passed || fail "two runs together were refused: $(cat "$work/out")"
+# A lookup that fails is no pass.
+rm "$work/jobs-11"
+if passed; then fail 'a failed job lookup passed'; fi
+rm "$work/runs"
+if passed; then fail 'a failed run lookup passed'; fi
+if passed main; then fail 'a name was accepted as a commit'; fi
+# The jobs it wants are the ones full-suite.yml has.
+workflow=$repo/.github/workflows/full-suite.yml
+while IFS= read -r job; do
+	# shellcheck disable=SC2016 # GitHub's expressions, not the shell's
+	name=$(sed -e 's/make check (x[a-z]*)/make ${{ inputs.target }} (${{ matrix.x_server }})/' \
+		-e 's/make check (aarch64)/make ${{ inputs.target }} (aarch64)/' <<<"$job")
+	grep -Fxq "    name: $name" "$workflow" || fail "full-suite.yml has no job named $job"
+	grep -Fq "\"$job\"" "$repo/scripts/ci-suite-passed.sh" || fail "a release does not wait for $job"
+done <<<"$all"
+
+# ── the Arch Linux ARM root filesystem's age ──────────────────────────────
+cat >"$work/bin/curl" <<'STUB'
+#!/bin/sh
+while [ $# -gt 1 ]; do
+	[ "$1" != -o ] || out=$2
+	shift
+done
+case $out in
+*.md5) printf '%s  %s\n' "$(printf data | md5sum | cut -d' ' -f1)" ArchLinuxARM-aarch64-latest.tar.gz >"$out" ;;
+*) printf data >"$out" ;;
+esac
+STUB
+cat >"$work/bin/gpg" <<'STUB'
+#!/bin/sh
+case "$*" in
+*--verify*) printf '[GNUPG:] VALIDSIG X %s 0 0 4 0 1 10 00 68B3537F39A313B3E574D06777193F152BDBE6A6\n' "$STUB_SIGNED" ;;
+esac
+STUB
+printf '#!/bin/sh\nexit 0\n' >"$work/bin/docker"
+chmod +x "$work/bin/curl" "$work/bin/gpg" "$work/bin/docker"
+image() { # DAYS_AGO [NAME=VALUE]
+	env PATH="$work/bin:$PATH" HOSTTYPE=aarch64 RUNNER_TEMP="$work/runner" STUB_SIGNED="$(date -u -d "$1 days ago" +%F)" \
+		${2:+"$2"} "$repo/scripts/ci-archlinuxarm-image.sh" >"$work/out" 2>&1
+}
+image 300 || fail "a root filesystem signed 300 days ago was refused: $(cat "$work/out")"
+if image 400; then fail 'a root filesystem signed 400 days ago was accepted'; fi
+grep -Fq '400 days ago; the limit is 365' "$work/out" || fail "the refusal says: $(cat "$work/out")"
+image 400 ALARM_MAX_AGE_DAYS=500 || fail "ALARM_MAX_AGE_DAYS did not raise the limit: $(cat "$work/out")"
+if image 1 ALARM_MAX_AGE_DAYS=never; then fail 'a limit that is no number was accepted'; fi
+
+printf 'CI gates: PASS\n'

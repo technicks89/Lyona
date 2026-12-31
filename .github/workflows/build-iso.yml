@@ -29,7 +29,8 @@ name: Build ISO and release
 #
 # The container image is pinned by digest. To update it: docker pull
 # archlinux:base-devel, then docker inspect --format '{{json .RepoDigests}}'
-# archlinux:base-devel, and replace both digests below.
+# archlinux:base-devel, and replace the digest here, in full-suite.yml, in
+# c-cpp.yml and in scripts/ci-env.sh (tests/test-ci-parity.sh compares them).
 #
 # Who can release: only the repository's admins and maintainers (the authorize
 # job). The tag is created with RELEASE_TOKEN, an admin's fine-grained token
@@ -90,8 +91,28 @@ jobs:
             ;;
           esac
 
-  build-iso:
+  # No release without a green full suite for these files (#631), on both X
+  # servers and both architectures.
+  full-suite-passed:
     needs: authorize
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the full suite passed
+        run: scripts/ci-suite-passed.sh "$GITHUB_SHA"
+
+  build-iso:
+    needs: [authorize, full-suite-passed]
     environment: release
     runs-on: ubuntu-latest
     # Read-only: it runs the repository's code and freshly synced packages, so
@@ -103,7 +124,7 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
     timeout-minutes: 90
     container:
-      image: archlinux:base-devel@sha256:996c3a1d6b0d87b01242f6fcd8cfa3ad3eece1a67ab5c8f108e20af1d7b97bdd
+      image: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
       options: --privileged
     # A container job's steps run with sh by default; these use bash's [[ ]],
     # arrays, mapfile and pipefail.
@@ -392,7 +413,7 @@ jobs:
       contents: read
     timeout-minutes: 20
     container:
-      image: archlinux:base-devel@sha256:996c3a1d6b0d87b01242f6fcd8cfa3ad3eece1a67ab5c8f108e20af1d7b97bdd
+      image: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
     defaults:
       run:
         shell: bash

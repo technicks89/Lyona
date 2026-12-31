@@ -493,9 +493,9 @@ without turning Quickshell into an unrestricted administration console.
 
 ## Phase 7: Arch Image and Release Qualification
 
-Status: Active. Pre-release images are published: `2026.08.0-beta.1`, and
-`2026.10.0-beta.3` to `2026.10.0-beta.6`, which the release workflow built and
-signed (decision D-31). Done: an image built on the maintainer's host installed
+Status: Active. Pre-release images are published: `2026.08.0-beta.1`, and from
+`2026.10.0-beta.3` to `2026.12.0`, which the release workflow built and signed
+(decision D-31); since `2026.11.0-beta.1` with the aarch64 images. Done: an image built on the maintainer's host installed
 in a UEFI KVM virtual machine and reached a working desktop (2026-10-03,
 `docs/RELEASING.md`). In the same kind of VM on 2026-10-09, `2026.10.0-beta.6`
 images installed fresh with btrfs and ext4, and an update from `beta.5` to

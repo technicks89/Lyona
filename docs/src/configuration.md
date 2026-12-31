@@ -186,13 +186,12 @@ update.
 
 | Setting | Description |
 |---------|-------------|
-| `fonts[]` | Font family and size used in the bar |
+| `fonts[]` | Font of the title bars dwm draws on floating windows; the panel's font is in **Settings > Appearance** |
 | `tags[]` | Tag names |
 | `layouts[]` | Available layouts (switch with the keys, or the Control Center's layout row) |
 | `mfact`, `nmaster` | Default master area size and count |
 | `refresh_rate` | Match your monitor (default 60; set 120 for high-refresh) |
 | `FLOATSHRINKPCT` | How far a window shrinks when toggled to floating (default 85%) |
-| `ICONSIZE`, `SHOWWINICON` | Window icon size, and whether it is shown |
 | `MODKEY` | The modifier the tag keys in `hotkeys.toml` use: `Mod4Mask` = Super, `Mod1Mask` = Alt |
 
 ---

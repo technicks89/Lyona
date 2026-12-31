@@ -213,8 +213,7 @@ installs. Do not treat a release as qualified on hardware until it has been.
 
 ARM Sprint 2 (`docs/sprints/ARM-SPRINT-2-GENERIC-IMAGE.md`) adds an aarch64
 UEFI medium on Arch Linux ARM. The release workflow builds it with the
-others (ARM5-01), but no release carrying it exists yet (it is first made in
-Lyona, after the merge). Which machines it is supported on, and which are
+others (ARM5-01), and releases carry it since `2026.11.0-beta.1`. Which machines it is supported on, and which are
 experimental, is `SPEC.md` section 4's table. It builds only
 on an aarch64 host, natively (`docs/sprints/ARM64.md` A-3), and needs
 archiso 91 or later, which Arch Linux ARM does not package, so a checkout of
@@ -247,8 +246,8 @@ as on x86_64, with the aarch64 differences in
 and it downloads from Arch Linux ARM's mirrors, not reflector's
 (`docs/evidence/arm2-04-mirrors-keyring.md`). ext4 and btrfs installs from
 it reached a working desktop on three virtual machine configurations on GB10
-(`docs/evidence/arm2-05-generic-image.md`); UTM, Parallels and real hardware
-are untested.
+(`docs/evidence/arm2-05-generic-image.md`), and it is validated on a Dell XPS 13
+9345 (`docs/evidence/arm6-06-xps13-9345.md`); UTM and Parallels are untested.
 
 ### The Raspberry Pi image
 
@@ -256,17 +255,18 @@ ARM Sprint 3 (`docs/sprints/ARM-SPRINT-3-RASPBERRY-PI.md`) adds a ready-to-write
 image for the Raspberry Pi 4 and Pi 5, one image for both (A-5). A Pi has no
 installer: the image is the installed system, without a user, and its first
 boot asks the questions, creates the user and finishes the install for them
-(`rpi/lyona-firstboot.sh`, ARM3-02). It is not released. It was validated
+(`rpi/lyona-firstboot.sh`, ARM3-02). Releases carry it since
+`2026.11.0-beta.1`. It was validated
 on a real Raspberry Pi 4 on 2026-11-04 and 2026-11-05: built on that Pi,
 written to an SD card, through the first boot to a working desktop, with an
 update and a rollback (`docs/evidence/arm3-06-raspberry-pi.md`). It builds
 natively on an aarch64 Arch Linux ARM host as root. The first builds ran in
 the privileged `lyona-archlinuxarm` container on GB10, which is no longer
-available (2026-10-27). Before the merge into Lyona, it builds on the Raspberry
+available (2026-10-27). By hand, it builds on a Raspberry
 Pi 4 (4 GB) running Arch Linux ARM, with about 15 GB free: there, from the
 Pi's own SD card, it took about 1 h 29 min. Run it as a `systemd-run` unit,
-so a dropped SSH session does not stop it. The release build runs on Lyona's
-GitHub arm64 runner after the merge (`docs/sprints/ARM64.md`, End state):
+so a dropped SSH session does not stop it. The release build runs on GitHub's
+arm64 runner:
 
 ```sh
 sudo scripts/build-lyona-rpi-image.sh --output release/
@@ -414,8 +414,13 @@ cannot replace the required boot and first-session VM qualification.
 creates the tag and the release (`release`). The container image is pinned by
 digest: to move to a newer one, `docker pull archlinux:base-devel`, read the
 digest with `docker inspect --format '{{json .RepoDigests}}'
-archlinux:base-devel`, and replace it in both jobs (the workflow test checks
-they match). It is run by hand, from the Actions tab or:
+archlinux:base-devel`, and replace it everywhere it is used: `build-iso.yml`,
+`full-suite.yml`, `c-cpp.yml` and `scripts/ci-env.sh` (`make check-ci-parity`
+checks they match). Before anything is built, the `full-suite-passed` job checks
+that the full suite is green for these files
+(`scripts/ci-suite-passed.sh`): run **Full suite (manual)** with its default
+choices, on the release commit or on the branch it was squash-merged from
+unchanged, and run a job that failed again by itself if need be. It is run by hand, from the Actions tab or:
 
 ```sh
 gh workflow run build-iso.yml -f channel=main -f notes=docs/RELEASE-NOTES-2026.12.0.md

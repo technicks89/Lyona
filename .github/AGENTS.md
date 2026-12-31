@@ -114,9 +114,9 @@ an untested package or installation path.
   architecture, firmware mode, GPU and driver path, and untested hardware in
   release evidence.
 - This image path is best-effort. It has been installed and booted in a
-  QEMU/KVM virtual machine with UEFI firmware (first on 2026-10-03), but not
-  tested on real hardware — do not claim it works on hardware until it has
-  been.
+  QEMU/KVM virtual machine with UEFI firmware (first on 2026-10-03). For real
+  hardware, claim only what `docs/RELEASING.md` (x86_64) and `SPEC.md` section 4
+  (aarch64) record.
 - The aarch64 images are the generic aarch64 ISO (`--arch aarch64`, UEFI
   only, one image for every aarch64 target it covers, picking a Snapdragon X
   laptop's device tree at boot) and the Raspberry Pi image

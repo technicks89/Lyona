@@ -575,8 +575,9 @@ updating and independently verifying the checksum committed here.
 
 Editor configuration must prefer `qml-language-server` for this repository's
 QML files. Zed users should install the QML extension for language registration,
-copy `.zed/settings.example.json` to `.zed/settings.json`, and configure its
-`qml` language server binary to the absolute local path of
+create `.zed/settings.json` with
+`{"lsp": {"qml": {"binary": {"path": "/home/USER/.local/bin/qml-language-server"}}}}`,
+with your user name for `USER`: its path is the absolute local path of
 `qml-language-server`; Zed requires an absolute `lsp.qml.binary.path`. The
 active `.zed/settings.json` file is intentionally local-only because that path
 differs by machine. Other LSP-capable editors should run `qml-language-server`
@@ -672,10 +673,9 @@ The snapshot must provide an overall state and categorized details for:
   package operation; a newer one means a package manager is running (#467).
 
 The dashboard must begin user-readable checks immediately and request a
-privileged read-only scan. It must first use non-interactive `sudo` when the
-session already has cached or `NOPASSWD` authorization; otherwise it must use
-the running polkit agent and trusted installed helper for graphical
-authorization. Denied, cancelled, or unavailable authorization must produce a
+privileged read-only scan, through the running polkit agent and the trusted
+installed helper. It must never use a cached or `NOPASSWD` `sudo` session, which
+would run privileged work without the user's authorization. Denied, cancelled, or unavailable authorization must produce a
 clearly incomplete report rather than prevent the dashboard from opening.
 Journal evidence must be bounded while retaining the total matching count.
 
@@ -703,10 +703,9 @@ process before it removes that one file. Its detail also gives the manual
 `sudo rm` and the `sudo pacman -Syu` to run afterwards. Filesystem repair,
 cleanup, reboot, and unattended package changes are not allowed.
 Only a root-owned, non-writable system installation of the health helper may
-itself be executed through `sudo` or `pkexec`; repository and XDG copies must
-never be elevated. Without an installed helper, the unprivileged copy may use
-non-interactive `sudo` to execute only validated root-owned system commands
-needed for a bounded scan or confirmed repair.
+itself be executed, through `pkexec`; repository and XDG copies must never be
+elevated. Without an installed helper, the privileged scan and the privileged
+repairs are unavailable, and the report says so.
 
 ### 5.10 Desktop Settings Platform
 
@@ -813,7 +812,8 @@ closed early is reported as interrupted, never as success. The terminal tiles
 unless the user chooses to float it, which uses a window class the shipped
 `window-rules.toml` floats. An update never changes a rule in an existing user
 rules file; it only adds, after a backup, the rules for the shell's own windows
-listed in `scripts/window-rules-additions` that no rule of the user's names.
+and the terminal swallowing rules listed in `scripts/window-rules-additions` that
+no rule of the user's names.
 `lyona-update-float` is not among them.
 
 `lyona-upgrade-all` (section 5.12, decision D-37), which replaced Topgrade
@@ -963,7 +963,7 @@ and it has not been tested on real hardware — see `docs/RELEASING.md`.
 step per tool. It is Lyona's own program in C++20 (`lyona-upgrade-all/`),
 written under the clean-room rule in `CONTRIBUTING.md`: nobody reads
 Topgrade's source, and each step names the tool documentation it was written
-from. Since #569 it replaces Topgrade in the install (section 3 step 10).
+from. Since #569 it replaces Topgrade in the install (section 5.5 step 10).
 
 - **Build and install:** `make` (`all`, and `all-root` for an update's root
   helper) builds it, one object per source, with up to one compiler run per
@@ -1473,7 +1473,7 @@ In a real or nested X11 session:
   in a short CPU sample, and no second Quickshell-based shell provider is
   running in the same session.
 - A source-checkout update of a live installation leaves the installed binary,
-  commands, managed Quickshell tree, and user data copy at the same revision.
+  commands and managed Quickshell tree at the same revision.
   After any required dwm session restart, the new executable is active and XDG
   autostart tray clients register with the managed Quickshell tray host.
 - Multi-monitor behavior is tested where suitable hardware or nested displays
@@ -1542,8 +1542,8 @@ A roadmap feature is complete when:
 - Its behavior meets the active roadmap phase and task acceptance criteria.
 - Arch Linux behavior is implemented and runtime validated, or the change is
   explicitly scoped as preparatory work.
-- Installation attempts without `ID=arch` fail clearly before making
-  changes.
+- Installation attempts without `ID=arch`, or `ID=archarm` on aarch64, fail
+  clearly before making changes.
 - Relevant automated and manual validation is recorded.
 - On a development machine running lyona, the checkout has been
   synchronized to the local live installation with
