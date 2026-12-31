@@ -333,7 +333,8 @@ UPGRADE_ALL_CXXFLAGS ?= ${OPTIMISATIONS} -std=c++20 -Wall -Wextra -pedantic \
 # The single files and folders install-system puts outside its lists above and
 # outside PREFIX's own lyona folders: what the root helper already on a system
 # backs up before it installs this release, and a rollback restores or removes
-# (the release-tree contract, SPEC.md). It takes only names of lyona's own in
+# (the release-tree contract, SPEC.md). uninstall removes them, and the check
+# after an update reports one that is missing. The root helper takes only names of lyona's own in
 # the folders managed_system_file (scripts/lyona-update-root) knows.
 SYSTEM_FILES = ${SYSUSERS_DIR}/lyona-update.conf \
 	${PACKAGEKIT_DROPIN_DIR}/${PACKAGEKIT_DROPIN_NAME} \
@@ -879,17 +880,16 @@ uninstall:
 	rm -f ${DESTDIR}${PREFIX}/bin/dwm \
 		${DESTDIR}${PREFIX}/bin/${THUMB} \
 		${DESTDIR}${MANPREFIX}/man1/dwm.1 \
-		${DESTDIR}${MANPREFIX}/man1/lyona-upgrade-all.1 \
-		$(addprefix ${DESTDIR},${UPGRADE_ALL_COMPLETIONS}) \
 		${DESTDIR}${XSESSIONSDIR}/dwm.desktop \
-		${DESTDIR}${DATADIR}/applications/lyona-appimage.desktop \
-		${DESTDIR}${SYSUSERS_DIR}/lyona-update.conf \
 		${DESTDIR}/etc/lyona-release
+	if [ -z "${DESTDIR}" ] && [ -d /run/systemd/system ]; then \
+		systemctl stop lyona-avahi-hostname.path 2>/dev/null || true; \
+	fi
+	for path in ${SYSTEM_FILES}; do rm -rf "${DESTDIR}$$path" || exit 1; done
 	rm -rf \
 		"${DESTDIR}${DATADIR}/icons/${CAPITAINE_DARK_THEME}" \
 		"${DESTDIR}${DATADIR}/icons/${CAPITAINE_LIGHT_THEME}" \
 		"${DESTDIR}${CAPITAINE_LICENSE_DIR}" \
-		"${DESTDIR}${DATADIR}/grub/themes/${GRUB_THEME_NAME}" \
 		"${DESTDIR}${GRUB_THEME_LICENSE_DIR}"
 	@# One directory per palette (GTK_THEME_IDS, read once from the palettes).
 	@# The lyona-build account stays: an account is not a file of this project's.
@@ -911,12 +911,7 @@ uninstall:
 	rm -f ${DESTDIR}${SHARE_DIR}/xdg/picom/picom.conf
 	rm -f ${DESTDIR}${SHARE_DIR}/xdg/tmux/tmux.conf
 	rm -f ${DESTDIR}${SHARE_DIR}/shipped-files
-	for phase in preswitch postswitch; do \
-		for hook in ${AUTORANDR_HOOKS}; do rm -f ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d/$$hook; done; \
-		rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR}/$$phase.d 2>/dev/null || true; \
-	done
-	for hook in ${AUTORANDR_BLOCK_HOOKS}; do rm -f ${DESTDIR}${AUTORANDR_HOOK_DIR}/block.d/$$hook; done
-	-rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR}/block.d 2>/dev/null
+	-rmdir $(foreach phase,preswitch postswitch block,${DESTDIR}${AUTORANDR_HOOK_DIR}/${phase}.d) 2>/dev/null
 	-rmdir ${DESTDIR}${AUTORANDR_HOOK_DIR} 2>/dev/null
 	-rmdir ${DESTDIR}${SHARE_DIR}/config ${DESTDIR}${SHARE_DIR}/xdg/picom ${DESTDIR}${SHARE_DIR}/xdg/tmux \
 		${DESTDIR}${SHARE_DIR}/xdg ${DESTDIR}${SHARE_DIR} 2>/dev/null
@@ -926,14 +921,7 @@ uninstall:
 	for name in $(notdir ${POLKIT_ACTIONS}); do \
 		rm -f ${DESTDIR}${POLKIT_ACTIONS_DIR}/$$name; \
 	done
-	rm -f ${DESTDIR}${PACKAGEKIT_DROPIN_DIR}/${PACKAGEKIT_DROPIN_NAME}
-	-rmdir ${DESTDIR}${PACKAGEKIT_DROPIN_DIR} 2>/dev/null
-	if [ -z "${DESTDIR}" ] && [ -d /run/systemd/system ]; then \
-		systemctl stop lyona-avahi-hostname.path 2>/dev/null || true; \
-	fi
-	for unit in ${AVAHI_HOSTNAME_UNITS}; do rm -f ${DESTDIR}/etc/systemd/system/$$unit; done
-	rm -f ${DESTDIR}${AVAHI_DROPIN_DIR}/${AVAHI_DROPIN_NAME}
-	-rmdir ${DESTDIR}${AVAHI_DROPIN_DIR} 2>/dev/null
+	-rmdir ${DESTDIR}${PACKAGEKIT_DROPIN_DIR} ${DESTDIR}${AVAHI_DROPIN_DIR} 2>/dev/null
 	if [ -z "${DESTDIR}" ] && [ -d /run/systemd/system ]; then \
 		systemctl daemon-reload || true; \
 	fi
@@ -1327,7 +1315,7 @@ check-lyona-appimage:
 		exit "$$status"
 
 # The terminal workspace (#552): install.sh's plan names tmux, and the old
-# Herdr options are accepted and said to do nothing.
+# Herdr options are refused.
 check-terminal-workspace:
 	tests/test-terminal-workspace.sh
 

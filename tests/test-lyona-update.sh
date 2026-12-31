@@ -824,6 +824,86 @@ fi
 assert_contains "$work/out" 'restoring system files'
 rm -f "$backup_dir2/system-files.tar"
 
+# What a rollback says about the system files, by how the privileged step ended.
+status_file="$state_home/lyona/update.status"
+mkdir -p "$work/faked"
+cp -a "$repo/scripts" "$work/faked/"
+# shellcheck disable=SC2016 # expanded by the copy, when it runs
+sed -i 's/^run_privileged() {$/&\n\treturn "$FAKED_STATUS"/' "$work/faked/scripts/lyona-update"
+# shellcheck disable=SC2016 # as above
+grep -Fq 'return "$FAKED_STATUS"' "$work/faked/scripts/lyona-update"
+real_helper=$helper
+helper=$work/faked/scripts/lyona-update
+for faked in '1:the installed release is as it was' \
+	'3:run lyona-update rollback again' '137:run lyona-update rollback again'; do
+	: >"$notify_log"
+	if FAKED_STATUS=${faked%%:*} run_update rollback --backup 20260101T000000Z-1 --yes >"$work/out" 2>&1; then
+		fail "a rollback whose privileged step ended with ${faked%%:*} succeeded"
+	fi
+	assert_contains "$status_file" "${faked#*:}"
+	assert_contains "$status_file" "$(printf 'outcome\tfailed')"
+	assert_contains "$notify_log" 'Lyona: rollback failed'
+	assert_contains "$notify_log" "${faked#*:}"
+done
+# Stopped at the password: a cancel.
+: >"$notify_log"
+stop_status=0
+FAKED_STATUS=130 run_update rollback --backup 20260101T000000Z-1 --yes >"$work/out" 2>&1 || stop_status=$?
+assert_equals 4 "$stop_status" 'status of a rollback stopped at the password'
+assert_contains "$status_file" "$(printf 'outcome\tcancelled\tRollback cancelled. Nothing was changed.')"
+assert_equals 0 "$(grep -c . "$notify_log")" 'notifications after a rollback stopped at the password'
+# The system files are back, and the account's own cannot be: it says both.
+# shellcheck disable=SC2016 # expanded by the copy, when it runs
+sed -i 's/^restore_user_tree() {$/&\n\t[[ -z ${FAKED_TREE:-} ]] || return 1/' "$work/faked/scripts/lyona-update"
+if FAKED_TREE=1 FAKED_STATUS=0 run_update rollback --backup 20260101T000000Z-1 --yes >"$work/out" 2>&1; then
+	fail 'a rollback that could not restore the shell succeeded'
+fi
+assert_contains "$status_file" 'could not restore'
+assert_contains "$status_file" 'the system files are already those of the backup, so run lyona-update rollback --backup 20260101T000000Z-1 again'
+helper=$real_helper
+
+# Stopped before anything has changed, an update or a rollback is cancelled, not
+# failed. stop_when TEXT SIGNAL COMMAND...: sends the signal once the text is
+# there. A program started in the background ignores Ctrl-C, but for env.
+cat >"$work/stoppable" <<SH
+#!/bin/sh
+echo \$\$ >"$work/stoppable.pid"
+exec env --default-signal=INT,HUP "$real_helper" "\$@"
+SH
+chmod +x "$work/stoppable"
+mkfifo "$work/answer"
+stop_when() {
+	stop_text=$1
+	stop_signal=$2
+	shift 2
+	: >"$notify_log"
+	: >"$work/out"
+	helper=$work/stoppable
+	# Open, and never answered.
+	exec 8<>"$work/answer"
+	"$@" <&8 >"$work/out" 2>&1 &
+	stopped=$!
+	stop_waited=0
+	until grep -Fq "$stop_text" "$work/out"; do
+		stop_waited=$((stop_waited + 1))
+		[ "$stop_waited" -lt 1200 ] || fail "never said: $stop_text"
+		sleep 0.05
+	done
+	kill -"$stop_signal" "$(cat "$work/stoppable.pid")"
+	stop_status=0
+	wait "$stopped" || stop_status=$?
+	exec 8>&-
+	helper=$real_helper
+	assert_equals 0 "$(grep -c . "$notify_log")" "notifications after a $stop_signal"
+}
+for stop in INT:130 HUP:129; do
+	stop_when 'over the running system?' "${stop%:*}" run_update rollback --backup 20260101T000000Z-1
+	assert_equals "${stop#*:}" "$stop_status" "status of a rollback stopped by ${stop%:*}"
+	assert_contains "$status_file" "$(printf 'outcome\tcancelled\tRollback cancelled. Nothing was changed.')"
+	assert_contains "$work/out" 'Rollback cancelled. Nothing was changed.'
+	assert_dir "$backup_dir2"
+done
+
 # ── set-channel: seeds, persists, preserves other keys, rejects garbage ──
 reset_curl_responses
 status=$(run_update set-channel stable)
@@ -919,6 +999,23 @@ assert_equals "$conf_before" "$(cksum <"$config_home/lyona/update.conf")" "updat
 assert_contains "$state_home/lyona/update.status" "$(printf 'outcome\tfailed')"
 # ...but a deliberate "no" is not announced as a failure.
 assert_equals 0 "$(grep -c . "$notify_log")" "notifications after declining"
+
+# ── apply: Ctrl-C before the system changes is a cancel ─────────────────
+stop_when 'over the running system?' INT apply_source --allow-downgrade
+assert_equals 130 "$stop_status" 'status of an update stopped by Ctrl-C'
+assert_contains "$work/out" 'Update cancelled. Nothing was changed.'
+assert_contains "$status_file" "$(printf 'outcome\tcancelled\tUpdate cancelled. Nothing was changed.')"
+assert_no_file "$state_home/lyona/live-update-backups"
+
+# At the password too, and the backup it made goes.
+helper=$work/faked/scripts/lyona-update
+stop_status=0
+FAKED_STATUS=130 apply_source --allow-downgrade --yes >"$work/out" 2>&1 || stop_status=$?
+helper=$real_helper
+assert_equals 4 "$stop_status" 'status of an update stopped at the password'
+assert_contains "$status_file" "$(printf 'outcome\tcancelled\tUpdate cancelled. Nothing was changed.')"
+assert_equals 0 "$(grep -c . "$notify_log")" 'notifications after an update stopped at the password'
+assert_equals '' "$(find "$state_home/lyona/live-update-backups" -mindepth 1 2>/dev/null)" 'backups after an update stopped at the password'
 
 # ── completion notifications, by outcome ────────────────────────────────
 #
@@ -1383,6 +1480,7 @@ priv_log=$work/priv.log
 	extract_function run_privileged
 	extract_function optional_privileged_unavailable
 	extract_function cancel_privileged
+	extract_function record_cancel
 } >"$priv_probe"
 for tool in pkexec sudo; do
 	stub_command "$tool" <<'SH'
@@ -1613,7 +1711,9 @@ done
 {
 	printf 'warn() { printf "%%s\\n" "$*" >&2; }\ndie() { warn "$*"; exit 1; }\n'
 	extract_function defer_signals
+	extract_function record_cancel
 	cat <<'EOF'
+write_status_file() { :; }
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -1660,8 +1760,8 @@ status=0
 # shellcheck disable=SC2016 # expanded by the inner bash
 PATH="$work/signal-bin:$PATH" PROBE="$work" PROBE_WHEN=build PROBE_SIGNAL=INT \
 	env --default-signal=HUP,INT,TERM setsid -w bash -c 'export PROBE_GROUP=$$; . "$1"' bash "$work/signal-probe.sh" 2>"$work/err" || status=$?
-assert_equals 1 "$status" 'an update interrupted before it installed'
-assert_contains "$work/err" 'interrupted before anything was installed'
+assert_equals 4 "$status" 'an update interrupted before it installed'
+assert_contains "$work/err" 'Update cancelled. Nothing was changed.'
 assert_equals unused "$(cat "$work/backup")" 'the backup of an install that was never made'
 [ ! -e "$work/log" ] || fail 'an update interrupted before it installed went on'
 

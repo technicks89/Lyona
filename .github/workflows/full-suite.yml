@@ -35,17 +35,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # One job for each X server, side by side; one failing does not stop the
-  # other. scripts/ci-suite-passed.sh, which a release waits for, reads the
-  # jobs' names.
+  # Three jobs for each X server, each with a part of make check
+  # (scripts/ci-part.sh), side by side; one failing does not stop the others. A
+  # single target is not split. scripts/ci-suite-passed.sh, which a release waits
+  # for, reads the jobs' names.
   full-suite:
-    name: make ${{ inputs.target }} (${{ matrix.x_server }})
+    name: make ${{ inputs.target }} (${{ matrix.x_server }}, part ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         x_server: ${{ fromJSON(inputs.x_server == 'both' && '["xorg", "xlibre"]' || format('["{0}"]', inputs.x_server)) }}
+        part: ${{ fromJSON(inputs.target == 'check' && '[1, 2, 3]' || '[1]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     container:
       image: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
       # Several acceptance tests create private namespaces, a private system
@@ -117,16 +119,19 @@ jobs:
       - name: Run make ${{ inputs.target }}
         env:
           TARGET: ${{ inputs.target }}
+          PART: ${{ matrix.part }}
         run: |
+          suite=(scripts/run-tests make "$TARGET")
+          [[ $TARGET != check ]] || suite=(scripts/ci-part.sh "$PART" run)
           scripts/ci-skips.sh run x86_64 /var/tmp/lyona-ci/full-suite.log \
             runuser -u nobody -- env HOME=/home/dwm-ci XDG_RUNTIME_DIR=/run/dwm-ci SHELL=/bin/bash \
-            scripts/run-tests make "$TARGET"
+            "${suite[@]}"
 
       - name: Upload log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: full-suite-log-${{ matrix.x_server }}
+          name: full-suite-log-${{ matrix.x_server }}-${{ matrix.part }}
           path: /var/tmp/lyona-ci/full-suite.log
           if-no-files-found: ignore
 
@@ -138,11 +143,15 @@ jobs:
   # runner and `scripts/run-tests make TARGET`. Manual only until it has been
   # green several times in a row.
   full-suite-aarch64:
-    name: make ${{ inputs.target }} (aarch64)
+    name: make ${{ inputs.target }} (aarch64, part ${{ matrix.part }})
     if: inputs.aarch64
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.target == 'check' && '[1, 2, 3]' || '[1]') }}
     runs-on: ubuntu-24.04-arm
     # Private repositories get two cores on this runner.
-    timeout-minutes: 240
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -167,23 +176,26 @@ jobs:
         env:
           TARGET: ${{ inputs.target }}
           CLANG: ${{ inputs.clang }}
+          PART: ${{ matrix.part }}
         run: |
           export TMPDIR=$RUNNER_TEMP/lyona-ci
           mkdir -p "$TMPDIR"
           clang=()
-          [[ $CLANG != true ]] || clang=(--clang)
-          # The whole suite runs each target on its own and lists every
-          # failure, instead of stopping at the first: what fails on aarch64
-          # is what this experimental job is for.
+          # Once is enough.
+          [[ $CLANG != true || $PART != 1 ]] || clang=(--clang)
+          # Each target of the part on its own, with every failure listed.
           each=()
-          [[ $TARGET != check ]] || each=(--each)
+          if [[ $TARGET == check ]]; then
+            targets=$(scripts/ci-part.sh "$PART")
+            each=(--each --targets "${targets//$'\n'/ }")
+          fi
           scripts/ci-local.sh --base-image lyona-archlinuxarm:base-devel "${clang[@]}" "${each[@]}" "$TARGET"
 
       - name: Upload log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: full-suite-aarch64-log
+          name: full-suite-log-aarch64-${{ matrix.part }}
           # The whole log directory: --each writes each.log and each/TARGET.log.
           path: ${{ runner.temp }}/lyona-ci/lyona-ci-local.*/
           if-no-files-found: ignore

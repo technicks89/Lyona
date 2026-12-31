@@ -43,7 +43,7 @@ ClickAwayPopup {
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
                 if (root.networkModel.hiddenPromptVisible) {
-                    root.networkModel.cancelHiddenPrompt();
+                    root.networkModel.closeHiddenPrompt();
                 } else if (root.networkModel.wifiPasswordPromptVisible) {
                     root.networkModel.cancelWifiPasswordPrompt();
                 } else {

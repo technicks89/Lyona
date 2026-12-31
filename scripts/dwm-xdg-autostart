@@ -759,16 +759,19 @@ watch_generation() {
 		--format $'changed\tautostart' -- "${paths[@]}" >"$fifo" 2>"$ready_log" &
 	watch_child=$!
 	exec {watch_fd}<"$fifo"
-	(
-		while :; do
-			if ! proc_identity_live "$parent_pid" "$parent_identity"; then
-				kill -TERM "$watch_child" 2>/dev/null || true
-				exit 0
-			fi
-			sleep 0.25
-		done
-	) &
-	watchdog_pid=$!
+	# Started by Quickshell (Commands.watchCommand), this process gets SIGTERM
+	# when its parent exits. Started otherwise, it looks for the parent itself,
+	# waiting with read's timeout: a sleep would be a new process every time.
+	if [[ ${LYONA_PARENT_BOUND_SELF:-} != "$$" ]]; then
+		(
+			exec {quiet_fd}<> <(:)
+			while proc_identity_live "$parent_pid" "$parent_identity"; do
+				read -r -t 1 -u "$quiet_fd" _ || :
+			done
+			kill -TERM "$watch_child" 2>/dev/null || true
+		) &
+		watchdog_pid=$!
+	fi
 
 	until grep -Fq 'Watches established.' "$ready_log" 2>/dev/null; do
 		if ! kill -0 "$watch_child" 2>/dev/null; then

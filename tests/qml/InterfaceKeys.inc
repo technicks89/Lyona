@@ -51,6 +51,17 @@
                 ? "asks for " + networkModel.wifiPromptNetwork.ssid + ": " + networkModel.wifiPromptMessage : "no prompt",
                 networkModel.message].join(" | ");
         }
+        function joinHidden(ssid: string): void {
+            networkModel.openHiddenPrompt();
+            networkModel.hiddenSsid = ssid;
+            networkModel.hiddenSecurity = "open";
+            networkModel.joinHidden();
+        }
+        function hiddenState(): string {
+            return [networkModel.busy ? "busy" : "idle", networkModel.hiddenPromptVisible ? "open" : "closed",
+                networkModel.hiddenSsid, networkModel.hiddenMessage].join(" | ");
+        }
+        function typeWifiPassword(text: string): void { networkModel.wifiPassword = text; }
         function openSettings(section: string): void {
             settingsModel.openOnScreen(root.activePanelScreen);
             settingsModel.selectSection(section);

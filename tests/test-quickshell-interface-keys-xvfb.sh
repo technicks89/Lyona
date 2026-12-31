@@ -86,8 +86,10 @@ case "$1 $2" in
 	;;
 'dwm-quickshell-network snapshot')
 	case "$*" in *'--rescan yes') sleep 1 ;; esac
+	[ ! -e "$INTERFACE_LOG.slow" ] || sleep 1
 	printf 'connectivity-protocol\t1\t0\nprovider\tnetwork\tavailable\tdelegated\tNetworkManager\n'
 	printf 'network-state\tconnected\nnetwork-device\tenp1s0\tethernet\tconnected\tOffice LAN\n'
+	printf 'network-device\twlan0\twifi\tdisconnected\t-\n'
 	printf 'network-profile\tSome profile\tuuid-1\t802-11-wireless\tno\t-\n'
 	i=2
 	while [ "$i" -le 20 ]; do
@@ -112,6 +114,12 @@ case "$1 $2" in
 	Known) exit 0 ;;
 	'New place') exit 20 ;;
 	'Old password')
+		if [ "${6:-}" = --password-stdin ]; then
+			IFS= read -r password
+			printf 'password for the saved %s on %s: %s\n' "$5" "$3" "$password" >>"$INTERFACE_LOG"
+			[ "$password" != 'right password' ] || exit 0
+		fi
+		printf 'saved\tuuid-old\n'
 		printf 'wrong password, or the network asked for one it did not get\nError: Secrets were required\n' >&2
 		exit 21
 		;;
@@ -128,7 +136,14 @@ case "$1 $2" in
 		exit 4
 	}
 	;;
+'dwm-quickshell-network wifi-connect-hidden')
+	sleep 2
+	[ "$4" != Basement ] || exit 0
+	printf 'no network named %s answered\n' "$4" >&2
+	exit 4
+	;;
 'dwm-quickshell-controls bluetooth-snapshot')
+	[ ! -e "$INTERFACE_LOG.slow" ] || sleep 1
 	printf 'connectivity-protocol\t1\t0\nprovider\tbluetooth\tavailable\tdelegated\tBlueZ\n'
 	printf 'bluetooth-support\toperations\tdelegated\tactions\n'
 	printf 'bluetooth-adapter\t/org/bluez/hci0\t00:11:22:33:44:55\tAdapter\tyes\tno\tyes\n'
@@ -385,6 +400,39 @@ expect 'Restart Bluetooth: done. Choose Refresh to run the administrator checks 
 [ "$(grep -c 'scan-user' "$work/log")" -ge 2 ]
 keys Escape
 
+stage='closing a popup while its state is read'
+: >"$work/log.slow"
+ipc network open
+expect true wifiReading
+ipc network close
+ask openBluetooth
+ask bluetoothReread
+expect true bluetoothReading
+ask closeBluetooth
+expect false wifiReading
+expect false bluetoothReading
+expect 'connected Connected: Office LAN' wifiStatus
+expect 'idle | Connected: Headphones | ' bluetooth
+rm "$work/log.slow"
+
+stage='closing Settings beside the panel prompt'
+ask openSettings network
+expect true hasKeyboard settings
+settle
+ipc network open
+expect true hasKeyboard network
+expect false wifiScanning
+ask wifi 'New place'
+expect 'idle | asks for New place:  | ' wifiState
+ask typeWifiPassword half
+ipc settings close
+expect false settingsVisible
+expect 'idle | asks for New place:  | ' wifiState
+expect '[half]' wifiTyped
+ipc network close
+expect 'idle | no prompt | ' wifiState
+expect '[]' wifiTyped
+
 stage='joining Wi-Fi networks'
 ipc network open
 expect 4 wifiCount
@@ -401,6 +449,19 @@ expect 'idle | asks for New place: wrong password, or the network asked for one 
 ask wifiPassword 'right password'
 expect 'idle | no prompt | ' wifiState
 grep -Fqx 'password for New place: right password' "$work/log"
+ask wifi 'Old password'
+expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
+# What is typed then goes to the saved profile, not to a second one.
+ask wifiPassword 'wrong one'
+expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
+ask wifiPassword 'right password'
+expect 'idle | no prompt | ' wifiState
+grep -Fqx 'password for the saved uuid-old on wlan0: wrong one' "$work/log"
+grep -Fqx 'password for the saved uuid-old on wlan0: right password' "$work/log"
+if grep -F 'wifi-connect wlan0 AA:AA:AA:AA:AA:03' "$work/log"; then
+	printf 'a second profile was made for a saved network\n' >&2
+	exit 1
+fi
 ask wifi 'Old password'
 expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
 ipc network close
@@ -528,6 +589,14 @@ settle
 expect true passwordHasKeyboard
 xdotool type --delay 20 ' here'
 expect '[kept here]' wifiTyped
+# It is not the panel's to clear, and the field has the keyboard again after.
+ipc menu open
+settle
+ipc menu close
+expect 'idle | asks for New place:  | ' wifiState
+expect '[kept here]' wifiTyped
+expect true passwordHasKeyboard
+settle
 keys Escape
 expect 'idle | no prompt | ' wifiState
 expect 'New place' focused settings
@@ -733,6 +802,27 @@ expect 'idle | no prompt | ' wifiState
 ask wifi Known
 expect 'idle | no prompt | ' wifiState
 [ "$(wc -l <"$work/notify.log")" = 3 ]
+# The hidden network's own window too, closed as Super+Q does. In it, a failure
+# is not notified; nor is a join that worked.
+ipc network open
+expect false wifiScanning
+ask joinHidden Attic
+expect 'idle | open | Attic | no network named Attic answered' hiddenState
+[ "$(wc -l <"$work/notify.log")" = 3 ]
+close_hidden() {
+	xdotool windowquit "$(xdotool search --sync --onlyvisible --name '^dwm hidden network$' | head -1)"
+}
+close_hidden
+expect 'idle | closed |  | ' hiddenState
+for name in Attic Basement; do
+	ask joinHidden "$name"
+	expect "busy | open | $name | Joining $name..." hiddenState
+	close_hidden
+	expect "busy | closed | $name | Joining $name..." hiddenState
+	expect 'idle | closed |  | ' hiddenState
+done
+notified 'Could not join Attic no network named Attic answered'
+[ "$(wc -l <"$work/notify.log")" = 4 ]
 
 if grep -E 'ReferenceError:|TypeError:|Binding loop' "$work/quickshell.log" >&2; then
 	exit 1

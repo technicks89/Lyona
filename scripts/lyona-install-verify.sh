@@ -166,6 +166,7 @@ privileged_helpers_file=$work/privileged-helpers
 expected_privileged_dir=$work/privileged
 expected_extras_dir=$work/extras
 extras_file=$work/extra-files
+system_files_file=$work/expected-system-files
 tree_diff=$work/tree.diff
 
 prepare_expected_files() {
@@ -210,6 +211,14 @@ prepare_expected_files() {
 		dwm-dev-print-privileged-helpers >"$privileged_helpers_file"
 	[ -s "$privileged_helpers_file" ] ||
 		die "Makefile did not report any privileged helpers"
+
+	# None from a release before the list. The directories, which can have spaces,
+	# are put in when it is read.
+	# shellcheck disable=SC2016
+	"$make_path" -s -C "$repo_dir" --no-print-directory \
+		PREFIX=@PREFIX@ MANPREFIX=@MANPREFIX@ DATADIR=@DATADIR@ \
+		--eval='dwm-dev-print-system-files: ; @printf "%s\n" $(SYSTEM_FILES)' \
+		dwm-dev-print-system-files >"$system_files_file"
 
 	version=$(awk '$1 == "VERSION" && $2 == "=" { print $3; exit }' "$repo_dir/config.mk")
 	[ -n "$version" ] || die "could not read VERSION from config.mk"
@@ -460,6 +469,23 @@ verify_install() {
 			"$prefix/share/lyona/config/${default_source##*/}" \
 			"shipped default ${default_source##*/}"
 	done <"$default_sources_file"
+
+	# A later release can install a system file that this list of extras does
+	# not know: it is at least there.
+	while IFS= read -r system_file; do
+		case $system_file in
+		# Compared above, when it was built.
+		'' | *lyona-upgrade-all*) continue ;;
+		@DATADIR@/*) system_file=$data_root${system_file#@DATADIR@} ;;
+		@MANPREFIX@/*) system_file=$manprefix${system_file#@MANPREFIX@} ;;
+		@PREFIX@/*) system_file=$prefix${system_file#@PREFIX@} ;;
+		*) system_file=$system_root$system_file ;;
+		esac
+		if [ ! -e "$system_file" ]; then
+			printf 'MISSING INSTALL: system file (%s)\n' "$system_file" >&2
+			verification_failed=1
+		fi
+	done <"$system_files_file"
 
 	while IFS='	' read -r extra_source extra_target extra_label extra_mode; do
 		[ -n "$extra_source" ] || continue

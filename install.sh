@@ -243,8 +243,9 @@ while (($# > 0)); do
 		exit 0
 		;;
 	*)
-		err "Unknown option: $1"
+		# Last, or the help would scroll it away.
 		usage >&2
+		err "Unknown option: $1"
 		exit 1
 		;;
 	esac

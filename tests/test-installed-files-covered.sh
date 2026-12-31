@@ -43,14 +43,14 @@ $unnamed"
 mv "$dest$prefix" "$prefix"
 
 # verify [LIBRARY-DIR [TREE]]: the check's messages, with this tree's library or
-# another, for this tree or another.
+# another, for this tree or another. Backed up in between, as an update does.
 verify() {
 	USER_HOME=$work/home PREFIX=$prefix MANPREFIX=$prefix/share/man DATADIR=$data \
 		XSESSIONSDIR=$prefix/xsessions XDG_DATA_HOME=$work/home/data XDG_STATE_HOME=$work/home/state \
 		XDG_CONFIG_HOME=$work/home/config DWM_DEV_SYNC_SKIP_PRIVILEGED_TRUST=1 DWM_TEST_MODE=1 \
 		LYONA_INSTALL_SYSTEM_ROOT=$dest LYONA_INSTALL_REPO_DIR=${2:-$repo} lyona_lib=${1:-$repo/scripts} \
 		bash --posix -c '. "$lyona_lib/lyona-install-verify.sh"
-			prepare_expected_files; verify_install' 2>&1 || :
+			prepare_expected_files; backup_live_install >/dev/null; verify_install' 2>&1 || :
 }
 
 mkdir -p "$work/home/config" "$work/home/data"
@@ -59,6 +59,19 @@ verify >"$work/clean"
 if grep -E '^(MISSING|MISMATCH|STALE)' "$work/clean"; then
 	fail 'a complete install was reported as wrong'
 fi
+
+# A system file only a later release knows of, from its Makefile's list, has to
+# be there.
+mkdir "$work/later"
+ln -s "$repo"/* "$work/later/"
+rm "$work/later/Makefile"
+sed 's|^SYSTEM_FILES = |&/etc/systemd/system/lyona-later.service |' "$repo/Makefile" >"$work/later/Makefile"
+verify "$repo/scripts" "$work/later" >"$work/later.out"
+[ "$(grep -cE '^(MISSING|MISMATCH|STALE)' "$work/later.out")" = 1 ] || {
+	lyona_show_file "$work/later.out"
+	fail 'one system file is missing, and the check reports something else'
+}
+assert_contains "$work/later.out" "MISSING INSTALL: system file ($dest/etc/systemd/system/lyona-later.service)"
 
 # An update to this release is checked by the library of the release before it,
 # with its own list of what goes where: it must find this install complete too.
@@ -135,5 +148,27 @@ for failing in scripts/dwm-status scripts/dwm-xdg.sh libexec/lyona/lyona-update-
 	assert_contains "$work/install.log" 'no space left'
 	[ ! -e "$dest/etc/lyona-release" ] || fail "a failed install ($failing) was recorded as complete"
 done
+
+# Nor does an uninstall succeed that could not remove one of the system files,
+# also when it removes those after it.
+cat >"$stub_dir/rm" <<EOF
+#!/bin/sh
+case "\$*" in *"\$LYONA_TEST_FAIL"*) echo 'rm: not permitted' >&2; exit 1 ;; esac
+exec "$(command -v rm)" "\$@"
+EOF
+chmod +x "$stub_dir/rm"
+uninstall_staged() {
+	(PATH=$stub_dir:$PATH LYONA_TEST_FAIL=$1 && export PATH LYONA_TEST_FAIL &&
+		make -s -C "$repo" uninstall DESTDIR="$work/uninstall" PREFIX=/usr) >"$work/uninstall.log" 2>&1
+}
+mkdir "$work/uninstall"
+uninstall_staged nothing-fails || {
+	lyona_show_file "$work/uninstall.log"
+	fail 'the staged uninstall failed'
+}
+if uninstall_staged sysusers.d/lyona-update.conf; then
+	fail 'uninstall succeeded although a system file could not be removed'
+fi
+assert_contains "$work/uninstall.log" 'not permitted'
 
 printf 'Installed files are all checked: PASS\n'

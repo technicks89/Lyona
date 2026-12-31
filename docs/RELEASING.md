@@ -425,7 +425,9 @@ that the full suite is green for these files
 (`scripts/ci-suite-passed.sh`): run **Full suite (manual)** with its default
 choices, on the release commit or on the branch it was squash-merged from
 unchanged, and run a job that failed again by itself if need be: the newest
-result of each job counts. It is run by hand, from the Actions tab or:
+result of each job counts. A job that was cancelled does not count, unless it had
+run for ten minutes: then it may have hung until its time limit, and counts as
+failed. The ISO workflow is run by hand, from the Actions tab or:
 
 ```sh
 gh workflow run build-iso.yml -f channel=main -f notes=docs/RELEASE-NOTES-2026.12.0.md

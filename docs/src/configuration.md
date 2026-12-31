@@ -12,6 +12,7 @@ lyona keeps user configuration under
 They are read at runtime and **live-reload on save**. No recompile is needed. They
 belong to you: an update changes only a line that is still exactly as an earlier
 release shipped it, or adds a missing default, and keeps a backup beside the file.
+A [rollback](updating.md#rolling-back) undoes that for the key bindings.
 
 | File | Purpose |
 |------|---------|

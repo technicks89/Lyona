@@ -480,4 +480,33 @@ grep -Fq 'pacman -Qkk' "$information_controls"
 grep -Fq 'arch-chroot' "$information_controls"
 grep -Fq 'lyona-update rollback' "$information_controls"
 
+# The tests' watch-domains leaves no monitor behind when its reader goes away.
+adapter_work=$(mktemp -d)
+# shellcheck disable=SC2016 # expanded when it runs
+cleanup_add 'rm -rf "$adapter_work"'
+cat >"$adapter_work/stub" <<SH
+#!/bin/sh
+echo \$\$ >>"$adapter_work/pids"
+# One of them has nothing to say, so no closed pipe would end it.
+[ "\$1" != watch-time ] || exec sleep 60
+# Not before the other one is there too: the first lines end them both.
+while [ "\$(grep -c . "$adapter_work/pids")" -lt 2 ]; do sleep 0.01; done
+# Not a loop with a sleep: the last one could outlive it.
+exec yes changed
+SH
+chmod +x "$adapter_work/stub"
+mkfifo "$adapter_work/in"
+exec 8<>"$adapter_work/in"
+printf 'start updates\nstart time\n' >&8
+timeout 20 python3 "$repo/tests/fixtures/watch-domains-adapter.py" "$adapter_work/stub" <&8 8>&- | head -n 4 >/dev/null
+exec 8>&-
+[ "$(grep -c . "$adapter_work/pids")" = 2 ]
+while read -r pid; do
+	if kill -0 "$pid" 2>/dev/null; then
+		printf 'the watch-domains adapter left its child %s behind\n' "$pid" >&2
+		kill "$pid"
+		exit 1
+	fi
+done <"$adapter_work/pids"
+
 printf 'Quickshell system-management model contract: PASS\n'

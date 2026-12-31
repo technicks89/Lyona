@@ -1272,6 +1272,39 @@ if command -v inotifywait >/dev/null 2>&1; then
 		fi
 	done
 	watch_pid=
+
+	# Started by Quickshell, which binds it to itself (LYONA_PARENT_BOUND_SELF is
+	# its own process), it has no loop that looks for its owner. A watch that ends
+	# still ends the helper, whose watches would otherwise be incomplete.
+	# shellcheck disable=SC2016 # Expanded by the child shell.
+	env "${env_common[@]}" "$BASH_BIN" -c 'LYONA_PARENT_BOUND_SELF=$$; export LYONA_PARENT_BOUND_SELF; exec "$@"' _ \
+		"$BASH_BIN" "$HELPER" watch >"$work/watch-bound.out" 2>"$work/watch-bound.err" &
+	watch_pid=$!
+	for _ in {1..100}; do
+		[[ $(watch_descendant_pids "$watch_pid" | wc -l) == 5 ]] && break
+		sleep 0.02
+	done
+	# No sleep either, which would be a new process every time.
+	for _ in {1..10}; do
+		[[ $(watch_descendant_pids "$watch_pid" | wc -l) == 5 ]] || {
+			printf 'A bound defaults watch has these processes, not its 4 watches and their monitor:\n' >&2
+			pgrep -a -P "$watch_pid" >&2 || :
+			exit 1
+		}
+		sleep 0.02
+	done
+	watch_identity=$(process_identity "$watch_pid")
+	kill "$(pgrep -o -P "$watch_pid" -x inotifywait)"
+	for _ in {1..150}; do
+		process_identity_is_live "$watch_identity" || break
+		sleep 0.02
+	done
+	if process_identity_is_live "$watch_identity"; then
+		printf 'The defaults watch went on without one of its watches.\n' >&2
+		exit 1
+	fi
+	wait "$watch_pid" 2>/dev/null || true
+	watch_pid=
 fi
 
 printf 'dwm-default-apps versioned backend: PASS\n'

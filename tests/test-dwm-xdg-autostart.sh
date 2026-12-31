@@ -608,6 +608,22 @@ if command -v inotifywait >/dev/null 2>&1; then
 	watch_child=
 	watch_child_start=
 
+	# Started by Quickshell, which binds it to itself, it has no loop that looks
+	# for its parent, and stops its watch when it is stopped.
+	# shellcheck disable=SC2016 # Expanded by the child shell.
+	env "${common_env[@]}" bash -c 'LYONA_PARENT_BOUND_SELF=$$; export LYONA_PARENT_BOUND_SELF; exec "$@"' _ \
+		"$helper" watch >"$work/watch-bound.out" 2>"$work/watch-bound.err" &
+	watch_helper=$!
+	wait_for grep -Fqx $'ready\tautostart' "$work/watch-bound.out"
+	sleep 0.1
+	watch_child=$(pgrep -P "$watch_helper")
+	[[ $(cat "/proc/$watch_child/comm") == inotifywait ]]
+	kill "$watch_helper"
+	wait "$watch_helper" 2>/dev/null || true
+	wait_for pid_gone "$watch_child"
+	watch_helper=
+	watch_child=
+
 	mkdir "$work/watch-config"
 	(
 		env HOME="$work/home" XDG_CONFIG_HOME="$work/watch-config" \
