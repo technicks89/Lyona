@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.core
+import "../core/MenuFocus.js" as MenuFocus
 
 pragma ComponentBehavior: Bound
 
@@ -49,8 +50,13 @@ ClickAwayPopup {
                     root.networkModel.close();
                 }
                 event.accepted = true;
+            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                MenuFocus.step(content.Window.activeFocusItem || content, event.key === Qt.Key_Down);
+                event.accepted = true;
             }
         }
+
+        Window.onActiveFocusItemChanged: Qt.callLater(MenuFocus.keep, content)
 
         ColumnLayout {
             anchors.fill: parent
@@ -94,10 +100,10 @@ ClickAwayPopup {
                 label: "Active"
             }
 
-            ListView {
+            MenuList {
+                rowKey: "uuid"
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(150, Math.max(42, contentHeight))
-                clip: true
                 spacing: Theme.listSpacing
                 model: root.visible ? root.networkModel.activeConnections : []
 
@@ -126,10 +132,10 @@ ClickAwayPopup {
                 label: "Wi-Fi"
             }
 
-            ListView {
+            MenuList {
+                rowKey: "row"
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(220, Math.max(64, contentHeight))
-                clip: true
                 spacing: Theme.listSpacing
                 model: root.visible ? root.networkModel.wifiNetworks : []
 
@@ -164,6 +170,7 @@ ClickAwayPopup {
             // A network that does not broadcast its name (#471).
             ShellButton {
                 objectName: "joinHiddenButton"
+                readonly property bool menuItem: true
                 Layout.fillWidth: true
                 Layout.preferredHeight: 36
                 label: "Join Hidden Network..."
@@ -176,10 +183,10 @@ ClickAwayPopup {
                 label: "Saved"
             }
 
-            ListView {
+            MenuList {
+                rowKey: "uuid"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
                 spacing: Theme.listSpacing
                 model: root.visible ? root.networkModel.savedProfiles : []
 
@@ -205,6 +212,7 @@ ClickAwayPopup {
             }
 
             ShellButton {
+                readonly property bool menuItem: true
                 Layout.fillWidth: true
                 Layout.preferredHeight: root.networkModel.editorAvailable ? 36 : 0
                 visible: root.networkModel.editorAvailable

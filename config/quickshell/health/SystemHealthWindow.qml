@@ -68,7 +68,9 @@ FloatingWindow {
                         root.healthModel.close();
                     }
                 } else if (root.healthModel.confirming) {
-                    return;
+                    if (event.key === Qt.Key_Left || event.key === Qt.Key_Up) cancelRepairButton.forceActiveFocus();
+                    else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) runRepairButton.forceActiveFocus();
+                    else return;
                 } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                     MenuFocus.step(content.Window.activeFocusItem || content, event.key === Qt.Key_Down);
                 } else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) {
@@ -463,6 +465,7 @@ FloatingWindow {
                             }
 
                             ShellButton {
+                                id: runRepairButton
                                 label: "Run Repair"
                                 danger: true
                                 onActivated: root.healthModel.confirmRepair()

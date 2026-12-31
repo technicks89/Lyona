@@ -132,11 +132,15 @@ for browser in "${candidates[@]}" helium.desktop helium-browser.desktop chromium
 	((find_status != 2)) || [[ $browser != "${candidates[0]:-}" ]] || break
 done
 
-# None: the page opens in the default browser, whatever it is (#629).
-if ! xdg-open "$url" >/dev/null 2>&1; then
-	printf '%s: no browser could open %s\n' "${0##*/}" "$url" >&2
-	if command -v notify-send >/dev/null 2>&1; then
-		notify-send -a lyona 'No browser could open the page' "$url" 2>/dev/null || :
-	fi
-	exit 1
+# None: a web page opens in the default browser, whatever it is (#629). Another
+# kind of address could start any program here, so it is not opened.
+case $url in
+[Hh][Tt][Tt][Pp]://* | [Hh][Tt][Tt][Pp][Ss]://*)
+	! xdg-open "$url" >/dev/null 2>&1 || exit 0
+	;;
+esac
+printf '%s: no browser could open %s\n' "${0##*/}" "$url" >&2
+if command -v notify-send >/dev/null 2>&1; then
+	notify-send -a lyona 'No browser could open the page' "$url" 2>/dev/null || :
 fi
+exit 1

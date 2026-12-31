@@ -99,7 +99,8 @@ per-device properties remain visible with an explanation.
 Type to search section names and descriptions. Use Up and Down to move through
 the filtered sections, Enter to select one, or Escape to close Settings. A
 search for "shortcut", "hotkey" or "keybind" shows **Keyboard shortcuts**, which
-opens the keybind viewer (`Super`+`/`). The
+opens the keybind viewer (`Super`+`/`). In **Network** and **Bluetooth**, once
+Tab has left the search field, Up and Down move through the rows of the lists. The
 Refresh button runs a new bounded capability snapshot; Settings does not add an
 idle polling timer.
 

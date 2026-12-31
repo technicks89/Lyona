@@ -51,11 +51,11 @@ ColumnLayout {
 
     SectionLabel { label: "Active connections" }
 
-    ListView {
+    MenuList {
         id: activeList
+        rowKey: "uuid"
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(92, Math.max(40, contentHeight))
-        clip: true
         spacing: Theme.spacingSm
         model: root.networkModel.activeConnections
 
@@ -71,11 +71,11 @@ ColumnLayout {
 
     SectionLabel { label: "Wi-Fi networks" }
 
-    ListView {
+    MenuList {
         id: wifiList
+        rowKey: "row"
         Layout.fillWidth: true
         Layout.preferredHeight: Theme.dp(142)
-        clip: true
         spacing: Theme.spacingSm
         model: root.networkModel.wifiNetworks
 
@@ -107,10 +107,40 @@ ColumnLayout {
     }
 
     RowLayout {
+        id: passwordPrompt
+
+        // The keyboard goes to the password as soon as it is asked for, or it
+        // would be typed, readable, into the Settings search.
+        function takeKeyboard() {
+            if (passwordPrompt.visible) passwordInput.forceActiveFocus();
+        }
+
         Layout.fillWidth: true
         visible: root.networkModel.wifiPasswordPromptVisible
             && root.networkModel.wifiPasswordPromptOrigin === "settings"
         spacing: Theme.spacingSm
+
+        // Hidden, it would go on taking the keys: back to the row it was asked
+        // from, or to the window.
+        function giveKeyboard() {
+            const focused = passwordPrompt.Window.activeFocusItem;
+            if (passwordPrompt.visible || !focused || focused.visible) return;
+            focused.focus = false;
+            wifiList.restore();
+            savedList.restore();
+        }
+
+        onVisibleChanged: Qt.callLater(visible ? passwordPrompt.takeKeyboard : passwordPrompt.giveKeyboard)
+        // Not on to the window, which would close Settings.
+        Keys.onEscapePressed: root.networkModel.cancelWifiPasswordPrompt()
+
+        Connections {
+            target: root.networkModel
+
+            function onWifiPasswordAsked() {
+                Qt.callLater(passwordPrompt.takeKeyboard);
+            }
+        }
 
         Rectangle {
             Layout.fillWidth: true
@@ -161,11 +191,11 @@ ColumnLayout {
 
     SectionLabel { label: "Saved Ethernet, Wi-Fi, and VPN profiles" }
 
-    ListView {
+    MenuList {
         id: savedList
+        rowKey: "uuid"
         Layout.fillWidth: true
         Layout.fillHeight: true
-        clip: true
         spacing: Theme.spacingSm
         model: root.networkModel.savedProfiles
 
@@ -191,6 +221,8 @@ ColumnLayout {
                 }
 
                 ShellButton {
+                    // One of the rows Up and Down go through (MenuFocus.js).
+                    readonly property bool menuItem: true
                     label: "Connect"
                     enabled: root.networkModel.actionsAvailable && !root.networkModel.busy
                     onActivated: root.networkModel.connectProfile(profileRow.modelData, "settings")

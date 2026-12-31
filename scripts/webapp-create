@@ -17,7 +17,7 @@ create_webapp() {
 	local name="$1"
 	local url="$2"
 	local icon_url="$3"
-	local browser="${4:-webapp-launcher}"
+	local browser="${4:-webapp-launch}"
 
 	if [[ -z "$name" || -z "$url" ]]; then
 		echo "Usage: webapp-create 'App Name' 'https://url.com' 'icon_url' [browser-command]"
@@ -72,7 +72,7 @@ EOF
 
 	echo "Created web app: $name"
 	echo "Desktop file: $desktop_file"
-	echo "Launch with: dmenu or run '$browser --app=$url'"
+	echo "Launch it from the app launcher."
 }
 
 remove_webapp() {

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.core
+import "../core/MenuFocus.js" as MenuFocus
 
 pragma ComponentBehavior: Bound
 
@@ -23,9 +24,14 @@ ClickAwayPopup {
     popupY: Theme.panelHeight
     onDismissed: bluetoothModel.close()
 
-    onVisibleChanged: if (!visible) root.bluetoothModel.close()
+    onVisibleChanged: {
+        if (visible) Qt.callLater(function() { content.forceActiveFocus(); });
+        else root.bluetoothModel.close();
+    }
 
     ShellSurface {
+        id: content
+
         anchors.fill: parent
         focus: true
 
@@ -33,8 +39,13 @@ ClickAwayPopup {
             if (event.key === Qt.Key_Escape) {
                 root.bluetoothModel.close();
                 event.accepted = true;
+            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                MenuFocus.step(content.Window.activeFocusItem || content, event.key === Qt.Key_Down);
+                event.accepted = true;
             }
         }
+
+        Window.onActiveFocusItemChanged: Qt.callLater(MenuFocus.keep, content)
 
         ColumnLayout {
             anchors.fill: parent
@@ -55,6 +66,7 @@ ClickAwayPopup {
                 }
 
                 PanelToggleSwitch {
+                    readonly property bool menuItem: true
                     checked: root.bluetoothModel.powered
                     busy: root.bluetoothModel.busy
                     enabled: root.bluetoothModel.available && root.bluetoothModel.actionsAvailable
@@ -64,22 +76,35 @@ ClickAwayPopup {
                 }
             }
 
-            UiText {
+            RowLayout {
                 Layout.fillWidth: true
                 visible: root.bluetoothModel.message.length > 0
-                text: root.bluetoothModel.message
-                color: root.bluetoothModel.actionFailed ? Theme.danger : Theme.menuMutedText
-                wrapMode: Text.WordWrap
+
+                UiText {
+                    Layout.fillWidth: true
+                    text: root.bluetoothModel.message
+                    color: root.bluetoothModel.actionFailed ? Theme.danger : Theme.menuMutedText
+                    wrapMode: Text.WordWrap
+                }
+
+                ShellButton {
+                    // One of the rows Up and Down go through (MenuFocus.js).
+                    readonly property bool menuItem: true
+                    visible: root.bluetoothModel.canCancel
+                    label: "Cancel"
+                    accessibleDescription: "Stop pairing with the device"
+                    onActivated: root.bluetoothModel.cancelPairing()
+                }
             }
 
             PanelSeparator {}
 
             SectionLabel { label: "Devices" }
 
-            ListView {
+            MenuList {
+                rowKey: "address"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
                 spacing: Theme.listSpacing
                 model: root.visible ? root.bluetoothModel.devices : []
 
@@ -120,6 +145,8 @@ ClickAwayPopup {
                             }
                         }
                         ShellButton {
+                            // One of the rows Up and Down go through (MenuFocus.js).
+                            readonly property bool menuItem: true
                             label: deviceRow.modelData.connected ? "Disconnect" : (deviceRow.modelData.paired ? "Connect" : "Pair")
                             enabled: root.bluetoothModel.actionsAvailable && !root.bluetoothModel.busy
                             onActivated: root.bluetoothModel.action(deviceRow.modelData.connected ? "bluetooth-disconnect" : (deviceRow.modelData.paired ? "bluetooth-connect" : "bluetooth-pair"), [deviceRow.modelData.address])

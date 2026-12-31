@@ -700,9 +700,10 @@ bluetooth_do() {
 			gsub(/[\001\002\r]/, "")
 		}
 		/^exit-status [0-9]+$/ { status = $2; next }
-		/(Passkey|PIN code): *[0-9A-Za-z]+/ {
+		# Only the agent itself: a device could have a code in its name.
+		/^\[agent\] (Passkey|PIN code): *[0-9A-Za-z]+/ {
 			code = $0
-			sub(/.*(Passkey|PIN code): */, "", code)
+			sub(/^\[agent\] (Passkey|PIN code): */, "", code)
 			sub(/[^0-9A-Za-z].*/, "", code)
 			printf "bluetooth-code\t%s\n", code
 			fflush()
@@ -716,7 +717,11 @@ bluetooth_do() {
 			else if (failure ~ /Authentication(Failed|Rejected|Canceled)/) reason = "it refused the pairing"
 			else if (failure ~ /not available|DoesNotExist/) reason = "it is no longer in reach; scan again"
 			else if (failure ~ /Blocked|rfkill/) reason = "Bluetooth is blocked, by a switch or by rfkill"
-			else if (failure ~ /Failed to (pair|connect)/) reason = "it did not answer; is it on, near, and in pairing mode?"
+			else if (failure ~ /AlreadyExists/) reason = "it is paired already; choose Connect"
+			else if (failure ~ /profile-unavailable/)
+				reason = "nothing on this computer can use it yet; for sound, check that PipeWire is running"
+			else if (failure ~ /ConnectionAttemptFailed|Host is down|connection-(abort|refused)/ || failure ~ /Failed to (pair|connect)[: ]*$/)
+				reason = "it did not answer; is it on, near, and in pairing mode?"
 			else reason = failure
 			print reason >"/dev/stderr"
 			if (failure != "" && failure != reason) print failure >"/dev/stderr"
@@ -733,6 +738,38 @@ bluetooth_power() {
 bluetooth_pair() {
 	[ "$#" -eq 1 ] || usage
 	validate_bluetooth_address "$1"
+	# In a session of their own, so that ending this helper, which is how a
+	# pairing is cancelled, ends every process of the step it is at.
+	pair_pid=
+	trap 'bluetooth_pair_cancel "$1"' HUP INT TERM
+	setsid "$0" bluetooth-pair-steps "$1" <&0 &
+	pair_pid=$!
+	status=0
+	wait "$pair_pid" || status=$?
+	trap - HUP INT TERM
+	return "$status"
+}
+
+# BlueZ would go on without bluetoothctl: with the pairing, or, once paired, with
+# the connection, which disconnect ends.
+bluetooth_pair_cancel() {
+	trap '' HUP INT TERM
+	# Cancelled before the number was noted, or before anything was started.
+	[ -n "$pair_pid" ] || pair_pid=${!:-}
+	[ -n "$pair_pid" ] || exit 130
+	kill -TERM -- "-$pair_pid" 2>/dev/null || kill -TERM "$pair_pid" 2>/dev/null || :
+	wait "$pair_pid" 2>/dev/null || :
+	run_bounded 5 bluetoothctl cancel-pairing "$1" >/dev/null 2>&1 || :
+	run_bounded 5 bluetoothctl disconnect "$1" >/dev/null 2>&1 || :
+	exit 130
+}
+
+# Only for bluetooth_pair.
+bluetooth_pair_steps() {
+	[ "$#" -eq 1 ] || usage
+	validate_bluetooth_address "$1"
+	# shellcheck disable=SC2034 # Read by run_bounded: no process group of its own.
+	bounded_foreground=1
 	bluetooth_do 90 pair "$1" || return $?
 	bluetooth_do 15 trust "$1" || return $?
 	bluetooth_do 90 connect "$1"
@@ -875,6 +912,9 @@ bluetooth-power)
 	;;
 bluetooth-pair)
 	bluetooth_pair "$@"
+	;;
+bluetooth-pair-steps)
+	bluetooth_pair_steps "$@"
 	;;
 bluetooth-trust)
 	bluetooth_trust "$@"

@@ -32,6 +32,11 @@ Scope {
     property string snapshotOrigin: ""
     property string scanOrigin: ""
     property bool actionFailed: false
+    // The code the device wants typed, while it pairs.
+    property string actionCode: ""
+    property bool cancelling: false
+    readonly property bool canCancel: root.busy && root.actionName === "bluetooth-pair" && !root.cancelling
+    readonly property bool actionWatched: root.actionOrigin === "settings" ? root.settingsVisible : root.visible
     readonly property bool available: linkState !== "unavailable"
     readonly property bool powered: linkState === "on"
     readonly property bool actionsAvailable: operationState === "delegated"
@@ -43,8 +48,9 @@ Scope {
     }
 
     function close() {
+        if (!root.visible) return;
         root.visible = false;
-        root.message = "";
+        if (!root.busy) root.message = "";
         root.stopUnownedWork("panel");
     }
 
@@ -54,12 +60,24 @@ Scope {
     }
 
     function closeSettings() {
+        if (!root.settingsVisible) return;
         root.settingsVisible = false;
         root.stopUnownedWork("settings");
     }
 
+    // Closing the window leaves an action to finish: only a failure is said,
+    // as a notification.
+    function notify(title, text) {
+        Quickshell.execDetached(["notify-send", "-a", "lyona", "-i", "bluetooth", "--", title, text]);
+    }
+
+    // The code has to be readable until it is typed.
+    function notifyCode() {
+        root.notify("Pairing with " + root.actionTarget, "Type " + root.actionCode + " on it, then Enter.");
+    }
+
     function stopUnownedWork(origin) {
-        if (root.actionOrigin === origin && actionProcess.running) actionProcess.running = false;
+        if (root.actionOrigin === origin && root.actionCode.length > 0 && !root.cancelling) root.notifyCode();
         if (root.snapshotOrigin === origin && snapshotProcess.running) snapshotProcess.running = false;
         if (root.scanOrigin === origin && scanProcess.running) scanProcess.running = false;
     }
@@ -159,15 +177,19 @@ Scope {
         return device && device.name.length > 0 ? device.name : address;
     }
 
-    // Closing the window an action was started from stops it: nothing to report.
     function finishAction(exitCode, error) {
-        const watched = root.actionOrigin === "settings" ? root.settingsVisible : root.visible;
+        const watched = root.actionWatched;
+        // What was cancelled has not failed.
+        const failed = exitCode !== 0 && !root.cancelling;
         const words = root.actionWords[root.actionName] || ["", "Bluetooth: "];
         const reason = error.split("\n")[0];
         root.busy = false;
-        root.actionFailed = exitCode !== 0 && watched;
+        root.actionFailed = failed && watched;
         root.message = root.actionFailed ? words[1] + root.actionTarget
             + (reason.length > 0 ? ": " + reason : "") : "";
+        if (failed && !watched) root.notify(words[1] + root.actionTarget, reason);
+        root.actionCode = "";
+        root.cancelling = false;
         root.actionOrigin = "";
         root.actionName = "";
         root.actionAddress = "";
@@ -192,6 +214,14 @@ Scope {
         root.message = (root.actionWords[name] || ["", ""])[0] + root.actionTarget + "...";
         actionProcess.command = Commands.controlsHelperCommand(name, actionArgs);
         actionProcess.running = true;
+    }
+
+    // Ends the helper, which has BlueZ stop too, and then exits.
+    function cancelPairing() {
+        if (!root.canCancel) return;
+        root.cancelling = true;
+        root.message = "Cancelling the pairing with " + root.actionTarget + "...";
+        actionProcess.running = false;
     }
 
     Process {
@@ -246,8 +276,12 @@ Scope {
         stdout: SplitParser {
             onRead: data => {
                 const fields = data.split("\t");
-                if (fields[0] === "bluetooth-code" && fields.length > 1)
-                    root.message = "Type " + fields[1] + " on " + root.actionTarget + ", then Enter";
+                if (fields[0] !== "bluetooth-code" || fields.length < 2 || root.cancelling) return;
+                root.message = "Type " + fields[1] + " on " + root.actionTarget + ", then Enter";
+                // Said again for every key typed on the device.
+                if (root.actionCode === fields[1]) return;
+                root.actionCode = fields[1];
+                if (!root.actionWatched) root.notifyCode();
             }
         }
         stderr: StdioCollector { id: actionError }

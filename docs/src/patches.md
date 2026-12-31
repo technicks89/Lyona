@@ -114,7 +114,7 @@ Save the file to apply a new theme instantly across supported apps.
 | `dwm-settings-theme` | Previews, applies, resets, and recovers theme selection transactionally |
 | `theme-apply.sh` | Converges the active theme from user or managed `themes.toml` across supported apps |
 | `webapp-create` | Creates a web app shortcut |
-| `webapp-launch` | Launches a URL as a standalone web app window |
+| `webapp-launch` | Opens a URL in a web app window, or a web page in the default browser when no Chromium-family browser is installed |
 | `autostart.sh` | Runs programs on dwm start |
 | `check-deps.sh` | Checks all required dependencies |
 | `disable-powersaving` | Disables DPMS and screen blanking |
