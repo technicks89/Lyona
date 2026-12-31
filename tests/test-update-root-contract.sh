@@ -46,6 +46,35 @@ while IFS= read -r expr; do
 		fail "the tree's Makefile expands $expr to nothing, which the installed helper relies on"
 done <"$work/exprs"
 
+# Every path the tree names for a backup is one that helper takes: it leaves any
+# other out, and a rollback would not cover it. A helper from before
+# SYSTEM_FILES reads neither; this tree's own stands in.
+forms=$helper_src
+grep -q '^managed_system_file() {' "$forms" || forms=$repo/scripts/lyona-update-root
+sed -n '/^managed_system_file() {$/,/^}$/p;/^shipped_system_file() {$/,/^}$/p' "$forms" >"$work/forms.sh"
+takes() { # FUNCTION PATH
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	bash -c '. "$1"; install_datadir=/usr/share install_manprefix=/usr/local/share/man; "$2" "$3"' bash "$work/forms.sh" "$1" "$2"
+}
+# shellcheck disable=SC2016 # expanded by make
+make_values '$(SYSTEM_FILES)' >"$work/system-files"
+[ "$(wc -l <"$work/system-files")" -ge 10 ] || fail 'the Makefile names too few SYSTEM_FILES'
+while IFS= read -r path; do
+	takes managed_system_file "${path#/}" || fail "the installed root helper would not back up $path (SYSTEM_FILES)"
+done <"$work/system-files"
+awk '!/^#/ && NF == 2 { print $2 }' "$repo/config/shipped-files" | sort -u >"$work/shipped"
+[ -s "$work/shipped" ] || fail 'config/shipped-files names no file'
+while IFS= read -r path; do
+	takes shipped_system_file "$path" || fail "the installed root helper would not back up $path (config/shipped-files)"
+done <"$work/shipped"
+for path in etc/passwd etc/systemd/system/sshd.service usr/bin/lyona-x etc/systemd/system/a.d/b.d/lyona-x \
+	etc/systemd/system/../lyona-x usr/share/applications/firefox.desktop etc/lightdm/lightdm.conf; do
+	! takes managed_system_file "$path" || fail "the root helper takes $path from a release"
+done
+for path in etc/passwd boot/vmlinuz-linux usr/share/pixmaps/other.png etc/lightdm/../passwd.conf; do
+	! takes shipped_system_file "$path" || fail "the root helper takes $path as a file lyona shipped"
+done
+
 # The targets the helper asks make for exist in the tree.
 for target in all-root dwm clean install-system; do
 	make -n -C "$repo" "$target" >/dev/null 2>"$work/make.err" ||

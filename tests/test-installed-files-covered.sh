@@ -19,18 +19,37 @@ staged_install() {
 	make -s -C "$repo" install-system DESTDIR="$dest" PREFIX="$prefix" MANPREFIX="$prefix/share/man" \
 		DATADIR="$data" XSESSIONSDIR="$prefix/xsessions"
 }
-staged_install >"$work/install.log" 2>&1 || {
-	lyona_show_file "$work/install.log"
-	fail 'the staged install failed'
-}
+# What is installed is for every account, whatever umask the installer has: with
+# 077 other accounts could not read the themes, with 000 they could write them.
+for mask in 000 077; do
+	rm -rf "$dest"
+	(umask "$mask" && staged_install) >"$work/install.log" 2>&1 || {
+		lyona_show_file "$work/install.log"
+		fail "the staged install failed (umask $mask)"
+	}
+	(cd "$dest" && find ".$prefix" etc usr ! -type l \( -perm /022 -o ! -perm -444 -o -type d ! -perm -111 \) \
+		-printf '%m %p\n') | grep -vE '^[0-7]+ \./.*/prefix$' >"$work/modes" || :
+	[ ! -s "$work/modes" ] || fail "installed with the wrong mode under umask $mask: $(head -5 "$work/modes")"
+done
+# What lies outside PREFIX's own folders is named in SYSTEM_FILES, which the
+# root helper of an earlier release reads; the polkit actions have their list.
+make -s --no-print-directory -C "$repo" PREFIX="$prefix" DATADIR="$data" MANPREFIX="$prefix/share/man" \
+	--eval="lyona-test-print: ; @printf '%s\n' \$(SYSTEM_FILES)" lyona-test-print >"$work/system-files"
+[ "$(wc -l <"$work/system-files")" -ge 10 ] || fail 'the Makefile names too few SYSTEM_FILES'
+unnamed=$(cd "$dest" && find etc usr -type f -printf '/%p\n' | grep -v '^/usr/share/polkit-1/actions/' |
+	grep -vFx /etc/lyona-release | grep -vFx -f "$work/system-files" || :)
+[ -z "$unnamed" ] || fail "installed outside PREFIX and not in the Makefile's SYSTEM_FILES:
+$unnamed"
 mv "$dest$prefix" "$prefix"
 
-verify() { # the check's messages
+# verify [LIBRARY-DIR [TREE]]: the check's messages, with this tree's library or
+# another, for this tree or another.
+verify() {
 	USER_HOME=$work/home PREFIX=$prefix MANPREFIX=$prefix/share/man DATADIR=$data \
 		XSESSIONSDIR=$prefix/xsessions XDG_DATA_HOME=$work/home/data XDG_STATE_HOME=$work/home/state \
 		XDG_CONFIG_HOME=$work/home/config DWM_DEV_SYNC_SKIP_PRIVILEGED_TRUST=1 DWM_TEST_MODE=1 \
-		LYONA_INSTALL_SYSTEM_ROOT=$dest LYONA_INSTALL_REPO_DIR=$repo lyona_lib=$repo/scripts \
-		bash --posix -c '. "$LYONA_INSTALL_REPO_DIR/scripts/lyona-install-verify.sh"
+		LYONA_INSTALL_SYSTEM_ROOT=$dest LYONA_INSTALL_REPO_DIR=${2:-$repo} lyona_lib=${1:-$repo/scripts} \
+		bash --posix -c '. "$lyona_lib/lyona-install-verify.sh"
 			prepare_expected_files; verify_install' 2>&1 || :
 }
 
@@ -39,6 +58,41 @@ cp -aL "$repo/config/quickshell" "$work/home/config/quickshell"
 verify >"$work/clean"
 if grep -E '^(MISSING|MISMATCH|STALE)' "$work/clean"; then
 	fail 'a complete install was reported as wrong'
+fi
+
+# An update to this release is checked by the library of the release before it,
+# with its own list of what goes where: it must find this install complete too.
+tag=$(git -C "$repo" describe --tags --abbrev=0 HEAD 2>/dev/null || true)
+if [ -n "$tag" ] && [ "$(git -C "$repo" rev-parse "$tag^{commit}")" = "$(git -C "$repo" rev-parse HEAD)" ]; then
+	tag=$(git -C "$repo" describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+fi
+if [ -n "$tag" ]; then
+	mkdir -p "$work/previous"
+	git -C "$repo" archive "$tag" scripts | tar -x -C "$work/previous"
+	verify "$work/previous/scripts" >"$work/previous.out"
+	if grep -E '^(MISSING|MISMATCH|STALE)' "$work/previous.out"; then
+		fail "the check of $tag, which installs this release as an update, reports it as wrong"
+	fi
+	printf 'checked with the library of %s\n' "$tag"
+else
+	printf 'no previous release tag reachable; not checked with an earlier library\n'
+fi
+
+# A downgrade to a release from before lyona-upgrade-all's completions: none are
+# installed, and none are missing.
+if [ -x "$repo/lyona-upgrade-all/build/lyona-upgrade-all" ]; then
+	mkdir "$work/older" "$work/completions"
+	ln -s "$repo"/* "$work/older/"
+	rm "$work/older/Makefile"
+	sed 's/UPGRADE_ALL_BASH_COMPLETION/OTHER_NAME/g' "$repo/Makefile" >"$work/older/Makefile"
+	mv "$data/bash-completion" "$data/zsh" "$data/fish" "$work/completions/"
+	verify "$repo/scripts" "$work/older" >"$work/older.out"
+	if grep -E '^(MISSING|MISMATCH|STALE)' "$work/older.out"; then
+		fail 'an install of a release without completions was reported as wrong'
+	fi
+	verify >"$work/no-completions"
+	assert_contains "$work/no-completions" 'lyona-upgrade-all bash completion'
+	mv "$work/completions"/* "$data/"
 fi
 
 # Every installed file changed at once: each must be named, or be in a

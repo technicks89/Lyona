@@ -25,6 +25,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Changed
 
+- Generating the GTK themes, in every install and update, takes about a tenth of
+  a second instead of two.
 - A release is built only once the full test suite has passed for its files, on
   Xorg, XLibre and aarch64, and the suite fails when a test is skipped
   unexpectedly (#631).
@@ -57,6 +59,23 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- Ctrl-C, or closing the terminal, while an update or a rollback changes the
+  system files no longer leaves the system files of one release with your
+  account's of the other: what has begun is finished. An update stopped before
+  that point says nothing was changed.
+- An update no longer stops part-way when its terminal or log has gone away.
+- A rollback puts back the key bindings the update had moved to its own
+  commands, such as Suspend, and takes away the ones it added. Lines you wrote
+  stay, and the previous file is kept beside it.
+- A rollback also covers a file that only the newer release knows of, from the
+  next update on.
+- Only root can hold the lock that keeps two updates apart.
+- The GTK, cursor and GRUB themes are readable by every account, and writable by
+  root only, whatever the umask of the account that installs them.
+- Going back to 2026.12.0-beta.1 or beta.2 no longer ends with a false
+  "does not match" for the shell completions.
+- `lyona-cachyos` no longer takes a finished setup for an unfinished one when
+  its server is the CachyOS CDN.
 - `lyona-grub-theme remove` keeps a GRUB theme other than CyberRe, and takes away
   only lyona's own settings (#631).
 - Wi-Fi (#629): a saved network connects with its saved password instead of

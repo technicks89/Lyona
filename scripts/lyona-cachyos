@@ -8,6 +8,8 @@ KEYSERVER=keyserver.ubuntu.com
 KEY_FINGERPRINT=882DCFE48E2051D48E2562ABF3B607488DB35A47
 # shellcheck disable=SC2016 # pacman expands $arch and $repo, not the shell
 BOOTSTRAP_SERVER='https://cdn77.cachyos.org/repo/$arch/$repo'
+# In add_repos's first repository block until the setup is finished.
+UNFINISHED_MARK='# lyona: the CachyOS setup is not finished'
 DEFAULT_KERNEL=linux-cachyos
 MIRRORLIST_PACKAGES=(cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist)
 
@@ -97,11 +99,17 @@ require_platform() {
 	}
 }
 
-# add_repos's first block, the plain server, is not a finished setup: a run that
-# was killed leaves it (#625), and the next one goes on from there.
+# add_repos's first block, marked as such, is not a finished setup: a run that
+# was killed leaves it (#625), and the next one goes on from there. Its server
+# alone says nothing: a finished setup may name the same one. Releases up to
+# 2026.12.0 wrote no mark: theirs is a [cachyos] with that server and nothing
+# else, which no finished setup of lyona's is.
+setup_unfinished() {
+	command grep -Fxq -- "$UNFINISHED_MARK" "$pacman_conf" && return 0
+	[[ $(awk '/^\[/ { on = ($0 ~ /^\[cachyos[^]]*\]$/) } on && NF' "$pacman_conf") == "[cachyos]"$'\n'"Server = $BOOTSTRAP_SERVER" ]]
+}
 repos_configured() {
-	command grep -Eq '^\[cachyos(-[a-z0-9]+)*\]' "$pacman_conf" &&
-		! command grep -Fxq -- "Server = $BOOTSTRAP_SERVER" "$pacman_conf"
+	command grep -Eq '^\[cachyos(-[a-z0-9]+)*\]' "$pacman_conf" && ! setup_unfinished
 }
 
 # pacman.conf becomes SOURCE whole or not at all: written beside it, then renamed
@@ -533,7 +541,7 @@ add_repos() {
 	backup="$pacman_conf.lyona-backup-$(date +%Y%m%d%H%M%S)"
 	# Without what an earlier, killed run left, in pacman.conf as well: whatever
 	# fails from here on leaves no unfinished setup.
-	if command grep -Fxq -- "Server = $BOOTSTRAP_SERVER" "$pacman_conf"; then
+	if setup_unfinished; then
 		info "An earlier setup was interrupted; starting it again."
 		without_cachyos_repos | run_root install -m 0644 /dev/stdin "$backup" || return 1
 		restore_if_interrupted "$backup"
@@ -552,7 +560,7 @@ add_repos() {
 
 	restore_if_interrupted "$backup"
 	while true; do
-		write_repo_blocks "$(printf '[cachyos]\nServer = %s\n\n' "$BOOTSTRAP_SERVER")" || {
+		write_repo_blocks "$(printf '[cachyos]\n%s\nServer = %s\n\n' "$UNFINISHED_MARK" "$BOOTSTRAP_SERVER")" || {
 			restore=true
 			break
 		}

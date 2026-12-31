@@ -469,6 +469,29 @@ exec 7>/run/lyona-update.lock
 flock -n 7
 refuses 'another lyona update or rollback is running' restore-system "$good_id"
 exec 7>&-
+# Only root can hold it: one an earlier release left open to all is closed.
+chmod 0644 /run/lyona-update.lock
+run_helper restore-system "$good_id" >/dev/null 2>"$work/err" || fail "a restore after an earlier release's lock failed: $(cat "$work/err")"
+[[ $(stat -c '%u %a' /run/lyona-update.lock) == '0 600' ]] ||
+	fail "the update lock is open to other accounts: $(stat -c '%u %a' /run/lyona-update.lock)"
+
+# The caller's log is gone (a closed terminal): the restore still removes all
+# the release added, not only up to the first line it cannot write.
+make_root_backup "$good_id"
+gone_added=("$prefix/bin/dwm-gone-1" "$prefix/bin/dwm-gone-2" "$prefix/bin/dwm-gone-3")
+for file in "${gone_added[@]}"; do install -m 0755 /dev/null "$file"; done
+printf '%s\n' "${gone_added[@]#/}" | install -o root -g root -m 0600 /dev/stdin "$store/$good_id/added"
+{
+	sleep 0.5
+	gone_status=0
+	run_helper restore-system "$good_id" || gone_status=$?
+	printf '%s\n' "$gone_status" >"$work/gone-status"
+} 2>&1 | true || :
+[[ $(cat "$work/gone-status") == 0 ]] || fail "a restore whose reader was gone exited $(cat "$work/gone-status")"
+for file in "${gone_added[@]}"; do
+	[[ ! -e $file ]] || fail "a restore whose reader was gone stopped before $file"
+done
+rm -f "$store/$good_id/added"
 
 # #627: a restore that fails part way puts back what was there: a file it had
 # replaced, and one it had added. This container's tar, failing after it has
@@ -516,8 +539,13 @@ grep -Fxq v2 "$bin_file" || fail 'a failed restore left the file it had replaced
 [[ ! -e $absent ]] || fail 'a failed restore left the file it had added'
 [[ -e $theme/current && ! -e $theme/obsolete ]] || fail 'a failed restore left a theme folder with files of both releases'
 [[ -z $(find "$store" -name '.undo.*') ]] || fail 'the restore left its copy of the current files behind'
+# The copy an earlier failed undo kept stays: it may hold the only good copy of
+# a file that no restore puts back.
+install -d -m 0700 "$store/.undo.AbCdEf"
 run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || fail "a restore after a failed one failed: $(cat "$work/err")"
 grep -Fxq v1 "$bin_file" || fail 'a restore after a failed one did not restore'
+[[ -d $store/.undo.AbCdEf ]] || fail 'a restore that succeeded removed the copy an earlier one had kept'
+rm -rf "$store/.undo.AbCdEf"
 rm -rf "${store:?}/$undo_id" "$absent" "$theme"
 
 # #627: the login screen and boot files go back while they are lyona's own; one
@@ -539,7 +567,19 @@ grep -Fq "kept $greeter" "$work/out" || fail 'the rollback did not say it kept t
 printf 'from the update\n' >"$greeter"
 run_helper restore-system "$shipped_id" >"$work/out" 2>"$work/err" || fail "a rollback with lyona's greeter failed: $(cat "$work/err")"
 grep -Fxq 'before the update' "$greeter" || fail "the rollback did not restore lyona's own greeter file"
-rm -rf "${store:?}/$shipped_id" "$greeter" "$list"
+# One only the release being rolled back shipped, whose install failed before its
+# list was installed: the backup is still restored.
+later_greeter=/etc/lightdm/lyona-later.conf
+rm -rf "${store:?}/$shipped_id"
+printf 'before the update\n' | install -D -o root -g root -m 0644 /dev/stdin "$later_greeter"
+install -d -o root -g root -m 0700 "$store/$shipped_id"
+printf 'v1\n' >"$bin_file"
+tar -C / --numeric-owner -cpf "$store/$shipped_id/system-files.tar" "${later_greeter#/}" "${bin_file#/}"
+seal_backup "$shipped_id"
+printf 'v2\n' >"$bin_file"
+run_helper restore-system "$shipped_id" >"$work/out" 2>"$work/err" || fail "a file only the failed release shipped blocked the rollback: $(cat "$work/err")"
+grep -Fxq v1 "$bin_file" || fail 'the rollback of a failed release did not restore'
+rm -rf "${store:?}/$shipped_id" "$greeter" "$later_greeter" "$list"
 
 # #627: autorandr's hooks are removed when the release added them, and nothing
 # else in autorandr's folder is.
@@ -553,6 +593,19 @@ printf '%s\n' etc/xdg/autorandr/block.d/mine | install -o root -g root -m 0600 /
 refuses 'outside the managed install locations' restore-system "$good_id"
 rm -f "$store/$good_id/added"
 
+# What a later release adds: a unit this helper does not name goes with the
+# release that added it, by where it is and what it is called.
+later_unit=/etc/systemd/system/lyona-later.service
+install -D -m 0644 /dev/null "$later_unit"
+printf '%s\n' "${later_unit#/}" | install -o root -g root -m 0600 /dev/stdin "$store/$good_id/added"
+run_helper restore-system "$good_id" >/dev/null 2>"$work/err" || fail "a rollback of a later release's unit failed: $(cat "$work/err")"
+[[ ! -e $later_unit ]] || fail "a later release's unit survived the rollback"
+for outside in etc/systemd/system/sshd.service etc/lyona.conf etc/systemd/system/lyona-x/../../passwd; do
+	printf '%s\n' "$outside" | install -o root -g root -m 0600 /dev/stdin "$store/$good_id/added"
+	! run_helper restore-system "$good_id" >/dev/null 2>&1 || fail "a rollback accepted $outside as added by a release"
+done
+rm -f "$store/$good_id/added"
+
 # #627: keep_backups=0 keeps every backup.
 prune_dir=$work/prune
 mkdir -p "$prune_dir"/20260101T00000{1,2,3,4,5,6,7}Z-1
@@ -563,8 +616,17 @@ prune_kept() { # KEEP
 		prune_system_backups 20260101T000001Z-1' bash "$helper" "$prune_dir" "$1"
 	find "$prune_dir" -mindepth 1 -maxdepth 1 | wc -l
 }
-[[ $(prune_kept 0) == 7 ]] || fail 'keep_backups=0 removed a system backup'
-[[ $(prune_kept 2) == 2 && -d $prune_dir/20260101T000001Z-1 ]] || fail 'keep_backups=2 did not keep the new backup and one more'
+# A copy a failed restore kept goes with the backups of its time, not before.
+touch -d '2026-01-01 12:00' "$prune_dir"/2026*
+touch -d '2026-01-02 12:00' "$prune_dir/20260101T000007Z-1"
+mkdir "$prune_dir/.undo.older" "$prune_dir/.undo.newer"
+touch -d '2025-12-31 12:00' "$prune_dir/.undo.older"
+[[ $(prune_kept 0) == 9 ]] || fail 'keep_backups=0 removed a system backup'
+prune_kept 8 >/dev/null
+[[ -d $prune_dir/.undo.older ]] || fail 'the copy of a failed restore was removed before there were backups to remove'
+[[ $(prune_kept 2) == 3 && -d $prune_dir/20260101T000001Z-1 ]] || fail 'keep_backups=2 did not keep the new backup and one more'
+[[ ! -e $prune_dir/.undo.older && -d $prune_dir/.undo.newer ]] ||
+	fail "the copies of failed restores after pruning: $(find "$prune_dir" -name '.undo.*')"
 printf 'restore-system checks: PASS\n'
 
 # --- Part 2: install-unverified release takes the backup; install-system needs a signature -------------------------
@@ -613,6 +675,12 @@ updates=$home/.local/state/lyona/updates
 install -d -o "$uid" -g "$uid" -m 0700 "$home/.local" "$home/.local/state" \
 	"$home/.local/state/lyona" "$updates"
 tarball=$updates/lyona-$version.tar.gz
+# As a later release would, this one names a file this helper does not know, and
+# one it must not take.
+sed -i 's|^SYSTEM_FILES = |&/etc/systemd/system/lyona-later.service /etc/lyona-not-taken.conf |' "$src/Makefile"
+grep -q '^SYSTEM_FILES = /etc/systemd/system/lyona-later' "$src/Makefile" || fail 'the Makefile has no SYSTEM_FILES to add to'
+printf 'later unit, before the update\n' | install -D -m 0644 /dev/stdin "$later_unit"
+: >/etc/lyona-not-taken.conf
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$src" \
 	make -s -C "$src" release RELEASE_ARCHIVE="$tarball" >/dev/null
 chown "$uid:$uid" "$tarball"
@@ -750,6 +818,24 @@ run_helper restore-system "$new_id" >/dev/null 2>"$work/err" || {
 	fail 'the rollback after a part-way install did not bring the old dwm back'
 rm -rf "${store:?}/$new_id"
 
+# The caller's log goes away once the backup is taken: the install is finished,
+# not stopped at the next line it cannot write.
+{
+	gone_status=0
+	run_helper install-unverified release "$tarball" "$sha" "$version" "$config_h" "$new_id" || gone_status=$?
+	printf '%s\n' "$gone_status" >"$work/gone-status"
+} 2>&1 | {
+	cat >"$work/until-gone.out" &
+	until [[ -e $store/$new_id/backup.txt || -e $work/gone-status.done ]] || ! kill -0 "$!" 2>/dev/null; do sleep 0.01; done
+	kill "$!" 2>/dev/null || :
+} || :
+[[ $(cat "$work/gone-status") == 0 ]] ||
+	fail "an install whose reader went away exited $(cat "$work/gone-status"): $(tail -5 "$work/until-gone.out")"
+! grep -Fxq '# live-before-update' "$live" || fail 'an install whose reader went away did not reach the commands'
+run_helper restore-system "$new_id" >/dev/null 2>"$work/err" || fail "rolling that install back failed: $(cat "$work/err")"
+grep -Fxq '# live-before-update' "$live" || fail 'rolling that install back did not restore the commands'
+rm -rf "${store:?}/$new_id"
+
 # What an update before 2026.10.0-beta.6 left under PREFIX/share, which this
 # install removes: the backup keeps it, so the rollback puts it back.
 
@@ -816,6 +902,10 @@ grep -q "^${prefix#/}/share/lyona/config/" "$work/backup-list" ||
 	fail 'the backup does not hold the shipped defaults in PREFIX/share/lyona (#324)'
 grep -q '^usr/share/polkit-1/actions/com.lyona.update.policy$' "$work/backup-list" ||
 	fail 'the backup does not hold the polkit actions (#324)'
+grep -Fxq "${later_unit#/}" "$work/backup-list" || fail 'the backup does not hold a file only the new release names'
+! grep -q 'lyona-not-taken' "$store/$new_id/manifest" "$store/$new_id/added" ||
+	fail 'the backup took a path from the release that is not of a known form'
+rm -f "$later_unit" /etc/lyona-not-taken.conf
 # #627: every file install-system installs is in the backup, or on its list of
 # files the release adds; one that is not would stay after a rollback.
 make -s -C "$src" all >/dev/null

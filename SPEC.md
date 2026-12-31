@@ -1316,8 +1316,12 @@ are therefore frozen: a release may add to them, never rename or drop them
 `CAPITAINE_LIGHT_THEME`, `POLKIT_ACTIONS`, `GTK_THEME_IDS` (the palettes of
 `config/themes.toml`, one GTK theme each) and `RETIRED_COMMAND_NAMES` (the
 commands `install-system` removes, which the helper backs up when installed so
-a rollback restores them; it may be empty, #569). Only `dwm.c` includes
-`config.h`.
+a rollback restores them; it may be empty, #569) and `SYSTEM_FILES` (the single
+files and folders `install-system` puts outside its lists and outside `PREFIX`'s
+own lyona folders). From `SYSTEM_FILES` and the paths of `config/shipped-files`
+the helper takes only names of lyona's own in the folders it knows
+(`managed_system_file`, `shipped_system_file`); a new kind of place has to be
+added there one release before it is used. Only `dwm.c` includes `config.h`.
 The record's layout fields above are part of the same contract.
 
 The installed `lyona-update` and its library, `lyona-install-verify.sh`, read
