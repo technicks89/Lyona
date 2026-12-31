@@ -30,7 +30,7 @@ FloatingWindow {
         screen ? screen.height : Theme.dp(300))
     color: Theme.transparent
 
-    onClosed: root.networkModel.cancelHiddenPrompt()
+    onClosed: root.networkModel.closeHiddenPrompt()
     onVisibleChanged: {
         if (!visible) return;
         root.revealPassword = false;

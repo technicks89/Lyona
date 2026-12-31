@@ -43,6 +43,25 @@ def main(stub):
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
 
+    # Whatever ends it, such as a reader that went away, its children end too.
+    try:
+        return relay(stub, selector, children, buffers, stopping, pending, emit)
+    except BrokenPipeError:
+        # Nothing is left to flush at the exit.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
+    finally:
+        for child in children.values():
+            child.terminate()
+        for child in children.values():
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+
+
+def relay(stub, selector, children, buffers, stopping, pending, emit):
     while not stopping:
         try:
             events = selector.select(0.2)
@@ -84,14 +103,6 @@ def main(stub):
                 selector.unregister(key.fd)
                 child = children.pop(domain)
                 emit(f"{domain}\tstopped\t{child.wait()}")
-    for child in children.values():
-        child.terminate()
-    for child in children.values():
-        try:
-            child.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait()
     return 0
 
 

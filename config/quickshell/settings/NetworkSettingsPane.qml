@@ -30,7 +30,7 @@ ColumnLayout {
         ShellButton {
             label: root.networkModel.scanning ? "Scanning..." : "Scan"
             enabled: !root.networkModel.busy && !root.networkModel.scanning && root.networkModel.actionsAvailable
-            onActivated: root.networkModel.refresh(true, "settings")
+            onActivated: root.networkModel.refresh(true)
         }
 
         ShellButton {

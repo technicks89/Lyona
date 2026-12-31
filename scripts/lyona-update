@@ -74,8 +74,7 @@ prompt, when a system installed before lyona-upgrade-all lacks them.
                one: only with its signature checked, and on its own prompt,
                which says OLDER. To go back to what was installed before an
                update, use rollback instead.
-  rollback     Restores a backup
- (the newest, or --backup ID); --list shows
+  rollback     Restores a backup (the newest, or --backup ID); --list shows
                them. Asks first unless --yes.
   backups      Lists the backups apply has made.
   set-channel  stable: releases only. preview: pre-releases too.
@@ -160,9 +159,11 @@ notify_outcome() {
 		[[ -z $message ]] || body="$body $message"
 		;;
 	failed)
-		title='Lyona: update failed'
+		local operation=update
+		[[ ${status_operation:-apply} != rollback ]] || operation=rollback
+		title="Lyona: $operation failed"
 		urgency=critical
-		body="${message:-The update did not finish.} Details: $log_file"
+		body="${message:-The $operation did not finish.} Details: $log_file"
 		;;
 	*) return 0 ;;
 	esac
@@ -212,10 +213,22 @@ start_operation_log() {
 # still gets it, so one that asks for a password can be ended.
 interrupted=
 defer_signals() {
+	nothing_changed_yet=false
 	interrupted=
 	trap 'interrupted=129' HUP
 	trap 'interrupted=130' INT
 	trap 'interrupted=143' TERM
+}
+
+# Before that, nothing of the system has changed: Ctrl-C or a closed terminal is
+# the user's own choice, and report_status_failure records a cancel. Trapped, as
+# a program that ends of Ctrl-C in its own way would otherwise be a failure. Not
+# TERM, which would then wait for the build to end.
+nothing_changed_yet=false
+cancel_on_signals() {
+	nothing_changed_yet=true
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
 }
 
 # One apply or rollback at a time (#627): two would unpack into the same folder
@@ -276,6 +289,15 @@ report_status_failure() {
 		rm -rf -- "$unused_backup_dir"
 	fi
 	[[ ${status_written:-false} == true ]] && return 0
+	# Stopped by a signal, not by die: 0 or a signal's own status.
+	if [[ $nothing_changed_yet == true && -z $die_message && $exit_status =~ ^(0|129|130|143)$ ]]; then
+		# A backup it had begun: useless to a rollback, as above.
+		if [[ ${status_operation:-apply} == apply && ${backup_dir:-} == "$backups_root"/?* ]]; then
+			rm -rf -- "$backup_dir"
+		fi
+		record_cancel
+		return 0
+	fi
 	# The reason die() gave, when it was die() that ended the run; the phase's
 	# own text only for an exit nothing explained (#333).
 	write_status "${status_phase:-idle}" "${status_detail:-}" "${status_target:-}" \
@@ -787,16 +809,24 @@ cancel_privileged() {
 		warn "authorization was not given for this step; the update goes on without it"
 		return 0
 	fi
-	local what=Update changed='Nothing was changed.'
+	record_cancel 'authorization was not given'
+	exit 4
+}
+
+# Arguments: [REASON].
+record_cancel() {
+	local what=Update changed='Nothing was changed.' text
 	[[ ${status_operation:-apply} != rollback ]] || what=Rollback
 	# The headers are installed before the install's own prompt (#569).
-	[[ -z ${upgrade_all_installed:-} ]] ||
+	if [[ -n ${upgrade_all_installed:-} ]]; then
 		changed="Only lyona-upgrade-all's build packages were installed ($upgrade_all_installed); nothing else was changed."
+	elif [[ ${privileged_optional:-false} == true ]]; then
+		changed="lyona-upgrade-all's build packages may have been installed; nothing else was changed."
+	fi
+	text="$what cancelled${1:+: $1}. $changed"
 	status_written=true
-	write_status_file "${status_phase:-idle}" "${status_detail:-}" "${status_target:-}" cancelled \
-		"$what cancelled: authorization was not given. $changed"
-	warn "$what cancelled: authorization was not given. $changed"
-	exit 4
+	write_status_file "${status_phase:-idle}" "${status_detail:-}" "${status_target:-}" cancelled "$text"
+	warn "$text"
 }
 
 # --- apply -----------------------------------------------------------
@@ -1079,6 +1109,7 @@ cmd_apply() {
 	local status_phase=downloading status_detail='Preparing to apply' status_target='' status_written=false status_quiet=false
 	local status_operation=apply
 	trap report_status_failure EXIT
+	cancel_on_signals
 	# A dry run installs nothing, so it must not replace the last real log.
 	[[ $dry_run == true ]] || start_operation_log apply
 
@@ -1345,7 +1376,10 @@ cmd_apply() {
 	# end by one of the three signals it ignores from then on.
 	case $privileged_status in
 	1) ;;
-	129 | 130 | 143) die "the update was interrupted before anything was installed; the live install is untouched, and the staged, built update in $staging_dir was left in place" ;;
+	129 | 130 | 143)
+		record_cancel
+		exit 4
+		;;
 	*) unused_backup_dir= ;;
 	esac
 	# Ended by another signal: how far it got is unknown, as for a part-way
@@ -1577,6 +1611,7 @@ cmd_rollback() {
 	local status_phase=restarting status_detail="Verifying backup $backup_id" status_target=$backup_id status_written=false status_quiet=false
 	local status_operation=rollback rollback_note=''
 	trap report_status_failure EXIT
+	cancel_on_signals
 	start_operation_log rollback
 	write_status "$status_phase" "$status_detail" "$status_target" pending ''
 
@@ -1643,8 +1678,19 @@ cmd_rollback() {
 	local newer_hotkeys
 	newer_hotkeys=$(cat -- "$PREFIX/share/lyona/config/hotkeys.toml" 2>/dev/null) || newer_hotkeys=
 	defer_signals
-	run_privileged restore-system "$backup_id" ||
-		die "the privileged restore step failed or was declined"
+	local privileged_status=0
+	run_privileged restore-system "$backup_id" || privileged_status=$?
+	# As for an install: 1 is a refusal, or a restore that was undone, and the
+	# helper ignores the three signals from its first change on.
+	case $privileged_status in
+	0) ;;
+	1) die "the privileged restore step failed or was declined; the installed release is as it was" ;;
+	129 | 130 | 143)
+		record_cancel
+		exit 4
+		;;
+	*) die "the restore of the system files stopped part-way, so they may mix two releases; free some disk space if the disk is full, then run lyona-update rollback again" ;;
+	esac
 	# The system files are the restored release's: the account's follow, whatever
 	# happens to the terminal. The shell started below gets the signals back.
 	trap '' HUP INT TERM
@@ -1823,6 +1869,7 @@ set-channel) cmd_set_channel "$@" ;;
 	;;
 *)
 	usage >&2
+	warn "unknown command: $subcommand"
 	exit 2
 	;;
 esac

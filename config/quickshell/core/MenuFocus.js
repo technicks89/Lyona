@@ -101,8 +101,11 @@ function enterList(list, index, forward) {
 }
 
 // What has the keyboard can go away: a button that is disabled, a list that is
-// read again. The window then has it, and no key works; ITEM takes it.
+// read again. The window then has it, and no key works; ITEM takes it. A window
+// without the keyboard has nothing focused either, but gives it back to the same
+// item once it is used again.
 function keep(item) {
+    if (!item.Window.active) return;
     const focused = item.Window.activeFocusItem;
     if (item.visible && (!focused || focused === item.Window.contentItem)) item.forceActiveFocus();
 }

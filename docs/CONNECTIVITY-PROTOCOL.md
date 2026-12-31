@@ -52,6 +52,12 @@ is saved and 21 when its password was refused; the models then ask for the
 password. When a network does not connect, the first line of stderr says why in
 plain words, and what NetworkManager said follows.
 
+`connect UUID [--password-stdin]` starts a saved profile, with the password on
+stdin when one is given. A Wi-Fi profile whose password is refused exits 21 and
+prints `network<TAB>IFNAME<TAB>SECURITY<TAB>SSID` on stdout, IFNAME empty when the
+profile is bound to no adapter; the models then ask for the password and run it
+again with it.
+
 Secured Wi-Fi secrets, a hidden network's included, cross the QML/helper
 boundary only on stdin. The helper
 creates a mode-0600 `nmcli --passwd-file`, clears the QML value after writing,
@@ -79,9 +85,13 @@ line of stderr, and what `bluetoothctl` said after it (#629).
 ## Lifecycle
 
 The panel and Settings receive the same root-scoped Network and Bluetooth
-models. One root NetworkManager monitor and one root BlueZ D-Bus monitor drive
+models. One root NetworkManager monitor, and Quickshell's own BlueZ tracking, drive
 shared refreshes. Settings does not add another long-lived monitor. Closing a
-Settings section terminates only its own scan or action; closing the shell also
+popup or a Settings section stops only the Bluetooth scan it started; a snapshot
+goes on, as the panel shows its state.
+A connection or pairing that has begun finishes, and a failure, or the code to
+type, is then a notification; **Cancel** ends `bluetooth-pair`, which has BlueZ
+cancel the pairing and exits 130. Closing the shell also
 terminates the root subscriptions. The long-lived shell helpers bind their
 child commands to the originating Quickshell process identity (PID plus process
 start time), so even an ungraceful shell exit cannot leave an `nmcli monitor`

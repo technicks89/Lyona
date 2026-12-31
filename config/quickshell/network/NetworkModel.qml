@@ -49,7 +49,6 @@ Scope {
     property string operationState: "read-only"
     property string actionOrigin: ""
     property string actionLabel: ""
-    property string snapshotOrigin: ""
     property bool actionFailed: false
     property string wifiPassword: ""
     property var devices: []
@@ -113,34 +112,38 @@ Scope {
         root.refresh(true);
     }
 
+    // The shell closes what is not open too: that leaves Settings alone. A
+    // snapshot that is running goes on, as the panel shows its state: cut short,
+    // it read as "Unavailable" until the network next changed.
     function close() {
+        if (!root.visible) return;
         root.visible = false;
         if (!hiddenJoinProcess.running) root.cancelHiddenPrompt();
         root.selectedIndex = 0;
-        root.selectedWifiIndex = -1;
-        root.wifiPasswordPromptVisible = false;
-        root.wifiPasswordPromptOrigin = "";
-        root.wifiPromptNetwork = null;
-        root.wifiPromptMessage = "";
+        root.dropWifiPrompt("panel");
         if (!actionProcess.running) root.message = "";
-        root.forgetTypedPassword();
-        root.stopUnownedWork("panel");
     }
 
     function openSettings() {
         root.settingsVisible = true;
-        root.refresh(false, "settings");
+        root.refresh(false);
     }
 
     function closeSettings() {
+        if (!root.settingsVisible) return;
         root.settingsVisible = false;
+        root.dropWifiPrompt("settings");
+    }
+
+    // ORIGIN's window closes: its password prompt goes, not the other window's.
+    function dropWifiPrompt(origin) {
+        if (root.wifiPasswordPromptVisible && root.wifiPasswordPromptOrigin !== origin) return;
         root.selectedWifiIndex = -1;
         root.wifiPasswordPromptVisible = false;
         root.wifiPasswordPromptOrigin = "";
         root.wifiPromptNetwork = null;
         root.wifiPromptMessage = "";
         root.forgetTypedPassword();
-        root.stopUnownedWork("settings");
     }
 
     // Not one an action is about to read.
@@ -154,10 +157,6 @@ Scope {
         Quickshell.execDetached(["notify-send", "-a", "lyona", "-i", "network-wireless", "--", title, text]);
     }
 
-    function stopUnownedWork(origin) {
-        if (root.snapshotOrigin === origin && snapshotProcess.running) snapshotProcess.running = false;
-    }
-
     function toggle() {
         if (root.visible) {
             root.close();
@@ -166,7 +165,7 @@ Scope {
         }
     }
 
-    function refresh(rescanWifi, origin) {
+    function refresh(rescanWifi) {
         if (!root.active) return;
         if (snapshotProcess.running) {
             root.refreshPending = true;
@@ -177,7 +176,6 @@ Scope {
         // Only before the first answer: a later refresh leaves the state as it
         // was, or Connect did nothing for as long as a scan took (#629).
         if (!root.stateKnown) root.providerState = "loading";
-        root.snapshotOrigin = origin || (root.visible ? "panel" : "shared");
         // The Wi-Fi list only while a network window shows it (#285): a
         // change while both are closed reads the rest of the state alone.
         const wantWifi = root.visible || root.settingsVisible;
@@ -189,10 +187,6 @@ Scope {
         if (!root.editorChecked && !editorCheckProcess.running) {
             editorCheckProcess.running = true;
         }
-    }
-
-    function refreshWifi(rescan, origin) {
-        root.refresh(rescan === true, origin);
     }
 
     function parseSnapshot(text) {
@@ -293,7 +287,8 @@ Scope {
         if (root.busy || root.hiddenPromptVisible) return;
         root.hiddenPassword = "";
         root.hiddenMessage = "";
-        root.cancelWifiPasswordPrompt();
+        root.dropWifiPrompt("panel");
+        root.message = "";
         // Until a snapshot has been read the adapters are unknown.
         if (!root.stateKnown || snapshotProcess.running) {
             root.hiddenPromptPending = true;
@@ -318,6 +313,17 @@ Scope {
         root.cancelHiddenPrompt();
         root.message = "Cancelling the join of " + root.hiddenCancelledName + "...";
         hiddenJoinProcess.running = false;
+    }
+
+    // The window closed, not cancelled: a join that has begun finishes, as any
+    // other connection does, and only a failure is said, as a notification.
+    function closeHiddenPrompt() {
+        if (!hiddenJoinProcess.running) {
+            root.cancelHiddenPrompt();
+            return;
+        }
+        root.hiddenPromptVisible = false;
+        root.message = "Joining " + root.hiddenSsid + "...";
     }
 
     function cancelHiddenPrompt() {
@@ -584,13 +590,12 @@ Scope {
         }
         onRunningChanged: {
             if (running) return;
-            root.snapshotOrigin = "";
             root.scanning = root.refreshPending && root.refreshPendingRescan;
             if (root.refreshPending) {
                 const rescan = root.refreshPendingRescan;
                 root.refreshPending = false;
                 root.refreshPendingRescan = false;
-                Qt.callLater(root.refresh, rescan, "shared");
+                Qt.callLater(root.refresh, rescan);
             }
         }
     }
@@ -648,8 +653,14 @@ Scope {
                 root.cancelHiddenPrompt();
                 root.message = "Joined " + name;
             } else {
-                const error = hiddenJoinError.text.trim();
-                root.hiddenMessage = error.length > 0 ? error.split("\n")[0] : "Could not join the network";
+                const reason = hiddenJoinError.text.trim().split("\n")[0];
+                if (root.hiddenPromptVisible) {
+                    root.hiddenMessage = reason.length > 0 ? reason : "Could not join the network";
+                } else {
+                    root.notify("Could not join " + root.hiddenSsid, reason);
+                    root.cancelHiddenPrompt();
+                    root.message = "";
+                }
             }
             root.refresh(false);
         }
@@ -663,7 +674,7 @@ Scope {
         command: Commands.watchCommand(Commands.networkHelperCommand("monitor"))
         active: true
         settleInterval: 300
-        onSettled: root.refresh(false, "shared")
+        onSettled: root.refresh(false)
         Component.onCompleted: networkMonitor.start()
     }
 

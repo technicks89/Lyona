@@ -63,7 +63,8 @@ typed is shown in one too.
 **Join Hidden Network...** joins a network that does not broadcast its name:
 type the name, choose WPA/WPA2, WPA3 or Open, and the password. A wrong password
 or a name no network answers to keeps the prompt open, with the name, and says
-which. The joined network is saved like any other.
+which. The joined network is saved like any other. **Cancel** stops the join;
+closing the window lets it finish, and a notification says why if it fails.
 
 Enterprise Wi-Fi is handled through the optional `nm-connection-editor`
 fallback when it is installed.

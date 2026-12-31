@@ -365,7 +365,7 @@ Useful flags:
   required to install an OLDER lyona release", not the usual one; the progress
   names both versions before it. To return to what was installed before an
   update, use `lyona-update rollback` instead: it needs no download and keeps
-  your settings as they were. Settings offers the same as **Go back to**
+  your settings, but for what [Rolling back](#rolling-back) lists. Settings offers the same as **Go back to**
   when the channel's release is older than the installed one.
 - `--dry-run` — builds and reports exactly what would be written, without
   installing anything.
@@ -474,8 +474,26 @@ is left behind. An older backup's data directory still holds that version's
 session scripts and defaults, which the restored version needs; the next update
 removes them again.
 
+In `~/.config/lyona`, a rollback changes two files. The panel's widget choices
+(`panel-widgets.conf`) go back to those in the backup, when it holds them. In
+`hotkeys.toml`, the key bindings the update had moved or added go back to the
+restored release's. Lines you wrote stay, and the previous file is kept beside it
+as `hotkeys.toml.bak.DATE`.
+
 A rollback that fails part way, on a full disk for example, puts the system
-files back as they were before it.
+files back as they were before it. If it cannot, it says so, and names the copy
+it kept of them, `/var/lib/lyona/backups/.undo.XXXXXX/current.tar`, readable only
+by root. Make room, then run the rollback again. That does not replace a login
+screen or boot file you have changed yourself, so if you have, look at yours
+first, and take it from that copy if it is damaged:
+
+```sh
+sudo tar -tf /var/lib/lyona/backups/.undo.XXXXXX/current.tar | grep -E 'lightdm|boot'
+sudo tar -C / -xpf /var/lib/lyona/backups/.undo.XXXXXX/current.tar etc/lightdm/slick-greeter.conf
+```
+
+Ctrl-C before the system files change cancels an update or a rollback, and says
+that nothing was changed. From then on, it finishes.
 
 It refuses to restore a backup whose checksums do not match, or one taken against
 a different install environment (prefix, config, or data directory) than the one

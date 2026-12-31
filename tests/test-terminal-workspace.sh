@@ -39,7 +39,8 @@ for option in --install-herdr --skip-herdr; do
 		printf 'install.sh still accepts %s.\n' "$option" >&2
 		exit 1
 	fi
-	grep -Fq -- "$option" "$work/option$option.out"
+	# On the last line, below the help.
+	[[ $(tail -n 1 "$work/option$option.out") == *"Unknown option: $option" ]]
 done
 
 # Nothing installs Herdr any more.

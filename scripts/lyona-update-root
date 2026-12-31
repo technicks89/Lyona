@@ -109,7 +109,8 @@ die() {
 
 # Exit 3, apart from die's 1: install-system had begun writing when it failed,
 # so the live install may now mix two releases. lyona-update tells the caller
-# to roll back to the backup this helper took first (#333).
+# to roll back to the backup this helper took first (#333). So had
+# restore-system, and what it changed was not put back: it is to be run again.
 die_part_way() {
 	printf 'lyona-update-root: %s\n' "$*" >&2 || :
 	exit 3
@@ -1001,7 +1002,9 @@ restore-system)
 	# the shared code of the other.
 	undo_dir=$(mktemp -d "$system_backups_root/.undo.XXXXXX") ||
 		die "could not create a directory for the current system files; nothing was restored"
-	trap 'show_held_output; rm -rf -- "$undo_dir"' EXIT
+	# Whatever ends it while files of the backup are in place is a part-way end.
+	files_changed=false
+	trap 'restore_status=$?; show_held_output; rm -rf -- "$undo_dir"; ((restore_status == 0)) || [[ $files_changed == false ]] || exit 3' EXIT
 	{
 		grep . "$backup_manifest" || :
 		((${#added_paths[@]} == 0)) || printf '%s\n' "${added_paths[@]}"
@@ -1038,26 +1041,30 @@ restore-system)
 		rm -rf -- "/${whole_dir:?}.lyona-restore-old"
 		if ! mv -T -- "/$whole_dir" "/$whole_dir.lyona-restore-old"; then
 			# Nothing restored yet: what was set aside goes back first.
+			files_changed=false
 			for moved in "${set_aside[@]}"; do
-				mv -T -- "/$moved.lyona-restore-old" "/$moved" || :
+				mv -T -- "/$moved.lyona-restore-old" "/$moved" || files_changed=true
 			done
 			die "could not set aside /$whole_dir before restoring it"
 		fi
+		files_changed=true
 		set_aside+=("$whole_dir")
 	done
+	files_changed=true
 	if ! tar -C / --numeric-owner "${restore_excludes[@]}" -xpf "$system_archive"; then
 		# What was there before goes back, not a half-restored tree.
+		moved_back=true
 		for whole_dir in "$lib_dir_rel" "$share_dir_rel"; do
 			[[ -d /$whole_dir.lyona-restore-old ]] || continue
-			rm -rf -- "/${whole_dir:?}"
-			mv -T -- "/$whole_dir.lyona-restore-old" "/$whole_dir"
+			rm -rf -- "/${whole_dir:?}" && mv -T -- "/$whole_dir.lyona-restore-old" "/$whole_dir" || moved_back=false
 		done
-		if ! undo_restore; then
+		if ! undo_restore || [[ $moved_back == false ]]; then
 			# The only copy of what was there: kept, and named.
 			trap show_held_output EXIT
 			log_outcome restore-system unknown "$backup_id" failed
-			die "restoring the system backup $backup_id failed, and the system files could not all be put back; they are kept in $undo_dir/current.tar. Free some disk space, then run lyona-update rollback again"
+			die_part_way "restoring the system backup $backup_id failed, and the system files could not all be put back; they are kept in $undo_dir/current.tar. Free some disk space, then run lyona-update rollback again"
 		fi
+		files_changed=false
 		log_outcome restore-system unknown "$backup_id" failed
 		die "restoring the system backup $backup_id failed; the system files were put back as they were"
 	fi

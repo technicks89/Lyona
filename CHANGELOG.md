@@ -88,21 +88,23 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 - Ctrl-C, or closing the terminal, while an update or a rollback changes the
   system files no longer leaves the system files of one release with your
-  account's of the other: what has begun is finished. An update stopped before
-  that point says nothing was changed.
-- An update no longer stops part-way when its terminal or log has gone away.
+  account's of the other: what has begun is finished. Stopped before that point,
+  it says that nothing was changed, and is not called a failure. An update no
+  longer stops part-way when its terminal or log has gone away. For updates,
+  this starts with the one after the update to this release, as an update runs
+  the updater already installed: do not interrupt the update to this release. A
+  rollback from this release has it already.
+- A rollback that fails is no longer called a failed update, and says whether the
+  system files are as they were.
 - A rollback puts back the key bindings the update had moved to its own
   commands, such as Suspend, and takes away the ones it added. Lines you wrote
   stay, and the previous file is kept beside it.
 - A rollback also covers a file that only the newer release knows of, from the
   next update on.
-- Only root can hold the lock that keeps two updates apart.
 - The GTK, cursor and GRUB themes are readable by every account, and writable by
   root only, whatever the umask of the account that installs them.
 - Going back to 2026.12.0-beta.1 or beta.2 no longer ends with a false
   "does not match" for the shell completions.
-- `lyona-cachyos` no longer takes a finished setup for an unfinished one when
-  its server is the CachyOS CDN.
 - `lyona-grub-theme remove` keeps a GRUB theme other than CyberRe, and takes away
   only lyona's own settings (#631).
 - Wi-Fi (#629): a saved network connects with its saved password instead of
@@ -119,11 +121,17 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 - Web apps open in the default browser when it cannot show an app window, and
   a failure is shown instead of nothing happening (#629). `webapp-create` makes
   entries that start; without a browser named, they called a program that does
-  not exist.
+  not exist. An update does not change those entries: make them again.
 - Closing the network or Bluetooth popup, or Settings, no longer stops the
   connection or pairing started there: it finishes, and a notification says why
   if it fails, or shows the code to type. **Cancel** in the Bluetooth popup and
   in Settings stops a pairing.
+- Closing the window of **Join Hidden Network...** while it joins lets it finish
+  too, and a notification says why if it fails.
+- Closing the network or Bluetooth popup, or Settings, while it reads the state no
+  longer leaves the panel saying "Unavailable".
+- A Wi-Fi password half typed in Settings stays when a panel menu opens, and one
+  typed in the panel's prompt stays when Settings closes.
 - The notification history shows the date of a notification from another day.
 - `Super` + `Ctrl` + `Shift` + `S` (suspend) shows a notification when it fails
   (#629).

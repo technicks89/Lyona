@@ -29,7 +29,6 @@ Scope {
     property string actionName: ""
     property string actionAddress: ""
     property string actionTarget: ""
-    property string snapshotOrigin: ""
     property string scanOrigin: ""
     property bool actionFailed: false
     // The code the device wants typed, while it pairs.
@@ -78,7 +77,7 @@ Scope {
 
     function stopUnownedWork(origin) {
         if (root.actionOrigin === origin && root.actionCode.length > 0 && !root.cancelling) root.notifyCode();
-        if (root.snapshotOrigin === origin && snapshotProcess.running) snapshotProcess.running = false;
+        // Not a snapshot: the panel shows its state, "Unavailable" if cut short.
         if (root.scanOrigin === origin && scanProcess.running) scanProcess.running = false;
     }
 
@@ -95,10 +94,7 @@ Scope {
             }
             return;
         }
-        if (!snapshotProcess.running) {
-            root.snapshotOrigin = origin || (root.visible ? "panel" : "shared");
-            snapshotProcess.running = true;
-        }
+        if (!snapshotProcess.running) snapshotProcess.running = true;
     }
 
     function parseSnapshot(text) {
@@ -229,7 +225,6 @@ Scope {
         command: Commands.controlsHelperCommand("bluetooth-snapshot")
         stdout: StdioCollector { onStreamFinished: root.parseSnapshot(this.text) }
         stderr: StdioCollector { onStreamFinished: { const error = this.text.trim(); if (error.length > 0) root.message = error; } }
-        onRunningChanged: if (!running) root.snapshotOrigin = ""
     }
 
     Process {
@@ -239,11 +234,7 @@ Scope {
             onStreamFinished: if (this.text.trim().length > 0) root.message = "Bluetooth discovery failed"
         }
         onRunningChanged: if (!running) {
-            const completedOrigin = root.scanOrigin;
-            if (root.active && !snapshotProcess.running) {
-                root.snapshotOrigin = completedOrigin;
-                snapshotProcess.running = true;
-            }
+            if (root.active && !snapshotProcess.running) snapshotProcess.running = true;
             root.scanOrigin = "";
         }
     }

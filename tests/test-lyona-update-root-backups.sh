@@ -279,6 +279,20 @@ run_helper restore-system "$added_id" >"$work/out" 2>"$work/err" || {
 grep -Fq "removed $added_cmd, which the release rolled back had added" "$work/out" ||
 	fail "the rollback did not name the removed command: $(cat "$work/out")"
 printf 'v2\n' >"$bin_file"
+# Failing once the backup's files are back is part-way (3), not a refusal.
+install -D -o root -g root -m 0755 /dev/null "$added_cmd"
+mv /usr/bin/rm /usr/bin/rm.real
+cat >/usr/bin/rm <<EOF
+#!/bin/sh
+case "\$*" in *"$added_cmd") exit 1 ;; esac
+exec /usr/bin/rm.real "\$@"
+EOF
+chmod 0755 /usr/bin/rm
+part_way=0
+run_helper restore-system "$added_id" >"$work/out" 2>"$work/err" || part_way=$?
+/usr/bin/mv -f /usr/bin/rm.real /usr/bin/rm
+((part_way == 3)) || fail "a restore that failed after the backup's files were back gave $part_way, not 3"
+printf 'v2\n' >"$bin_file"
 install -D -o root -g root -m 0644 /dev/null "$added_cmd"
 printf '%s\n' etc/shadow | install -o root -g root -m 0600 /dev/stdin "$store/$added_id/added"
 refuses 'outside the managed install locations' restore-system "$added_id"
@@ -515,13 +529,15 @@ mv /usr/bin/tar /usr/bin/tar.real
 cat >/usr/bin/tar <<EOF
 #!/bin/sh
 /usr/bin/tar.real "\$@" || exit
-case "\$*" in *-xpf*"$undo_id"*) exit 2 ;; esac
+case "\$*" in *-xpf*"${undo_id%-*}"*) exit 2 ;; esac
 [ ! -e "$work/undo-fails" ] || case "\$*" in *-xpf*.undo.*) exit 2 ;; esac
 EOF
 chmod 0755 /usr/bin/tar
 # When putting the files back fails too, their only copy is kept and named.
 : >"$work/undo-fails"
-! run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || fail 'a restore whose undo failed reported success'
+undo_status=0
+run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || undo_status=$?
+((undo_status == 3)) || fail "a restore whose undo failed gave $undo_status, not 3"
 rm -f "$work/undo-fails"
 grep -Fq 'could not all be put back' "$work/err" || fail "a failed undo said: $(cat "$work/err")"
 kept_copy=$(grep -o "$store/[.]undo[^ ]*current.tar" "$work/err") || fail 'a failed undo does not name the copy it kept'
@@ -530,10 +546,31 @@ rm -rf "${kept_copy%/*}"
 printf 'v2\n' >"$bin_file"
 rm -f "$absent" "$theme/obsolete"
 printf 'current\n' >"$theme/current"
+# Nor is it put back when a folder set aside cannot return: the copy is kept.
+whole=$prefix/lib/lyona
+install -D -m 0644 /dev/null "$whole/undo-probe"
+whole_id=20260927T102300Z-4951
+install -d -o root -g root -m 0700 "$store/$whole_id"
+/usr/bin/tar.real -C / --numeric-owner -cpf "$store/$whole_id/system-files.tar" "${whole#/}"
+printf '%s\n' "${whole#/}" | install -o root -g root -m 0600 /dev/stdin "$store/$whole_id/manifest"
+mv /usr/bin/mv /usr/bin/mv.real
+cat >/usr/bin/mv <<'EOF'
+#!/bin/sh
+case "$3" in *.lyona-restore-old) exit 1 ;; esac
+exec /usr/bin/mv.real "$@"
+EOF
+chmod 0755 /usr/bin/mv
+undo_status=0
+run_helper restore-system "$whole_id" >/dev/null 2>"$work/err" || undo_status=$?
+/usr/bin/mv.real -f /usr/bin/mv.real /usr/bin/mv
+((undo_status == 3)) || fail "a folder that could not return gave $undo_status, not 3: $(cat "$work/err")"
+kept_copy=$(grep -o "$store/[.]undo[^ ]*current.tar" "$work/err") || fail 'a folder that could not return: no copy is named'
+[[ -e $whole/undo-probe ]] || fail 'the folder that could not return was not put back from the copy'
+rm -rf "${kept_copy%/*}" "${store:?}/$whole_id" "$whole.lyona-restore-old" "$whole/undo-probe"
 undo_status=0
 run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || undo_status=$?
 /usr/bin/mv -f /usr/bin/tar.real /usr/bin/tar
-((undo_status != 0)) || fail 'a restore that failed part way reported success'
+((undo_status == 1)) || fail "a restore that was undone gave $undo_status, not 1"
 grep -Fq 'were put back as they were' "$work/err" || fail "a failed restore said: $(cat "$work/err")"
 grep -Fxq v2 "$bin_file" || fail 'a failed restore left the file it had replaced'
 [[ ! -e $absent ]] || fail 'a failed restore left the file it had added'

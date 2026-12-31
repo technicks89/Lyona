@@ -1327,7 +1327,7 @@ check-lyona-appimage:
 		exit "$$status"
 
 # The terminal workspace (#552): install.sh's plan names tmux, and the old
-# Herdr options are accepted and said to do nothing.
+# Herdr options are refused.
 check-terminal-workspace:
 	tests/test-terminal-workspace.sh
 
