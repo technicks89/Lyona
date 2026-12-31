@@ -133,7 +133,7 @@ ClickAwayPopup {
             }
 
             MenuList {
-                rowKey: "bssid"
+                rowKey: "row"
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(220, Math.max(64, contentHeight))
                 spacing: Theme.listSpacing

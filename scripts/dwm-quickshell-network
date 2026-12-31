@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|status|devices|connections|wifi-scan [--rescan yes|no] [ifname]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid>|connect-saved <ifname> <ssid>|disconnect <device>|forget <uuid>|monitor|editor" >&2
+	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|status|devices|connections|wifi-scan [--rescan yes|no] [ifname]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid> [--password-stdin]|connect-saved <ifname> <ssid>|disconnect <device>|forget <uuid>|monitor|editor" >&2
 	exit 2
 }
 
@@ -304,17 +304,35 @@ wifi_failure() {
 connect_saved() {
 	need_nmcli
 	[ "$#" -eq 2 ] || usage
+	ifname=$1
+	ssid=$2
+	saved=
+	# nmcli stops at a profile deleted since the list was read: read again, once.
+	find_saved || find_saved || {
+		printf '%s\n' "the saved networks could not be read" >&2
+		exit 1
+	}
+	[ -n "$saved" ] || exit 20
+	output=$(join_wifi connection up uuid "$saved" ifname "$ifname" 2>&1) || {
+		status=$?
+		wifi_failure "$ssid" "$output"
+		[ "$(wifi_failure_kind "$ssid" "$output")" != secret ] || exit 21
+		return "$status"
+	}
+}
+
+# Sets saved to the profile for connect_saved's network, or to nothing. Fails
+# when there is none among the profiles read, and not all could be.
+find_saved() {
 	profiles=$(nmcli -t -f TIMESTAMP,TYPE,UUID connection show) || {
 		printf '%s\n' "the saved networks could not be read" >&2
 		exit 1
 	}
 	wifi_uuids=$(printf '%s\n' "$profiles" |
 		sort -t : -k 1,1nr | awk -F : '$2 == "802-11-wireless" || $2 == "wifi" { print $3 }')
-	[ -n "$wifi_uuids" ] || exit 20
+	[ -n "$wifi_uuids" ] || return 0
 	# All of them in one call, in that order: four lines each, the last empty.
 	# The names are compared as text: awk takes 01 and 1 for one number.
-	ifname=$1
-	ssid=$2
 	set --
 	for uuid in $wifi_uuids; do
 		set -- "$@" uuid "$uuid"
@@ -327,18 +345,7 @@ connect_saved() {
 		NR % 4 == 2 { adapter = $0 }
 		NR % 4 == 3 && $0 "" == ENVIRON["SSID"] "" && (adapter == "" || adapter == ENVIRON["IFNAME"]) { print uuid; exit }
 	')
-	set -- "$ifname" "$ssid"
-	if [ -z "$saved" ]; then
-		[ -n "$unread" ] || exit 20
-		printf '%s\n' "the saved networks could not be read" >&2
-		exit 1
-	fi
-	output=$(join_wifi connection up uuid "$saved" ifname "$1" 2>&1) || {
-		status=$?
-		wifi_failure "$2" "$output"
-		[ "$(wifi_failure_kind "$2" "$output")" != secret ] || exit 21
-		return "$status"
-	}
+	[ -n "$saved" ] || [ -z "$unread" ]
 }
 
 # A hidden network (#471, upstream dwm-titus #379): a profile with
@@ -466,17 +473,39 @@ wifi_connect_hidden() {
 	return "$status"
 }
 
-# connect UUID: starts a saved profile. A Wi-Fi one fails with the reasons of
-# connect-saved; exit 21 also names its adapter and network on stdout, so that
-# its password can be asked for.
+# connect UUID [--password-stdin]: starts a saved profile. A Wi-Fi one fails with
+# the reasons of connect-saved; exit 21 also names its adapter, its security and
+# its network on stdout, so that its password can be asked for. The one given
+# then is for NetworkManager to ask for, when it refuses the saved one, and save.
 connect_uuid() {
 	need_nmcli
-	[ "$#" -eq 1 ] || usage
-	output=$(join_wifi connection up uuid "$1" 2>&1) || {
+	[ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = --password-stdin ]; } || usage
+	uuid=$1
+	password_file=
+	if [ "$#" -eq 2 ]; then
+		umask 077
+		trap '[ -z "$password_file" ] || rm -f "$password_file"' EXIT
+		trap 'exit 1' HUP INT TERM
+		if ! IFS= read -r password || [ -z "$password" ]; then
+			printf '%s\n' "Wi-Fi password required on stdin" >&2
+			exit 2
+		fi
+		password_file=$(mktemp "${TMPDIR:-/tmp}/dwm-network-password.XXXXXX")
+		# Whichever of them the profile uses.
+		for secret in psk wep-key0 wep-key1 wep-key2 wep-key3; do
+			printf '802-11-wireless-security.%s:%s\n' "$secret" "$password"
+		done >"$password_file"
+		unset password
+	fi
+	set -- connection up uuid "$uuid"
+	[ -z "$password_file" ] || set -- "$@" passwd-file "$password_file"
+	output=$(join_wifi "$@" 2>&1) || {
 		status=$?
-		# Two lines, the adapter it is bound to, if any, and its network.
-		profile=$(nmcli --escape no -g connection.interface-name,802-11-wireless.ssid \
-			connection show uuid "$1" 2>/dev/null) || profile=
+		# Three lines: the adapter it is bound to, if any, its network, and its
+		# security.
+		profile=$(nmcli --escape no \
+			-g connection.interface-name,802-11-wireless.ssid,802-11-wireless-security.key-mgmt \
+			connection show uuid "$uuid" 2>/dev/null) || profile=
 		ssid=$(printf '%s\n' "$profile" | sed -n 2p)
 		if [ -z "$ssid" ]; then
 			printf '%s\n' "$output" >&2
@@ -484,7 +513,8 @@ connect_uuid() {
 		fi
 		wifi_failure "$ssid" "$output"
 		[ "$(wifi_failure_kind "$ssid" "$output")" = secret ] || return "$status"
-		printf 'network\t%s\t%s\n' "$(printf '%s\n' "$profile" | sed -n 1p)" "$ssid"
+		printf 'network\t%s\t%s\t%s\n' "$(printf '%s\n' "$profile" | sed -n 1p)" \
+			"$(printf '%s\n' "$profile" | sed -n 3p)" "$ssid"
 		exit 21
 	}
 }

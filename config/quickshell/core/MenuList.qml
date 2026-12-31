@@ -11,6 +11,9 @@ ListView {
     required property string rowKey
 
     property string heldKey: ""
+    // Which button of the row it was, and whether the one the arrows go to.
+    property var heldPath: []
+    property bool heldMenuItem: true
     readonly property Item focusedItem: root.Window.activeFocusItem
 
     clip: true
@@ -26,6 +29,8 @@ ListView {
         const at = root.focusedItem ? MenuFocus.rowIn(root, root.focusedItem) : -1;
         if (at >= 0) {
             root.heldKey = root.keyAt(at);
+            root.heldPath = MenuFocus.pathIn(root.itemAtIndex(at), root.focusedItem);
+            root.heldMenuItem = root.focusedItem.menuItem === true;
             root.positionViewAtIndex(at, ListView.Contain);
         } else if (root.focusedItem && root.focusedItem.activeFocusOnTab) {
             root.heldKey = "";
@@ -43,16 +48,27 @@ ListView {
         if (root.heldKey.length === 0 || !root.visible) return;
         // Rows can be kept and given another place's data, the keyboard on them.
         const at = root.focusedItem ? MenuFocus.rowIn(root, root.focusedItem) : -1;
-        if (at >= 0 ? root.keyAt(at) === root.heldKey
-                : root.focusedItem && root.focusedItem.activeFocusOnTab) return;
+        if (at >= 0 ? root.focusedItem.visible && root.keyAt(at) === root.heldKey
+                : !MenuFocus.isLost(root.focusedItem, root)) return;
         for (let index = 0; index < root.count; index++) {
             if (root.keyAt(index) !== root.heldKey) continue;
             root.positionViewAtIndex(index, ListView.Contain);
-            const item = MenuFocus.itemIn(root.itemAtIndex(index));
-            if (item) item.forceActiveFocus(Qt.OtherFocusReason);
+            const row = root.itemAtIndex(index);
+            const same = MenuFocus.itemAt(row, root.heldPath);
+            const item = root.heldMenuItem ? MenuFocus.itemIn(row) : same && same.visible ? same : null;
+            if (item && item.enabled) {
+                item.forceActiveFocus(Qt.OtherFocusReason);
+            } else {
+                // Never another button of the row, nor this one in another row.
+                if (!item && !root.heldMenuItem) root.heldKey = "";
+                if (at >= 0) root.focus = false;
+            }
             return;
         }
-        // Its row is gone: the one in its place has the keyboard, if any.
-        if (at >= 0) root.heldKey = root.keyAt(at);
+        // Its row is gone: the one in its place has the keyboard, if any, but
+        // not on a button such as Confirm Remove.
+        if (at < 0) return;
+        root.heldKey = root.heldMenuItem ? root.keyAt(at) : "";
+        if (!root.heldMenuItem) root.focus = false;
     }
 }

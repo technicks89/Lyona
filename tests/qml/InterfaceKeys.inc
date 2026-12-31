@@ -78,6 +78,17 @@
                 if (above.modelData) return above.modelData.ssid || above.modelData.name;
             return item && item.label ? item.label : "";
         }
+        function focusedLabel(window: string): string {
+            const item = focusIn(window);
+            return item && item.visible && item.label ? item.label : "";
+        }
+        function focusedDevice(): string {
+            for (let above = focusIn("settings"); above; above = above.parent)
+                if (above.modelData) return above.modelData.device || "";
+            return "";
+        }
+        function bluetoothReread(): void { bluetoothModel.refresh(false, "settings"); }
+        function bluetoothReading(): bool { return bluetoothModel.initialLoading; }
         function focusInView(window: string): bool {
             const item = focusIn(window);
             let list = item.parent;
@@ -105,12 +116,12 @@
             const networks = networkModel.wifiNetworks;
             // Its own row: the prompt, opened and cancelled at once, can close the
             // popup, and what is read then has no Wi-Fi list.
-            const known = { "active": false, "bssid": "AA:AA:AA:AA:AA:01", "ssid": "Known", "signal": "80",
+            const known = { "row": "known", "active": false, "bssid": "AA:AA:AA:AA:AA:01", "ssid": "Known", "signal": "80",
                 "security": "WPA2", "channel": "1", "device": "wlan0", "secured": true };
             networkModel.wifiNetworks = [known, Object.assign({}, known, { "device": "wlan1" })];
             networkModel.visible = true;
             networkModel.actionOrigin = "panel";
-            networkModel.finishAction(21, "wrong password", "network\t" + device + "\tKnown\n");
+            networkModel.finishAction(21, "wrong password", "network\t" + device + "\twpa-psk\tKnown\n");
             const asked = networkModel.wifiPromptNetwork ? networkModel.wifiPromptNetwork.device : "none";
             networkModel.cancelWifiPasswordPrompt();
             networkModel.wifiNetworks = networks;

@@ -73,7 +73,7 @@ ColumnLayout {
 
     MenuList {
         id: wifiList
-        rowKey: "bssid"
+        rowKey: "row"
         Layout.fillWidth: true
         Layout.preferredHeight: Theme.dp(142)
         spacing: Theme.spacingSm
@@ -120,12 +120,19 @@ ColumnLayout {
             && root.networkModel.wifiPasswordPromptOrigin === "settings"
         spacing: Theme.spacingSm
 
-        onVisibleChanged: if (visible) Qt.callLater(passwordPrompt.takeKeyboard)
-        // Not on to the window, which would close Settings.
-        Keys.onEscapePressed: {
-            root.networkModel.cancelWifiPasswordPrompt();
+        // Hidden, it would go on taking the keys: back to the row it was asked
+        // from, or to the window.
+        function giveKeyboard() {
+            const focused = passwordPrompt.Window.activeFocusItem;
+            if (passwordPrompt.visible || !focused || focused.visible) return;
+            focused.focus = false;
             wifiList.restore();
+            savedList.restore();
         }
+
+        onVisibleChanged: Qt.callLater(visible ? passwordPrompt.takeKeyboard : passwordPrompt.giveKeyboard)
+        // Not on to the window, which would close Settings.
+        Keys.onEscapePressed: root.networkModel.cancelWifiPasswordPrompt()
 
         Connections {
             target: root.networkModel

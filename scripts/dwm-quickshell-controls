@@ -740,9 +740,10 @@ bluetooth_pair() {
 	validate_bluetooth_address "$1"
 	# In a session of their own, so that ending this helper, which is how a
 	# pairing is cancelled, ends every process of the step it is at.
+	pair_pid=
+	trap 'bluetooth_pair_cancel "$1"' HUP INT TERM
 	setsid "$0" bluetooth-pair-steps "$1" <&0 &
 	pair_pid=$!
-	trap 'bluetooth_pair_cancel "$1"' HUP INT TERM
 	status=0
 	wait "$pair_pid" || status=$?
 	trap - HUP INT TERM
@@ -753,6 +754,9 @@ bluetooth_pair() {
 # the connection, which disconnect ends.
 bluetooth_pair_cancel() {
 	trap '' HUP INT TERM
+	# Cancelled before the number was noted, or before anything was started.
+	[ -n "$pair_pid" ] || pair_pid=${!:-}
+	[ -n "$pair_pid" ] || exit 130
 	kill -TERM -- "-$pair_pid" 2>/dev/null || kill -TERM "$pair_pid" 2>/dev/null || :
 	wait "$pair_pid" 2>/dev/null || :
 	run_bounded 5 bluetoothctl cancel-pairing "$1" >/dev/null 2>&1 || :

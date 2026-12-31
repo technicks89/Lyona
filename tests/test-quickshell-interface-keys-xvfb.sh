@@ -96,7 +96,11 @@ case "$1 $2" in
 	done
 	# The list changes order every time it is read.
 	count=$(grep -c '^dwm-quickshell-network snapshot' "$INTERFACE_LOG")
+	# Wi-Fi that cannot be scanned.
+	[ ! -e "$INTERFACE_LOG.noscan" ] || exit 0
 	{
+		[ ! -e "$INTERFACE_LOG.adapters" ] ||
+			printf 'wifi-network\t-\tAA:AA:AA:AA:AA:01\tKnown\t80\tWPA2\t1\twlan1\n'
 		printf 'wifi-network\t-\tAA:AA:AA:AA:AA:01\tKnown\t80\tWPA2\t1\twlan0\n'
 		printf 'wifi-network\t-\tAA:AA:AA:AA:AA:02\tNew place\t70\tWPA2\t6\twlan0\n'
 		printf 'wifi-network\t-\tAA:AA:AA:AA:AA:03\tOld password\t60\tWPA2\t11\twlan0\n'
@@ -128,12 +132,21 @@ case "$1 $2" in
 	printf 'connectivity-protocol\t1\t0\nprovider\tbluetooth\tavailable\tdelegated\tBlueZ\n'
 	printf 'bluetooth-support\toperations\tdelegated\tactions\n'
 	printf 'bluetooth-adapter\t/org/bluez/hci0\t00:11:22:33:44:55\tAdapter\tyes\tno\tyes\n'
-	printf 'bluetooth-device\t/d1\tAA:BB:CC:DD:EE:01\tHeadphones\tyes\tyes\tyes\t/org/bluez/hci0\n'
-	printf 'bluetooth-device\t/d2\tAA:BB:CC:DD:EE:02\tKeyboard\tno\tno\tno\t/org/bluez/hci0\n'
+	paired=yes
+	[ ! -e "$INTERFACE_LOG.unpaired" ] || paired=no
+	{
+		printf 'bluetooth-device\t/d1\tAA:BB:CC:DD:EE:01\tHeadphones\t%s\tyes\tyes\t/org/bluez/hci0\n' "$paired"
+		printf 'bluetooth-device\t/d2\tAA:BB:CC:DD:EE:02\tKeyboard\tno\tno\tno\t/org/bluez/hci0\n'
+	} | if [ -e "$INTERFACE_LOG.reversed" ]; then tac; else cat; fi
 	;;
 'dwm-quickshell-network connect')
 	[ "$3" = uuid-1 ] || exit 0
-	printf 'network\twlan0\tOld password\n'
+	if [ "${4:-}" = --password-stdin ]; then
+		IFS= read -r password
+		printf 'password for %s: %s\n' "$3" "$password" >>"$INTERFACE_LOG"
+		[ "$password" != 'right password' ] || exit 0
+	fi
+	printf 'network\twlan0\twpa-psk\tOld password\n'
 	printf 'wrong password, or the network asked for one it did not get\n' >&2
 	exit 21
 	;;
@@ -398,7 +411,9 @@ expect 'idle | no prompt | Could not connect to Far away: no network named Far a
 # With two adapters, the one the saved profile is bound to.
 expect wlan1 refusedOn wlan1
 expect wlan0 refusedOn wlan0
-expect none refusedOn wlan9
+# On none in the list, the profile itself still asks.
+expect wlan9 refusedOn wlan9
+ipc network open
 [ "$(ask wifiScan)" = true ]
 expect false wifiScanning
 ipc network close
@@ -496,6 +511,100 @@ expect 'idle | no prompt | ' wifiState
 expect true settingsVisible
 keys Down
 [ -n "$(ask focused settings)" ]
+keys Escape
+expect false settingsVisible
+# Asked for from the row's own button, the field keeps the keyboard while the
+# list is read again, and the row has it once the prompt is left.
+ask openSettings network
+expect true hasKeyboard settings
+walk Tab 'New place' settings
+keys Return
+expect 'idle | asks for New place:  | ' wifiState
+settle
+xdotool type --delay 20 'kept'
+ask wifiReread
+expect false wifiReading
+settle
+xdotool type --delay 20 ' here'
+expect '[kept here]' wifiTyped
+keys Escape
+expect 'idle | no prompt | ' wifiState
+expect 'New place' focused settings
+expect Connect focusedLabel settings
+# So it is from a saved profile's, and Escape then closes Settings.
+walk Tab 'Some profile' settings
+keys Return
+expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
+settle
+keys Escape
+expect 'idle | no prompt | ' wifiState
+expect 'Some profile' focused settings
+keys Escape
+expect false settingsVisible
+# Without a list of networks the password goes to the profile itself.
+: >"$work/log.noscan"
+ask openSettings network
+expect true hasKeyboard settings
+expect 0 wifiCount
+walk Tab 'Some profile' settings
+keys Return
+expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
+settle
+xdotool type --delay 20 'wrong one'
+keys Return
+until_log 'password for uuid-1: wrong one'
+expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
+settle
+xdotool type --delay 20 'right password'
+keys Return
+until_log 'password for uuid-1: right password'
+expect 'idle | no prompt | ' wifiState
+keys Escape
+expect false settingsVisible
+rm "$work/log.noscan"
+# One access point seen by two adapters is two rows.
+: >"$work/log.adapters"
+ask openSettings network
+expect true hasKeyboard settings
+expect 5 wifiCount
+i=0
+until [ "$(ask focused settings) $(ask focusedDevice)" = 'Known wlan1' ]; do
+	i=$((i + 1))
+	[ "$i" -lt 30 ]
+	keys Tab
+done
+for _ in 1 2; do
+	ask wifiReread
+	expect false wifiReading
+	settle
+	expect Known focused settings
+	expect wlan1 focusedDevice
+done
+rm "$work/log.adapters"
+keys Escape
+expect false settingsVisible
+ask openSettings bluetooth
+expect true hasKeyboard settings
+# Confirm Remove keeps the keyboard when the devices change places. Once it is
+# gone no other button of the row has it.
+walk Tab Headphones settings
+keys Tab
+expect Remove focusedLabel settings
+keys Return
+expect 'Confirm Remove' focusedLabel settings
+: >"$work/log.reversed"
+ask bluetoothReread
+expect false bluetoothReading
+settle
+expect 'Confirm Remove' focusedLabel settings
+expect Headphones focused settings
+: >"$work/log.unpaired"
+ask bluetoothReread
+expect false bluetoothReading
+settle
+expect '' focusedLabel settings
+expect '' focused settings
+rm "$work/log.reversed" "$work/log.unpaired"
 keys Escape
 expect false settingsVisible
 ask openSettings bluetooth

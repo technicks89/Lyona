@@ -165,13 +165,17 @@ case "$*" in
 	printf 'read-profiles\n' >>"$DWM_TEST_NMCLI_LOG"
 	printf 'uuid-other\n\nSomewhere else\n\n'
 	[ "${DWM_TEST_NMCLI_MODE:-}" != unread ] || exit 10
+	# One deleted after the list was read, which a second reading has not.
+	[ "${DWM_TEST_NMCLI_MODE:-}" != deleted ] || [ "$(grep -c '^read-profiles$' "$DWM_TEST_NMCLI_LOG")" != 1 ] || exit 10
 	adapter=
 	[ "${DWM_TEST_NMCLI_MODE:-}" != other-adapter ] || adapter=wlan7
 	printf 'uuid-new\n%s\n%s\n\n' "$adapter" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
 	printf 'uuid-old\n%s\n%s\n' "$adapter" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
 	;;
-"-g connection.interface-name,802-11-wireless.ssid connection show uuid uuid-wifi") printf 'wlan7\nCafe:WiFi\n' ;;
-"-g connection.interface-name,802-11-wireless.ssid connection show uuid uuid-vpn") printf '\n' ;;
+"-g connection.interface-name,802-11-wireless.ssid,802-11-wireless-security.key-mgmt connection show uuid uuid-wifi")
+	printf 'wlan7\nCafe:WiFi\nwpa-psk\n'
+	;;
+"-g connection.interface-name,802-11-wireless.ssid,802-11-wireless-security.key-mgmt connection show uuid uuid-vpn") printf '\n' ;;
 "connection up uuid uuid-vpn")
 	printf 'Error: Connection activation failed: The VPN service failed to start.\n' >&2
 	exit 4
@@ -208,6 +212,22 @@ case "$*" in
 		printf 'Error: Connection activation failed: Secrets were required, but not provided.\n' >&2
 		exit 4
 	}
+	;;
+"connection up uuid uuid-wifi passwd-file "*)
+	for argument do
+		password_file=$argument
+	done
+	[ "$(stat -c '%a' "$password_file")" = "600" ]
+	for secret in psk wep-key0 wep-key1 wep-key2 wep-key3; do
+		grep -Fqx "802-11-wireless-security.$secret:correct horse battery staple" "$password_file"
+	done
+	printf 'password-file %s\nconnect uuid-wifi with a password\n' "$password_file" >>"$DWM_TEST_NMCLI_LOG"
+	case "${DWM_TEST_NMCLI_MODE:-}" in
+	saved-secret)
+		printf 'Error: Connection activation failed: Secrets were required, but not provided.\n' >&2
+		exit 4
+		;;
+	esac
 	;;
 "device disconnect enp6s0")
 	printf 'disconnect enp6s0\n' >>"$DWM_TEST_NMCLI_LOG"
@@ -361,6 +381,10 @@ unset DWM_TEST_NMCLI_SSID
 [ "$(connect_saved other-adapter Cafe:WiFi)" = 20 ]
 [ "$(connect_saved unread Cafe:WiFi)" = 1 ]
 grep -Fqx 'the saved networks could not be read' "$work/saved.err"
+# Another one deleted meanwhile does not keep this one from being found.
+: >"$work/nmcli.log"
+[ "$(connect_saved deleted Cafe:WiFi)" = 0 ]
+grep -Fqx 'connect-saved uuid-new' "$work/nmcli.log"
 
 # #629: with nothing active, the saved profiles are still listed.
 DWM_TEST_NMCLI_NO_ACTIVE=1 PATH="$work/bin:$PATH" \
@@ -532,8 +556,23 @@ connect_status=0
 DWM_TEST_NMCLI_MODE=saved-secret DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-network" connect uuid-wifi >"$work/connect.out" 2>"$work/connect.err" || connect_status=$?
 [ "$connect_status" = 21 ]
-grep -Fqx 'network	wlan7	Cafe:WiFi' "$work/connect.out"
+grep -Fqx 'network	wlan7	wpa-psk	Cafe:WiFi' "$work/connect.out"
 [ "$(sed -n 1p "$work/connect.err")" = 'wrong password, or the network asked for one it did not get' ]
+# With the password typed for it, which goes in a file that does not stay.
+for connect_mode in '' saved-secret; do
+	: >"$work/nmcli.log"
+	connect_status=0
+	printf 'correct horse battery staple\n' |
+		DWM_TEST_NMCLI_MODE=$connect_mode DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
+			"$repo/scripts/dwm-quickshell-network" connect uuid-wifi --password-stdin \
+			>"$work/connect.out" 2>"$work/connect.err" || connect_status=$?
+	[ "$connect_status" = "${connect_mode:+21}" ] || [ "$connect_status$connect_mode" = 0 ]
+	grep -Fqx 'connect uuid-wifi with a password' "$work/nmcli.log"
+	[ ! -e "$(sed -n 's/^password-file //p' "$work/nmcli.log")" ]
+done
+if printf '\n' | PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" connect uuid-wifi --password-stdin 2>/dev/null; then
+	exit 1
+fi
 connect_status=0
 DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-network" connect uuid-vpn >"$work/connect.out" 2>"$work/connect.err" || connect_status=$?

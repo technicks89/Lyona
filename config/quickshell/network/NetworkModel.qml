@@ -28,6 +28,8 @@ Scope {
     signal wifiPasswordAsked
     // The network an action joins, or null for any other action.
     property var actionNetwork: null
+    // The saved profile an action starts, or "" for any other action.
+    property string actionProfile: ""
     property int selectedIndex: 0
     property int selectedWifiIndex: -1
     property string statusText: "Offline"
@@ -102,7 +104,7 @@ Scope {
 
     function supportsFixedWifiSecurity(security) {
         const value = (security || "").toUpperCase();
-        return value.indexOf("802.1X") < 0 && value.indexOf("EAP") < 0
+        return value.indexOf("802.1X") < 0 && value !== "IEEE8021X" && value.indexOf("EAP") < 0
             && value.indexOf("ENTERPRISE") < 0;
     }
 
@@ -231,7 +233,8 @@ Scope {
             } else if (fields[0] === "wifi-network") {
                 if (fields.length < 8) { malformed = true; continue; }
                 const security = fields[5] === "--" ? "" : fields[5];
-                wifiNetworks.push({ "active": fields[1] === "*", "bssid": fields[2], "ssid": fields[3],
+                // "row" names it in the lists: two adapters can see one access point.
+                wifiNetworks.push({ "row": fields[2] + " " + fields[7], "active": fields[1] === "*", "bssid": fields[2], "ssid": fields[3],
                     "signal": fields[4], "security": security, "channel": fields[6], "device": fields[7], "secured": security.length > 0 });
             }
         }
@@ -454,10 +457,13 @@ Scope {
     }
 
     function connectSelectedWifi(origin) {
-        root.connectWifi(root.wifiPromptNetwork || root.selectedWifiNetwork(), origin);
+        const network = root.wifiPromptNetwork || root.selectedWifiNetwork();
+        if (network && network.uuid) root.connectProfile(network, origin, root.wifiPassword.length > 0);
+        else root.connectWifi(network, origin);
     }
 
-    function connectProfile(profile, origin) {
+    // WITHPASSWORD: with the one typed in the prompt.
+    function connectProfile(profile, origin, withPassword) {
         if (!profile || profile.uuid.length === 0) {
             return;
         }
@@ -470,9 +476,15 @@ Scope {
         root.actionOrigin = origin || "panel";
         root.actionLabel = "Could not connect to " + profile.name;
         root.actionNetwork = null;
-        root.actionUsesPasswordStdin = false;
+        root.actionProfile = profile.uuid;
+        root.actionUsesPasswordStdin = withPassword === true;
+        root.wifiPasswordPromptVisible = false;
+        root.wifiPromptNetwork = null;
+        root.wifiPromptMessage = "";
+        root.wifiPasswordPromptOrigin = "";
         root.message = "Connecting to " + profile.name + "...";
-        actionProcess.command = Commands.networkHelperCommand("connect", [profile.uuid]);
+        actionProcess.command = Commands.networkHelperCommand("connect",
+            withPassword === true ? [profile.uuid, "--password-stdin"] : [profile.uuid]);
         actionProcess.running = true;
     }
 
@@ -511,12 +523,17 @@ Scope {
     // How an action ended (#629). A network that was not joined asks for its
     // password again, with the reason; the rest is a message. The helper's
     // first line is the plain reason. A saved profile whose password was refused
-    // names its adapter, if it is bound to one, and its network in the output.
+    // names its adapter, if it is bound to one, its security and its network in
+    // the output; with no such network in the list, as when Wi-Fi cannot be
+    // scanned, the password asked for goes to the profile itself.
     function finishAction(exitCode, error, output) {
         const named = exitCode === 21 && root.actionNetwork === null ? output.split("\n")
             .map(line => line.split("\t")).find(fields => fields[0] === "network") : undefined;
-        const network = named ? root.wifiNetworks.find(row => row.ssid === named.slice(2).join("\t")
-            && (named[1].length === 0 || row.device === named[1])) || null
+        const ssid = named ? named.slice(3).join("\t") : "";
+        const network = named ? root.wifiNetworks.find(row => row.ssid === ssid
+            && (named[1].length === 0 || row.device === named[1]))
+            || { "uuid": root.actionProfile, "name": ssid, "ssid": ssid, "bssid": "", "device": named[1],
+                "security": named[2], "secured": true }
             : root.actionNetwork;
         const origin = root.actionOrigin;
         const label = root.actionLabel;
@@ -527,6 +544,7 @@ Scope {
         root.busy = false;
         root.actionUsesPasswordStdin = false;
         root.actionNetwork = null;
+        root.actionProfile = "";
         root.actionOrigin = "";
         root.actionLabel = "";
         root.wifiPassword = "";

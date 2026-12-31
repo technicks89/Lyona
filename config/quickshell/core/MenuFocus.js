@@ -59,6 +59,34 @@ function itemIn(row) {
     return null;
 }
 
+// Where an item is in its row, and what is there in another making of the row.
+function pathIn(row, item) {
+    const path = [];
+    for (let at = item; at && at !== row; at = at.parent) {
+        // Not an array: it has no indexOf.
+        const siblings = at.parent.children;
+        let index = 0;
+        while (index < siblings.length && siblings[index] !== at) index++;
+        path.unshift(index);
+    }
+    return path;
+}
+
+function itemAt(row, path) {
+    let item = row;
+    for (const index of path) item = item ? item.children[index] : null;
+    return item || null;
+}
+
+// Whether what has the keyboard is no choice of the user's: nothing, something
+// hidden, or only what is around ITEM, which has it once a button is disabled.
+function isLost(focused, item) {
+    if (!focused || !focused.visible) return true;
+    for (let above = item; above; above = above.parent)
+        if (above === focused) return true;
+    return false;
+}
+
 // Focuses the first row from number INDEX on that can be used, scrolled to.
 function enterList(list, index, forward) {
     for (let at = index; at >= 0 && at < list.count; at += forward ? 1 : -1) {

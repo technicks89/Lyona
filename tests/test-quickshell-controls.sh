@@ -515,6 +515,29 @@ for step in pair connect; do
 	[ ! -s "$work/cancel.out" ]
 done
 
+# So does one cancelled as it starts, before the helper has noted what it
+# started: a copy of it that is ended just there.
+stage_helpers checkout "$work/early/scripts" dwm-quickshell-controls
+# shellcheck disable=SC2016 # The copy expands them.
+sed -i 's/^\tpair_pid=\$!$/\twhile [ ! -s "$DWM_TEST_BT_HANG_PID" ]; do sleep 0.05; done\n\tkill -TERM $$\n&/' \
+	"$work/early/scripts/dwm-quickshell-controls"
+# shellcheck disable=SC2016
+grep -Fq 'kill -TERM $$' "$work/early/scripts/dwm-quickshell-controls"
+rm -f "$work/hang.pid"
+status=0
+DWM_TEST_BT_HANG=pair DWM_TEST_BT_HANG_PID="$work/hang.pid" \
+	DWM_TEST_BLUETOOTHCTL_LOG="$work/bluetoothctl.log" PATH="$work/bin:$PATH" \
+	timeout 20 "$work/early/scripts/dwm-quickshell-controls" bluetooth-pair AA:BB:CC:DD:EE:02 || status=$?
+i=0
+while [ "$i" -lt 60 ] && kill -0 "$(cat "$work/hang.pid")" 2>/dev/null; do
+	i=$((i + 1))
+	sleep 0.05
+done
+if kill "$(cat "$work/hang.pid")" 2>/dev/null || [ "$status" -ne 130 ]; then
+	printf 'Cancelled as it started, pairing ended with %s or went on.\n' "$status" >&2
+	exit 1
+fi
+
 if DWM_TEST_BT_ACTION_FAIL=1 DWM_TEST_BLUETOOTHCTL_LOG="$work/bluetoothctl.log" PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-controls" bluetooth-connect AA:BB:CC:DD:EE:02; then
 	printf 'Bluetooth helper hid an attributed action failure.\n' >&2
