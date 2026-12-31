@@ -158,7 +158,7 @@ configure_appimage_handler() {
 # for lyona-update: Alt when it was chosen, else Super, the default. As there,
 # the answers in build.conf count only without a config.h.
 main_modifier() {
-	local file=$config_home/lyona/build.conf chosen='^modkey=alt$'
+	local file=$config_home/lyona/build.conf chosen='^DWM_MODKEY=([Aa][Ll][Tt]|[Mm][Oo][Dd]1([Mm][Aa][Ss][Kk])?)$'
 	if [[ -f $config_home/lyona/config.h ]]; then
 		file=$config_home/lyona/config.h
 		chosen='^#define[[:space:]]+MODKEY[[:space:]]+Mod1Mask'

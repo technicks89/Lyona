@@ -155,14 +155,17 @@ lock_added() { # beside the user's Ctrl+Alt+L
 	grep -Fq 'desc="Lock the screen"' "$hotkeys"
 }
 lock_added || fail "Ctrl+Alt+L kept the lock key out while Super is dwm's main key"
-printf 'font_size=14\nmodkey=alt\n' >"${hotkeys%/*}/build.conf"
+# The saved answers, as keep-build-answers.sh gets them from an Alt config.h.
+sed 's/^\(#define MODKEY[[:space:]]*\)Mod4Mask/\1Mod1Mask/' "$repo/config.def.h" >"$work/alt-config.h"
+grep -Eq '^#define MODKEY[[:space:]]+Mod1Mask' "$work/alt-config.h" || fail 'the config.h fixture has no Alt main key'
+"$repo/scripts/configure-build.sh" --derive "$work/alt-config.h" --template "$repo/config.def.h" >"$work/alt-build.conf"
+cp "$work/alt-build.conf" "${hotkeys%/*}/build.conf"
 ! lock_added || fail "the lock key was added over Ctrl+Alt+L with Alt as dwm's main key (build.conf)"
 rm "${hotkeys%/*}/build.conf"
-sed 's/^\(#define MODKEY[[:space:]]*\)Mod4Mask/\1Mod1Mask/' "$repo/config.def.h" >"${hotkeys%/*}/config.h"
-grep -Eq '^#define MODKEY[[:space:]]+Mod1Mask' "${hotkeys%/*}/config.h" || fail 'the config.h fixture has no Alt main key'
+cp "$work/alt-config.h" "${hotkeys%/*}/config.h"
 ! lock_added || fail "the lock key was added over Ctrl+Alt+L with Alt as dwm's main key (config.h)"
 # As in the build, build.conf counts only without a config.h.
-printf 'modkey=alt\n' >"${hotkeys%/*}/build.conf"
+cp "$work/alt-build.conf" "${hotkeys%/*}/build.conf"
 cp "$repo/config.def.h" "${hotkeys%/*}/config.h"
 lock_added || fail 'build.conf decided the main key beside a config.h'
 rm "${hotkeys%/*}/build.conf"
