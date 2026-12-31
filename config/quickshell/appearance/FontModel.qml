@@ -80,7 +80,8 @@ Scope {
     }
 
     function refreshStatus() {
-        if (!readinessProcess.running && !actionProcess.running) {
+        // Only Settings changes the font, so only it asks whether it can.
+        if (root.appearance.settingsVisible && !readinessProcess.running && !actionProcess.running) {
             root.mutationReady = false;
             readinessProcess.running = true;
         }
@@ -280,24 +281,16 @@ Scope {
 
     onBusyChanged: if (!root.busy) root.appearance.wallpaper.retryQueuedReconcile()
 
-    FileView {
+    ChangeWatch {
         id: configWatch
         path: root.configPath
-        watchChanges: true
-        printErrors: false
-        onLoaded: changeSettleTimer.restart()
-        onLoadFailed: changeSettleTimer.restart()
-        onFileChanged: reload()
+        onSettled: changeSettleTimer.restart()
     }
 
-    FileView {
+    ChangeWatch {
         id: previewWatch
         path: root.previewPath
-        watchChanges: true
-        printErrors: false
-        onLoaded: changeSettleTimer.restart()
-        onLoadFailed: changeSettleTimer.restart()
-        onFileChanged: reload()
+        onSettled: changeSettleTimer.restart()
     }
 
     Process {

@@ -4,7 +4,8 @@ set -eu
 # Settings' wallpaper status reads (#444): a status read queued behind an
 # inventory read runs when that read ends, even while the inventory read's own
 # retry waits for a watch that is restarting, so a wallpaper applied outside
-# Settings shows up there without waiting for the watch. The real wallpaper and
+# Settings shows up there without waiting for the watch. It also counts what the
+# model reads at login and when Settings opens (#629). The real wallpaper and
 # appearance helpers answer, through a wrapper that slows the inventory read
 # and holds the watch short of ready; every other helper is `true`.
 
@@ -39,7 +40,7 @@ export LYONA_DEV_SCRIPTS="$work/data/checkout/scripts"
 chmod 700 "$work/runtime"
 cp -a "$repo/config/quickshell/." "$work/qml/"
 cp "$repo/config/"*.toml "$work/home/.config/lyona/"
-python3 "$repo/tests/fixtures/shell-stub.py" "$work/qml" "$repo/tests/qml/AppearanceStatusQueue.inc" dwm-settings-appearance,dwm-settings-wallpaper:APPEARANCE_STUB:helper
+python3 "$repo/tests/fixtures/shell-stub.py" "$work/qml" "$repo/tests/qml/AppearanceStatusQueue.inc" dwm-settings-appearance,dwm-settings-wallpaper,dwm-settings-theme,dwm-settings-font,dwm-settings-toolkit:APPEARANCE_STUB:helper
 # A 1x1 PNG to apply.
 printf '\211PNG\r\n\032\n\0\0\0\rIHDR\0\0\0\001\0\0\0\001\010\002\0\0\0\220wS\336\0\0\0\014IDATx\234c\370\017\0\0\001\001\0\005\030\330N\0\0\0\0IEND\256B`\202' \
 	>"$work/home/Pictures/backgrounds/b.png"
@@ -51,6 +52,7 @@ cat >"$work/appearance-stub" <<STUB
 #!/bin/sh
 helper=\$1
 shift
+printf '%s %s\n' "\$helper" "\$1" >>"\$APPEARANCE_DIR/calls"
 case "\$helper \$1" in
 'dwm-settings-appearance watch-inventory') exec sleep 60 ;;
 'dwm-settings-appearance inventory')
@@ -61,9 +63,42 @@ case "\$helper \$1" in
 	done
 	;;
 esac
-exec "$repo/scripts/\$helper" "\$@"
+status=0
+"$repo/scripts/\$helper" "\$@" || status=\$?
+printf 'done\n' >>"\$APPEARANCE_DIR/ended"
+exit "\$status"
 STUB
-chmod +x "$work/appearance-stub"
+# settled MARK READ...: writes MARK once each READ has run and every read has ended,
+# with none started for a second after that.
+cat >"$work/settled" <<'SETTLED'
+#!/bin/sh
+cd "$APPEARANCE_DIR" || exit 1
+mark=$1
+shift
+seen() {
+	for wanted_read; do
+		grep -Fqx "$wanted_read" calls 2>/dev/null || return 1
+	done
+}
+quiet=0
+last=
+tries=0
+while [ "$quiet" -lt 10 ] && [ "$tries" -lt 150 ]; do
+	tries=$((tries + 1))
+	sleep 0.1
+	started=$(grep -c '^dwm-settings-' calls 2>/dev/null) || :
+	watches=$(grep -c ' watch-inventory$' calls 2>/dev/null) || :
+	ended=$(grep -c . ended 2>/dev/null) || :
+	if seen "$@" && [ "$((started - watches))" = "$ended" ] && [ "$started" = "$last" ]; then
+		quiet=$((quiet + 1))
+	else
+		quiet=0
+	fi
+	last=$started
+done
+[ "$quiet" -lt 10 ] || printf '%s\n' "$mark" >>calls
+SETTLED
+chmod +x "$work/appearance-stub" "$work/settled"
 
 Xvfb -displayfd 3 -screen 0 1024x768x24 -nolisten tcp -extension GLX \
 	3>"$work/display" >"$work/xvfb.log" 2>&1 &
@@ -95,4 +130,21 @@ if [ "$status" -ne 0 ] || ! grep -Fq 'Appearance status queue: PASS' "$work/ui.l
 	grep -E 'Appearance status queue|ReferenceError:|TypeError:' "$work/ui.log" >&2 || tail -40 "$work/ui.log" >&2
 	exit 1
 fi
+# #629: a login, with Settings closed, reads the colors, the font and a preview
+# left running, once each; and opening Appearance reads everything once.
+login_reads=$(sed '/^settings opened$/,$d' "$work/calls" | sort)
+expected_reads=$(printf '%s\n' 'dwm-settings-appearance snapshot' 'dwm-settings-font status' \
+	'dwm-settings-theme preview-status')
+if [ "$login_reads" != "$expected_reads" ]; then
+	printf 'Appearance reads at login: expected\n%s\ngot\n%s\n' "$expected_reads" "$login_reads" >&2
+	exit 1
+fi
+repeated_reads=$(sed '1,/^settings opened$/d; /^settings read$/,$d' "$work/calls" |
+	sort | uniq -d)
+if [ -n "$repeated_reads" ]; then
+	printf 'Opening Appearance read more than once:\n%s\n' "$repeated_reads" >&2
+	exit 1
+fi
+grep -Fqx 'dwm-settings-theme mutation-ready' "$work/calls"
+grep -Fqx 'settings read' "$work/calls"
 printf 'Appearance status queue: PASS\n'

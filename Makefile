@@ -1505,6 +1505,11 @@ check-quickshell-weather-retain-xvfb:
 check-quickshell-hidden-wifi-xvfb:
 	@tests/test-quickshell-hidden-wifi-xvfb.sh; status=$$?; [ $$status -eq 77 ] && exit 0; exit $$status
 
+# The menus from the keyboard, and what is said when something fails (#629).
+.PHONY: check-quickshell-interface-keys-xvfb
+check-quickshell-interface-keys-xvfb: dwm
+	@tests/test-quickshell-interface-keys-xvfb.sh; status=$$?; [ $$status -eq 77 ] && exit 0; exit $$status
+
 # System Health's tab badges (#500).
 .PHONY: check-quickshell-health-badges-xvfb
 check-quickshell-health-badges-xvfb:
@@ -2141,6 +2146,7 @@ check:
 	$(MAKE) check-quickshell-scrolling-title-xvfb
 	$(MAKE) check-quickshell-health-badges-xvfb
 	$(MAKE) check-quickshell-hidden-wifi-xvfb
+	$(MAKE) check-quickshell-interface-keys-xvfb
 	$(MAKE) check-quickshell-panel-widgets-xvfb
 	$(MAKE) check-quickshell-update-model
 	$(MAKE) check-quickshell-appearance-model

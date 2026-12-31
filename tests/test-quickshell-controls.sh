@@ -187,6 +187,7 @@ devices)
 	;;
 "pair AA:BB:CC:DD:EE:02")
 	printf '%s\n' "$*" >>"$DWM_TEST_BLUETOOTHCTL_LOG"
+	[ -z "${DWM_TEST_BT_PAIR_OUTPUT:-}" ] || printf '%b' "$DWM_TEST_BT_PAIR_OUTPUT"
 	[ "${DWM_TEST_BT_PAIR_FAIL:-0}" != 1 ] || exit 6
 	;;
 "power on" | "power off" | "trust AA:BB:CC:DD:EE:02" | \
@@ -434,6 +435,20 @@ grep -Fqx "pair AA:BB:CC:DD:EE:02" "$work/bluetoothctl.log"
 if grep -Eq '^(trust|connect) ' "$work/bluetoothctl.log"; then
 	exit 1
 fi
+
+# #629: a code to type on the device is passed on, without the terminal's
+# colours, and a failure is a plain reason.
+pair_says() { # OUTPUT: the helper's stdout and stderr for a pairing that fails so
+	! DWM_TEST_BT_PAIR_FAIL=1 DWM_TEST_BT_PAIR_OUTPUT=$1 DWM_TEST_BLUETOOTHCTL_LOG="$work/bluetoothctl.log" \
+		PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-controls" bluetooth-pair AA:BB:CC:DD:EE:02 2>&1
+}
+said=$(pair_says '\033[0;94m[agent]\033[0m Passkey: \033[1m012345\033[0m\nFailed to pair: org.bluez.Error.AuthenticationFailed\n')
+[ "$said" = "$(printf 'bluetooth-code\t012345\nit refused the pairing\nFailed to pair: org.bluez.Error.AuthenticationFailed')" ] || {
+	printf 'Bluetooth pairing said: %s\n' "$said" >&2
+	exit 1
+}
+pair_says 'Request confirmation\n[agent] Confirm passkey 111111 (yes/no): ' | grep -Fq 'bluetoothctl in a terminal'
+pair_says 'Device AA:BB:CC:DD:EE:02 not available\n' | grep -Fqx 'it is no longer in reach; scan again'
 
 if DWM_TEST_BT_ACTION_FAIL=1 DWM_TEST_BLUETOOTHCTL_LOG="$work/bluetoothctl.log" PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-controls" bluetooth-connect AA:BB:CC:DD:EE:02; then

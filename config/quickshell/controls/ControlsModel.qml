@@ -51,7 +51,7 @@ Scope {
     // From BluetoothModel, which already follows the adapter, rather than a
     // read of its own (#288).
     property var bluetoothModel: null
-    readonly property string bluetoothText: root.bluetoothModel ? root.bluetoothModel.statusText : "BT unavailable"
+    readonly property string bluetoothText: root.bluetoothModel ? root.bluetoothModel.statusText : "Unavailable"
     property string message: ""
     property string audioProviderState: "idle"
     property string audioProviderDetail: ""

@@ -19,7 +19,7 @@ ColumnLayout {
         UiText {
             Layout.fillWidth: true
             text: root.bluetoothModel.providerState === "available"
-                ? root.bluetoothModel.statusText + " / BlueZ"
+                ? root.bluetoothModel.statusText
                 : root.bluetoothModel.providerDetail
             color: root.bluetoothModel.providerState === "available" ? Theme.menuText : Theme.warning
             font.bold: true
@@ -35,8 +35,8 @@ ColumnLayout {
         }
 
         ShellButton {
-            label: "Discover"
-            enabled: root.bluetoothModel.powered && root.bluetoothModel.actionsAvailable
+            label: root.bluetoothModel.scanning ? "Scanning..." : "Scan"
+            enabled: !root.bluetoothModel.scanning && root.bluetoothModel.powered && root.bluetoothModel.actionsAvailable
                 && !root.bluetoothModel.busy
             onActivated: root.bluetoothModel.refresh(true, "settings")
         }
@@ -46,8 +46,9 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.bluetoothModel.message.length > 0
         text: root.bluetoothModel.message
-        color: root.bluetoothModel.providerState === "failure" ? Theme.danger : Theme.menuMutedText
-        elide: Text.ElideRight
+        color: root.bluetoothModel.providerState === "failure" || root.bluetoothModel.actionFailed
+            ? Theme.danger : Theme.menuMutedText
+        wrapMode: Text.WordWrap
     }
 
     SectionLabel { label: "Known and discovered devices" }
@@ -95,7 +96,7 @@ ColumnLayout {
 
                     UiText {
                         Layout.fillWidth: true
-                        text: deviceRow.thisBusy ? "Working on " + deviceRow.modelData.address
+                        text: deviceRow.thisBusy ? "Working..."
                             : deviceRow.modelData.address + " / "
                                 + (deviceRow.modelData.connected ? "connected"
                                     : deviceRow.modelData.paired ? "paired" : "not paired")
@@ -141,7 +142,8 @@ ColumnLayout {
     UiText {
         Layout.fillWidth: true
         visible: root.bluetoothModel.devices.length === 0
-        text: root.bluetoothModel.powered ? "No Bluetooth devices are known or visible"
+        text: root.bluetoothModel.scanning ? "Looking for devices..."
+            : root.bluetoothModel.powered ? "No Bluetooth devices are known or visible"
             : "Turn Bluetooth on to discover devices"
         color: Theme.menuMutedText
         horizontalAlignment: Text.AlignHCenter

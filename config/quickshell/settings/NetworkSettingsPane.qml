@@ -20,7 +20,7 @@ ColumnLayout {
         UiText {
             Layout.fillWidth: true
             text: root.networkModel.providerState === "available"
-                ? root.networkModel.statusText + " / NetworkManager"
+                ? root.networkModel.statusText
                 : root.networkModel.providerDetail
             color: root.networkModel.providerState === "available" ? Theme.menuText : Theme.warning
             font.bold: true
@@ -28,8 +28,8 @@ ColumnLayout {
         }
 
         ShellButton {
-            label: "Scan"
-            enabled: !root.networkModel.busy && root.networkModel.actionsAvailable
+            label: root.networkModel.scanning ? "Scanning..." : "Scan"
+            enabled: !root.networkModel.busy && !root.networkModel.scanning && root.networkModel.actionsAvailable
             onActivated: root.networkModel.refresh(true, "settings")
         }
 
@@ -44,8 +44,9 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.networkModel.message.length > 0
         text: root.networkModel.message
-        color: root.networkModel.providerState === "failure" ? Theme.danger : Theme.menuMutedText
-        elide: Text.ElideRight
+        color: root.networkModel.providerState === "failure" || root.networkModel.actionFailed
+            ? Theme.danger : Theme.menuMutedText
+        wrapMode: Text.WordWrap
     }
 
     SectionLabel { label: "Active connections" }
@@ -93,6 +94,16 @@ ColumnLayout {
                 root.networkModel.connectWifi(network, "settings");
             }
         }
+    }
+
+    UiText {
+        Layout.fillWidth: true
+        visible: root.networkModel.wifiPasswordPromptVisible
+            && root.networkModel.wifiPasswordPromptOrigin === "settings"
+        text: "Password for " + (root.networkModel.wifiPromptNetwork ? root.networkModel.wifiPromptNetwork.ssid : "")
+            + (root.networkModel.wifiPromptMessage.length > 0 ? ". Not connected: " + root.networkModel.wifiPromptMessage : "")
+        color: root.networkModel.wifiPromptMessage.length > 0 ? Theme.danger : Theme.menuText
+        wrapMode: Text.WordWrap
     }
 
     RowLayout {

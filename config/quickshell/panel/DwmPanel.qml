@@ -630,8 +630,7 @@ PanelWindow {
                                 // Unavailable too when the text names the missing
                                 // service, "NetworkManager not installed" (#292).
                                 text: root.networkModel.providerState === "unavailable"
-                                    || root.networkModel.statusText.indexOf("offline") >= 0
-                                    || root.networkModel.statusText.indexOf("unavailable") >= 0 ? "󰤭" : "󰤨"
+                                    || root.networkModel.linkState !== "connected" ? "󰤭" : "󰤨"
                                 color: Theme.textStrong
                                 font.pixelSize: Theme.scaledFontSize(14 * 1.2, 8)
                             }
@@ -772,7 +771,7 @@ PanelWindow {
         visible: bluetoothMouse.containsMouse || bluetoothPill.activeFocus
         anchorWindow: root
         anchorItem: bluetoothMouse
-        label: root.bluetoothModel.statusText
+        label: "Bluetooth: " + root.bluetoothModel.statusText
         anchorY: Theme.panelHeight
         rightAligned: true
     }
@@ -781,7 +780,7 @@ PanelWindow {
         visible: networkMouse.containsMouse || networkPill.activeFocus
         anchorWindow: root
         anchorItem: networkMouse
-        label: root.networkModel.statusText
+        label: "Network: " + root.networkModel.statusText
         anchorY: Theme.panelHeight
         rightAligned: true
     }

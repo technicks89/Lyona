@@ -82,6 +82,9 @@ Scope {
     property string previewDetail: ""
     property int previewZeroRetryAttempts: 0
     property bool previewStatusParsed: false
+    // The last status read found no preview, and none was known before it: the
+    // theme is the one the snapshot already holds.
+    property bool previewStatusQuiet: false
     property bool previewStatusManualOnly: false
     property string recoveryState: "none"
     property string recoveryAction: ""
@@ -428,6 +431,7 @@ Scope {
         if (root.previewStatusManualOnly && force !== true) return;
         if (!previewStatusProcess.running && !actionProcess.running) {
             root.previewStatusParsed = false;
+            root.previewStatusQuiet = false;
             previewStatusProcess.running = true;
         }
     }
@@ -475,15 +479,19 @@ Scope {
         root.refreshInventory(root.inventoryPendingAllowUnwatched);
     }
 
+    // With Settings closed, only what the desktop itself shows: the colors, the
+    // font, and a preview left running. Everything else is read by
+    // openSettings(), and would be read for nothing at every login (#629).
     function refreshAll(forcePreviewStatus) {
         picomModel.refresh();
         root.refreshSnapshot();
-        root.refreshInventory();
         root.refreshPreviewStatus(forcePreviewStatus === true);
+        fontModel.refreshStatus();
+        if (!root.settingsVisible) return;
+        root.refreshInventory();
         root.refreshRecoveryStatus();
         root.refreshMutationReadiness();
         wallpaperModel.refreshStatus();
-        fontModel.refreshStatus();
         toolkitModel.refreshStatus();
     }
 
@@ -681,51 +689,36 @@ Scope {
 
     Component.onCompleted: root.refreshAll()
 
-    FileView {
+    ChangeWatch {
         id: userThemesWatch
         path: root.themesPath
-        watchChanges: true
-        printErrors: false
-        onLoaded: sourceChangeSettleTimer.restart()
-        onLoadFailed: sourceChangeSettleTimer.restart()
-        onFileChanged: reload()
+        onSettled: sourceChangeSettleTimer.restart()
     }
 
-    FileView {
+    ChangeWatch {
         id: managedThemesWatch
         path: root.managedThemesPath
-        watchChanges: true
-        printErrors: false
-        onLoaded: sourceChangeSettleTimer.restart()
-        onLoadFailed: sourceChangeSettleTimer.restart()
-        onFileChanged: reload()
+        onSettled: sourceChangeSettleTimer.restart()
     }
 
     Variants {
         model: root.integrationWatchPaths
 
-        FileView {
+        ChangeWatch {
             required property string modelData
             path: modelData
             watchChanges: root.settingsVisible
-            printErrors: false
-            onLoaded: if (root.settingsVisible) integrationChangeSettleTimer.restart()
-            onLoadFailed: if (root.settingsVisible) integrationChangeSettleTimer.restart()
-            onFileChanged: reload()
+            onSettled: if (root.settingsVisible) integrationChangeSettleTimer.restart()
         }
     }
 
     Variants {
         model: root.settingsVisible ? root.statusWatchPaths : []
 
-        FileView {
+        ChangeWatch {
             required property string modelData
             path: modelData
-            watchChanges: true
-            printErrors: false
-            onLoaded: statusChangeSettleTimer.restart()
-            onLoadFailed: statusChangeSettleTimer.restart()
-            onFileChanged: reload()
+            onSettled: statusChangeSettleTimer.restart()
         }
     }
 
@@ -842,6 +835,7 @@ Scope {
                     root.previewStatusParsed = true;
                     root.previewStatusManualOnly = false;
                     const wasActive = root.previewState === "active";
+                    root.previewStatusQuiet = root.previewState === "none";
                     root.previewState = "none";
                     root.previewToken = "";
                     root.previewTheme = "";
@@ -901,7 +895,7 @@ Scope {
         onRunningChanged: {
             if (running) return;
 
-            Qt.callLater(root.refreshSnapshot);
+            if (!root.previewStatusQuiet) Qt.callLater(root.refreshSnapshot);
             if (root.previewState !== "active" || root.previewRemaining !== 0) return;
             if (!root.previewStatusParsed) root.previewZeroRetryAttempts++;
             if (root.previewZeroRetryAttempts <= 3) previewZeroRetryTimer.restart();

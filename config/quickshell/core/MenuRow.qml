@@ -9,10 +9,33 @@ Rectangle {
     property bool active: false
     property bool navigates: false
 
+    // One of the rows Up and Down go through (MenuFocus.js).
+    readonly property bool menuItem: true
+
     signal activated
 
     implicitHeight: Theme.controlRowHeight
     radius: Theme.controlRadius
+    activeFocusOnTab: root.enabled
+    border.color: Theme.controlFocusBorder
+    border.width: root.activeFocus ? Theme.controlFocusBorderWidth : 0
+    Accessible.role: Accessible.Button
+    Accessible.name: root.label
+    Accessible.description: root.detail
+    Accessible.onPressAction: root.requestActivation()
+
+    function requestActivation() {
+        if (root.enabled) root.activated();
+    }
+
+    Keys.onPressed: event => {
+        if (root.enabled && !event.isAutoRepeat
+                && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) {
+            root.requestActivation();
+            event.accepted = true;
+        }
+    }
+
     color: root.active ? Theme.menuSelectedBackground
         : rowMouse.containsMouse ? Theme.menuHoverBackground : Theme.transparent
 
@@ -45,6 +68,6 @@ Rectangle {
         enabled: root.enabled
         hoverEnabled: true
         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: root.activated()
+        onClicked: root.requestActivation()
     }
 }

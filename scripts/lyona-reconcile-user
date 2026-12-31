@@ -154,11 +154,27 @@ configure_appimage_handler() {
 	fi
 }
 
+# The main modifier key dwm is built with, from what keep-build-answers.sh kept
+# for lyona-update: Alt when it was chosen, else Super, the default. As there,
+# the answers in build.conf count only without a config.h.
+main_modifier() {
+	local file=$config_home/lyona/build.conf chosen='^DWM_MODKEY=([Aa][Ll][Tt]|[Mm][Oo][Dd]1([Mm][Aa][Ss][Kk])?)$'
+	if [[ -f $config_home/lyona/config.h ]]; then
+		file=$config_home/lyona/config.h
+		chosen='^#define[[:space:]]+MODKEY[[:space:]]+Mod1Mask'
+	fi
+	if grep -Eqs "$chosen" "$file"; then
+		printf 'Mod1Mask\n'
+	else
+		printf 'Mod4Mask\n'
+	fi
+}
+
 # migrate_hotkeys FILE TABLE: FILE's lines that are exactly an old default in
 # TABLE become its replacement, and a guarded line is added when its key chord
 # is bound nowhere in FILE. Prints how many lines it replaced.
 migrate_hotkeys_lines() {
-	awk -v table="$2" '
+	awk -v table="$2" -v main="$(main_modifier)" '
 		# A field'"'"'s quoted value, with or without spaces around "=".
 		function field(s, name,   v) {
 			if (!match(s, name "[ \t]*=[ \t]*\"[^\"]*\"")) return ""
@@ -167,11 +183,27 @@ migrate_hotkeys_lines() {
 			sub(/"$/, "", v)
 			return "\"" v "\""
 		}
-		function chord(s,   mod, key) {
-			if ((mod = field(s, "(^|[^a-z_])mod")) == "" || (key = field(s, "(^|[^a-z_])key")) == "") return ""
-			return mod " " key
+		# The keys of a binding, the same however it writes them: dwm takes
+		# the modifiers in any order, as a string or a list, and by the
+		# names in parse_single_mod (config.c). SUPER is the main modifier,
+		# which can be Alt.
+		function chord(s,   v, key, names, n, i, held, result) {
+			if ((key = field(s, "(^|[^a-z_])key")) == "") return ""
+			if (!match(s, /(^|[^a-z_])mod[ \t]*=[ \t]*("[^"]*"|\[[^]]*\])/)) return ""
+			v = substr(s, RSTART, RLENGTH)
+			sub(/^[^=]*=/, "", v)
+			gsub(/[^A-Za-z0-9]+/, " ", v)
+			n = split(v, names, " ")
+			for (i = 1; i <= n; i++) held[names[i] in alias ? alias[names[i]] : names[i]] = 1
+			n = split("ShiftMask ControlMask Mod1Mask Mod2Mask Mod3Mask Mod4Mask Mod5Mask", names, " ")
+			for (i = 1; i <= n; i++) if (names[i] in held) result = result names[i] " "
+			return result (length(key) == 3 ? tolower(key) : key)
 		}
 		BEGIN {
+			alias["MODKEY"] = alias["SUPER"] = main
+			alias["SHIFT"] = "ShiftMask"
+			alias["CTRL"] = "ControlMask"
+			alias["ALT"] = "Mod1Mask"
 			while ((getline line < table) > 0) {
 				if (line ~ /^- /) { old = substr(line, 3); replace[old] = ""; guarded[old] = "" }
 				else if (line ~ /^\+\? /) guarded[old] = guarded[old] substr(line, 4) "\n"

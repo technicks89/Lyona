@@ -63,7 +63,7 @@ grep -Fq 'PanelHero {' "$controls/BluetoothWindow.qml"
 grep -Fq 'PanelToggleSwitch {' "$controls/BluetoothWindow.qml"
 grep -Fq 'root.bluetoothModel.action("bluetooth-power", [checked ? "off" : "on"])' \
 	"$controls/BluetoothWindow.qml"
-grep -Fq 'readonly property bool powered: available && statusText !== "BT off"' \
+grep -Fq 'readonly property bool powered: linkState === "on"' \
 	"$controls/BluetoothModel.qml"
 
 grep -Fq 'PanelHero {' "$network/NetworkWindow.qml"

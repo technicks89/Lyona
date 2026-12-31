@@ -35,16 +35,28 @@
                 + ", inventoryRunning " + model.inventoryRunning + ", inventoryPending " + model.inventoryPending
                 + ", watch ready " + model.inventoryWatchReady + ", watch failed " + model.inventoryWatchFailed
                 + ", watch state " + model.inventoryWatchState;
-            root.queueCheck(waited < 8000, "timed out: " + state);
+            root.queueCheck(waited < 20000, "timed out: " + state);
             switch (root.queueStage) {
             case 0:
-                model.openSettings();
+                // What a login reads, with Settings closed, is counted by the
+                // test script up to this mark (#629).
+                queueShell.command = [root.queueDir + "/settled", "settings opened",
+                    "dwm-settings-appearance snapshot", "dwm-settings-font status", "dwm-settings-theme preview-status"];
+                queueShell.running = true;
                 root.queueNext();
                 return;
             case 1:
-                // Settled: the first status read is done; the watch is not ready.
-                if (wallpaper.statusPending || wallpaper.reading || model.inventoryRunning
-                        || wallpaper.providerState !== "available" || waited < 500) return;
+                if (queueShell.running) return;
+                model.openSettings();
+                queueShell.command = [root.queueDir + "/settled", "settings read",
+                    "dwm-settings-toolkit status", "dwm-settings-theme mutation-ready"];
+                queueShell.running = true;
+                root.queueNext();
+                return;
+            case 2:
+                // Settled: what opening reads is done; the watch is not ready.
+                if (queueShell.running || wallpaper.statusPending || wallpaper.reading || model.inventoryRunning
+                        || wallpaper.providerState !== "available") return;
                 root.queueCheck(!model.inventoryWatchReady && !model.inventoryWatchFailed, "the watch: " + state);
                 root.queueCheck(wallpaper.path === "", "a wallpaper before the apply: " + state);
                 // An inventory read that the watch's last ready allowed, held.
@@ -52,12 +64,12 @@
                 queueShell.running = true;
                 root.queueNext();
                 return;
-            case 2:
+            case 3:
                 if (queueShell.running) return;
                 model.refreshInventory(true);
                 root.queueNext();
                 return;
-            case 3:
+            case 4:
                 if (!model.inventoryRunning) return;
                 // While it runs, a wallpaper is applied outside Settings: its
                 // config is published, the watch reports a change (and goes
@@ -71,7 +83,7 @@
                 queueShell.running = true;
                 root.queueNext();
                 return;
-            case 4:
+            case 5:
                 if (queueShell.running) return;
                 // What the watch's "changed" line does.
                 model.inventoryWatchReady = false;
@@ -84,7 +96,7 @@
                 queueShell.running = true;
                 root.queueNext();
                 return;
-            case 5:
+            case 6:
                 // The status read runs once the inventory read ends, though the
                 // inventory retry waits for the watch.
                 if (wallpaper.path !== root.queueNewPath) return;

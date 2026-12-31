@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.core
+import "../core/MenuFocus.js" as MenuFocus
 
 pragma ComponentBehavior: Bound
 
@@ -11,6 +12,7 @@ ClickAwayPopup {
     required property var dwmState
     required property var healthModel
     required property var launcherModel
+    required property var notificationModel
     required property var panelWindow
     required property var powerMenuModel
     required property var powerModel
@@ -74,6 +76,11 @@ ClickAwayPopup {
         Qt.callLater(function() {
             root.healthModel.openOnScreen(targetScreen);
         });
+    }
+
+    function openNotifications() {
+        root.controlCenterModel.close();
+        Qt.callLater(root.notificationModel.openHistory);
     }
 
     function openSettings() {
@@ -141,6 +148,8 @@ ClickAwayPopup {
     component PresetButton: Rectangle {
         id: presetButton
 
+        // One of the rows Up and Down go through (MenuFocus.js).
+        readonly property bool menuItem: true
         property string label: ""
         property bool active: false
         signal activated()
@@ -200,8 +209,24 @@ ClickAwayPopup {
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
                 root.controlCenterModel.close();
-                event.accepted = true;
+            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                MenuFocus.step(controlCard.Window.activeFocusItem || controlCard, event.key === Qt.Key_Down);
+            } else {
+                return;
             }
+            event.accepted = true;
+        }
+
+        // The row or header button the keyboard is on, kept in view.
+        readonly property Item focusedItem: controlCard.Window.activeFocusItem
+        onFocusedItemChanged: {
+            let ancestor = focusedItem;
+            while (ancestor && ancestor !== menuColumn) ancestor = ancestor.parent;
+            if (!ancestor || focusedItem === menuColumn) return;
+            const top = focusedItem.mapToItem(menuColumn, 0, 0).y;
+            if (top < menuFlick.contentY) menuFlick.contentY = top;
+            else if (top + focusedItem.height > menuFlick.contentY + menuFlick.height)
+                menuFlick.contentY = top + focusedItem.height - menuFlick.height;
         }
 
         Flickable {
@@ -338,6 +363,12 @@ ClickAwayPopup {
                         implicitHeight: root.compactRowHeight
                         label: "System Health"
                         onActivated: root.openSystemHealth()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        implicitHeight: root.compactRowHeight
+                        label: "Notifications"
+                        onActivated: root.openNotifications()
                     }
                     MenuRow {
                         Layout.fillWidth: true

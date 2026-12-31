@@ -60,6 +60,9 @@ Name=Escaped Test Browser
 Exec=$work/bin/test\\ browser %U
 DESKTOP
 
+stub_command flatpak <<'SH'
+#!/bin/sh
+SH
 cat >"$apps/brave-wrapper.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
@@ -68,7 +71,8 @@ Exec=flatpak run com.example.Browser %U
 DESKTOP
 
 run_webapp() {
-	HOME="$home" PATH="$work/bin:/usr/bin:/bin" \
+	# Never the browsers this computer has.
+	HOME="$home" PATH="$work/bin:/usr/bin:/bin" XDG_DATA_DIRS="$work/system-share" \
 		"$repo/scripts/webapp-launch" "$@"
 }
 
@@ -129,11 +133,49 @@ assert_line "$browser_log" '--app=mailto:user@example.com'
 
 # ── rejections ──
 
-if DWM_TEST_BROWSER_DESKTOP=brave-wrapper.desktop \
-	run_webapp https://wrapped.example 2>"$work/wrapper.err"; then
-	fail 'webapp-launch accepted a browser wrapper command'
-fi
+# #629: a browser that cannot be given --app opens the page the ordinary way.
+stub_command xdg-open <<SH
+#!/bin/sh
+[ "\${DWM_TEST_OPEN_FAIL:-0}" != 1 ] || exit 3
+printf '%s\n' "\$*" >>"$work/open.log"
+SH
+stub_command notify-send <<SH
+#!/bin/sh
+printf '%s\n' "\$*" >>"$work/notify.log"
+SH
+DWM_TEST_BROWSER_DESKTOP=brave-wrapper.desktop run_webapp https://wrapped.example 2>"$work/wrapper.err"
 assert_contains "$work/wrapper.err" 'unsupported browser wrapper'
+assert_line "$work/open.log" 'https://wrapped.example'
+mv "$apps/helium.desktop" "$work/helium.aside"
+DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://gemini.example --new-window
+assert_line "$work/open.log" 'https://gemini.example'
+sed 's/^Name=.*/Name=Chromium/' "$work/helium.aside" >"$apps/chromium.desktop"
+DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://chromium.example
+assert_line "$browser_log" '--app=https://chromium.example'
+# A wrapped browser that is not the default does not keep it from one that works.
+cp "$apps/brave-wrapper.desktop" "$apps/helium.desktop"
+DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://beside-wrapper.example 2>/dev/null
+assert_line "$browser_log" '--app=https://beside-wrapper.example'
+rm "$apps/helium.desktop"
+mkdir -p "$work/system-share/applications"
+mv "$apps/chromium.desktop" "$work/system-share/applications/"
+DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://system.example
+assert_line "$browser_log" '--app=https://system.example'
+rm "$work/system-share/applications/chromium.desktop"
+mv "$work/helium.aside" "$apps/helium.desktop"
+# A default browser that is gone, and one whose entry was left behind.
+DWM_TEST_BROWSER_DESKTOP=chromium.desktop run_webapp https://gone.example
+assert_line "$browser_log" '--app=https://gone.example'
+printf '[Desktop Entry]\nType=Application\nName=Gone\nExec=%s/gone %%U\n' "$work" >"$apps/chromium.desktop"
+DWM_TEST_BROWSER_DESKTOP=chromium.desktop run_webapp https://stale.example
+assert_line "$browser_log" '--app=https://stale.example'
+rm "$apps/chromium.desktop"
+mv "$apps/helium.desktop" "$work/helium.aside"
+if DWM_TEST_OPEN_FAIL=1 DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://none.example 2>"$work/none.err"; then
+	fail 'webapp-launch reported success although nothing opened the page'
+fi
+assert_contains "$work/notify.log" 'No browser could open the page https://none.example'
+mv "$work/helium.aside" "$apps/helium.desktop"
 
 if run_webapp 2>"$work/missing.err"; then
 	fail 'webapp-launch accepted a missing URL'

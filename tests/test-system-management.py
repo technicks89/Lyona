@@ -22,6 +22,7 @@ import json
 import os
 import pathlib
 import pty
+import re
 import select
 import shutil
 import signal
@@ -45,6 +46,22 @@ PROVIDER_PATH = REPO / "scripts" / "dwm-system-management"
 sys.dont_write_bytecode = True
 import lyona_provider  # noqa: E402  (the package beside the launcher; S12-16)
 provider = lyona_provider.load(PROVIDER_PATH)
+
+
+class PrintingUnitNamesTests(unittest.TestCase):
+    """The printing units are named in Python and in shell (#629): one renamed
+    alone would leave Settings watching a unit nothing turns on."""
+
+    def test_the_names_agree(self):
+        text = (REPO / "scripts/dwm-printing.sh").read_text()
+        enabled = re.search(r"^LYONA_PRINTING_UNITS=\((.*)\)$", text, re.M).group(1).split()
+        self.assertIn(provider.AVAHI_UNIT, enabled)
+        self.assertTrue(set(provider.CUPS_UNITS) & set(enabled))
+        known = {*enabled, *provider.CUPS_UNITS, provider.AVAHI_UNIT.replace(".service", ".socket")}
+        health = (REPO / "scripts/dwm-system-health").read_text()
+        named = set(re.findall(r"\b(?:cups|avahi)[a-z-]*\.(?:service|socket|path)\b", health))
+        self.assertIn(provider.AVAHI_UNIT, named)
+        self.assertLessEqual(named, known)
 
 
 class FixtureBackend:

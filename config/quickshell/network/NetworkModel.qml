@@ -20,9 +20,19 @@ Scope {
     property bool actionUsesPasswordStdin: false
     property bool wifiPasswordPromptVisible: false
     property string wifiPasswordPromptOrigin: ""
+    // The network the prompt is for, kept so that a refresh meanwhile cannot
+    // put another one in its place, and why it asks again.
+    property var wifiPromptNetwork: null
+    property string wifiPromptMessage: ""
+    // The network an action joins, or null for any other action.
+    property var actionNetwork: null
     property int selectedIndex: 0
     property int selectedWifiIndex: -1
-    property string statusText: "NET offline"
+    property string statusText: "Offline"
+    // "connected", "offline" or "unavailable", as statusText says in words.
+    property string linkState: "offline"
+    // A snapshot that looks for Wi-Fi networks again is running or waiting.
+    property bool scanning: false
     // NetworkManager reports full connectivity ("connected", not site or
     // local only). Followed by the update indicator (Sync Sprint 16 R16-34).
     property bool online: false
@@ -84,6 +94,10 @@ Scope {
         return type === "802-3-ethernet" || type === "ethernet" || type === "802-11-wireless" || type === "wifi" || type === "vpn";
     }
 
+    function isWifiProfile(type) {
+        return type === "802-11-wireless" || type === "wifi";
+    }
+
     function supportsFixedWifiSecurity(security) {
         const value = (security || "").toUpperCase();
         return value.indexOf("802.1X") < 0 && value.indexOf("EAP") < 0
@@ -102,6 +116,8 @@ Scope {
         root.selectedWifiIndex = -1;
         root.wifiPasswordPromptVisible = false;
         root.wifiPasswordPromptOrigin = "";
+        root.wifiPromptNetwork = null;
+        root.wifiPromptMessage = "";
         root.message = "";
         root.wifiPassword = "";
         root.stopUnownedWork("panel");
@@ -117,6 +133,8 @@ Scope {
         root.selectedWifiIndex = -1;
         root.wifiPasswordPromptVisible = false;
         root.wifiPasswordPromptOrigin = "";
+        root.wifiPromptNetwork = null;
+        root.wifiPromptMessage = "";
         root.wifiPassword = "";
         root.stopUnownedWork("settings");
     }
@@ -139,13 +157,17 @@ Scope {
         if (snapshotProcess.running) {
             root.refreshPending = true;
             root.refreshPendingRescan = root.refreshPendingRescan || rescanWifi === true;
+            if (rescanWifi === true) root.scanning = true;
             return;
         }
-        root.providerState = "loading";
+        // Only before the first answer: a later refresh leaves the state as it
+        // was, or Connect did nothing for as long as a scan took (#629).
+        if (!root.stateKnown) root.providerState = "loading";
         root.snapshotOrigin = origin || (root.visible ? "panel" : "shared");
         // The Wi-Fi list only while a network window shows it (#285): a
         // change while both are closed reads the rest of the state alone.
         const wantWifi = root.visible || root.settingsVisible;
+        root.scanning = rescanWifi === true && wantWifi;
         snapshotProcess.command = Commands.networkHelperCommand("snapshot",
             ["--wifi", wantWifi ? "yes" : "no", "--rescan", rescanWifi && wantWifi ? "yes" : "no"]);
         snapshotProcess.running = true;
@@ -167,6 +189,7 @@ Scope {
         let providerSeen = false;
         let malformed = false;
         let connectedDevice = "";
+        let connectedName = "";
         let generalState = "";
         root.operationState = "read-only";
 
@@ -186,7 +209,10 @@ Scope {
             } else if (fields[0] === "network-device") {
                 if (fields.length < 5) { malformed = true; continue; }
                 devices.push({ "device": fields[1], "type": fields[2], "state": fields[3], "connection": fields[4] === "-" ? "" : fields[4] });
-                if (connectedDevice.length === 0 && fields[3] === "connected") connectedDevice = fields[1];
+                if (connectedDevice.length === 0 && fields[3] === "connected") {
+                    connectedDevice = fields[1];
+                    connectedName = fields[4] === "-" ? fields[1] : fields[4];
+                }
             } else if (fields[0] === "network-profile") {
                 if (fields.length < 6) { malformed = true; continue; }
                 connections.push({ "name": fields[1], "uuid": fields[2], "type": fields[3], "active": fields[4] === "yes", "device": fields[5] === "-" ? "" : fields[5] });
@@ -201,7 +227,8 @@ Scope {
         if (!protocolValid || !providerSeen || malformed) {
             root.providerState = "failure";
             root.providerDetail = !protocolValid ? "Unsupported connectivity protocol" : "Malformed network provider record";
-            root.statusText = "NET unavailable";
+            root.statusText = "Unavailable";
+            root.linkState = "unavailable";
             root.online = false;
             root.stateKnown = true;
             root.devices = [];
@@ -213,19 +240,24 @@ Scope {
 
         root.devices = devices;
         root.connections = connections;
+        // The same network stays selected wherever it is in the new list.
+        const selected = root.selectedWifiNetwork();
         root.wifiNetworks = wifiNetworks;
+        if (selected !== null)
+            root.selectedWifiIndex = wifiNetworks.findIndex(network => network.bssid === selected.bssid
+                && network.device === selected.device);
         root.online = generalState === "connected";
         root.stateKnown = true;
         const stateReadable = root.providerState === "available" || root.providerState === "restricted";
         // Unavailable names the missing service, such as "NetworkManager not
-        // installed", rather than a bare "NET unavailable" (#292).
-        root.statusText = stateReadable ? (connectedDevice.length > 0 ? "NET " + connectedDevice : "NET offline")
+        // installed", rather than a bare "Unavailable" (#292).
+        root.linkState = !stateReadable ? "unavailable" : connectedDevice.length > 0 ? "connected" : "offline";
+        root.statusText = stateReadable ? (connectedDevice.length > 0 ? "Connected: " + connectedName : "Offline")
             : root.providerState === "unavailable" && root.providerDetail.length > 0 ? root.providerDetail
-            : "NET unavailable";
+            : "Unavailable";
         if (root.providerState !== "available") root.message = root.providerDetail;
         else if (!root.actionFailed && !root.busy) root.message = "";
         if (root.selectedIndex >= connections.length) root.selectedIndex = Math.max(0, connections.length - 1);
-        if (root.selectedWifiIndex >= wifiNetworks.length) root.selectedWifiIndex = -1;
         root.hiddenSnapshotRead();
     }
 
@@ -318,95 +350,6 @@ Scope {
         hiddenJoinProcess.running = true;
     }
 
-    function parseDevices(text) {
-        const rows = [];
-        const lines = text.trim().length > 0 ? text.trim().split("\n") : [];
-
-        for (const line of lines) {
-            const fields = line.split("\t");
-
-            if (fields.length < 4) {
-                continue;
-            }
-
-            rows.push({
-                "device": fields[0],
-                "type": fields[1],
-                "state": fields[2],
-                "connection": fields[3]
-            });
-        }
-
-        root.devices = rows;
-    }
-
-    function parseConnections(text) {
-        const rows = [];
-        const lines = text.trim().length > 0 ? text.trim().split("\n") : [];
-
-        for (const line of lines) {
-            const fields = line.split("\t");
-
-            if (fields.length < 5) {
-                continue;
-            }
-
-            rows.push({
-                "name": fields[0],
-                "uuid": fields[1],
-                "type": fields[2],
-                "active": fields[3] === "yes",
-                "device": fields[4]
-            });
-        }
-
-        root.connections = rows;
-        if (root.selectedIndex >= rows.length) {
-            root.selectedIndex = Math.max(0, rows.length - 1);
-        }
-    }
-
-    function parseWifiNetworks(text) {
-        const rows = [];
-        const lines = text.trim().length > 0 ? text.trim().split("\n") : [];
-        const selectedBssid = root.selectedWifiNetwork() ? root.selectedWifiNetwork().bssid : "";
-
-        for (const line of lines) {
-            const fields = line.split("\t");
-
-            if (fields.length < 7 || fields[2].length === 0) {
-                continue;
-            }
-
-            const security = fields[4] === "--" ? "" : fields[4];
-
-            rows.push({
-                "active": fields[0] === "*",
-                "bssid": fields[1],
-                "ssid": fields[2],
-                "signal": fields[3],
-                "security": security,
-                "channel": fields[5],
-                "device": fields[6],
-                "secured": security.length > 0
-            });
-        }
-
-        root.wifiNetworks = rows;
-        root.selectedWifiIndex = -1;
-
-        for (let i = 0; i < rows.length; i++) {
-            if (rows[i].bssid === selectedBssid) {
-                root.selectedWifiIndex = i;
-                break;
-            }
-        }
-
-        if (root.wifiPasswordPromptVisible && root.selectedWifiIndex < 0) {
-            root.cancelWifiPasswordPrompt();
-        }
-    }
-
     function selectedWifiNetwork() {
         if (root.selectedWifiIndex < 0 || root.selectedWifiIndex >= root.wifiNetworks.length) {
             return null;
@@ -426,12 +369,33 @@ Scope {
 
         root.selectedWifiIndex = index;
         root.wifiPasswordPromptVisible = false;
+        root.wifiPromptNetwork = null;
+        root.wifiPromptMessage = "";
         root.wifiPassword = "";
+        root.message = "";
+    }
+
+    // Asks for NETWORK's password, saying why when it asks again. Enterprise
+    // networks need more than a password: those are the editor's.
+    function askWifiPassword(network, origin, reason) {
+        if (!root.supportsFixedWifiSecurity(network.security)) {
+            root.message = "Enterprise Wi-Fi opens in Advanced NetworkManager settings";
+            root.openEditor();
+            return;
+        }
+        root.selectedWifiIndex = root.wifiNetworks.findIndex(row => row.bssid === network.bssid
+            && row.device === network.device);
+        root.wifiPromptNetwork = network;
+        root.wifiPromptMessage = reason;
+        root.wifiPasswordPromptVisible = true;
+        root.wifiPasswordPromptOrigin = origin || "panel";
         root.message = "";
     }
 
     function cancelWifiPasswordPrompt() {
         root.wifiPasswordPromptVisible = false;
+        root.wifiPromptNetwork = null;
+        root.wifiPromptMessage = "";
         root.wifiPasswordPromptOrigin = "";
         root.selectedWifiIndex = -1;
         root.wifiPassword = "";
@@ -446,27 +410,17 @@ Scope {
             return;
         }
 
-        if (!root.supportsFixedWifiSecurity(network.security)) {
-            root.message = "Enterprise Wi-Fi opens in Advanced NetworkManager settings";
-            root.openEditor();
+        // The profile saved for it is tried first (#629). The helper finds it by
+        // network name, which a profile's own name need not be.
+        const needsMore = network.secured && root.wifiPassword.length === 0;
+        const useSaved = needsMore && root.connections.some(profile => root.isWifiProfile(profile.type));
+        if (needsMore && !useSaved) {
+            root.askWifiPassword(network, origin, "");
             return;
         }
 
-        if (network.secured && root.wifiPassword.length === 0) {
-            for (let i = 0; i < root.wifiNetworks.length; i++) {
-                if (root.wifiNetworks[i].bssid === network.bssid && root.wifiNetworks[i].device === network.device) {
-                    root.selectedWifiIndex = i;
-                    break;
-                }
-            }
-            root.wifiPasswordPromptVisible = true;
-            root.wifiPasswordPromptOrigin = origin || "panel";
-            root.message = "";
-            return;
-        }
-
-        const args = [network.device, network.bssid, network.ssid];
-        if (network.secured) {
+        const args = useSaved ? [network.device, network.ssid] : [network.device, network.bssid, network.ssid];
+        if (network.secured && !useSaved) {
             args.push("--password-stdin");
             args.push(network.security);
         }
@@ -474,17 +428,20 @@ Scope {
         root.busy = true;
         root.actionFailed = false;
         root.actionOrigin = origin || "panel";
-        root.actionLabel = "connect Wi-Fi";
-        root.actionUsesPasswordStdin = network.secured;
+        root.actionLabel = "Could not connect to " + network.ssid;
+        root.actionNetwork = network;
+        root.actionUsesPasswordStdin = network.secured && !useSaved;
         root.wifiPasswordPromptVisible = false;
+        root.wifiPromptNetwork = null;
+        root.wifiPromptMessage = "";
         root.wifiPasswordPromptOrigin = "";
-        root.message = "Connecting " + network.ssid;
-        actionProcess.command = Commands.networkHelperCommand("wifi-connect", args);
+        root.message = "Connecting to " + network.ssid + "...";
+        actionProcess.command = Commands.networkHelperCommand(useSaved ? "connect-saved" : "wifi-connect", args);
         actionProcess.running = true;
     }
 
     function connectSelectedWifi(origin) {
-        root.connectWifi(root.selectedWifiNetwork(), origin);
+        root.connectWifi(root.wifiPromptNetwork || root.selectedWifiNetwork(), origin);
     }
 
     function connectProfile(profile, origin) {
@@ -498,9 +455,10 @@ Scope {
         root.busy = true;
         root.actionFailed = false;
         root.actionOrigin = origin || "panel";
-        root.actionLabel = "activate profile";
+        root.actionLabel = "Could not connect to " + profile.name;
+        root.actionNetwork = null;
         root.actionUsesPasswordStdin = false;
-        root.message = "Connecting " + profile.name;
+        root.message = "Connecting to " + profile.name + "...";
         actionProcess.command = Commands.networkHelperCommand("connect", [profile.uuid]);
         actionProcess.running = true;
     }
@@ -516,7 +474,8 @@ Scope {
         root.busy = true;
         root.actionFailed = false;
         root.actionOrigin = origin || "panel";
-        root.actionLabel = "disconnect device";
+        root.actionLabel = "Could not disconnect " + device;
+        root.actionNetwork = null;
         root.actionUsesPasswordStdin = false;
         root.message = "Disconnecting " + device;
         actionProcess.command = Commands.networkHelperCommand("disconnect", [device]);
@@ -528,11 +487,39 @@ Scope {
         root.busy = true;
         root.actionFailed = false;
         root.actionOrigin = origin || "panel";
-        root.actionLabel = "forget profile";
+        root.actionLabel = "Could not forget " + profile.name;
+        root.actionNetwork = null;
         root.actionUsesPasswordStdin = false;
         root.message = "Forgetting " + profile.name;
         actionProcess.command = Commands.networkHelperCommand("forget", [profile.uuid]);
         actionProcess.running = true;
+    }
+
+    // How an action ended (#629). A network that was not joined asks for its
+    // password again, with the reason; the rest is a message. The helper's
+    // first line is the plain reason.
+    function finishAction(exitCode, error) {
+        const network = root.actionNetwork;
+        const origin = root.actionOrigin;
+        const label = root.actionLabel;
+        const watched = origin === "settings" ? root.settingsVisible : root.visible;
+        const reason = error.split("\n")[0];
+        const askAgain = network !== null && network.secured
+            && (exitCode === 20 || exitCode === 21 || reason.indexOf("wrong password") === 0);
+        root.busy = false;
+        root.actionUsesPasswordStdin = false;
+        root.actionNetwork = null;
+        root.actionOrigin = "";
+        root.actionLabel = "";
+        root.wifiPassword = "";
+        root.message = "";
+        // Closing the window it was started from stops it: nothing to report.
+        root.actionFailed = exitCode !== 0 && watched;
+        if (root.actionFailed) {
+            if (askAgain) root.askWifiPassword(network, origin, exitCode === 20 ? "" : reason);
+            else root.message = label + (reason.length > 0 ? ": " + reason : "");
+        }
+        root.refresh(false);
     }
 
     function openEditor() {
@@ -562,49 +549,13 @@ Scope {
         onRunningChanged: {
             if (running) return;
             root.snapshotOrigin = "";
+            root.scanning = root.refreshPending && root.refreshPendingRescan;
             if (root.refreshPending) {
                 const rescan = root.refreshPendingRescan;
                 root.refreshPending = false;
                 root.refreshPendingRescan = false;
                 Qt.callLater(root.refresh, rescan, "shared");
             }
-        }
-    }
-
-    Process {
-        id: statusProcess
-
-        command: Commands.networkHelperCommand("status")
-        running: false
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const text = this.text.trim();
-
-                root.statusText = text.length > 0 ? text : "NET offline";
-            }
-        }
-    }
-
-    Process {
-        id: devicesProcess
-
-        command: Commands.networkHelperCommand("devices")
-        running: false
-
-        stdout: StdioCollector {
-            onStreamFinished: root.parseDevices(this.text)
-        }
-    }
-
-    Process {
-        id: connectionsProcess
-
-        command: Commands.networkHelperCommand("connections")
-        running: false
-
-        stdout: StdioCollector {
-            onStreamFinished: root.parseConnections(this.text)
         }
     }
 
@@ -623,27 +574,13 @@ Scope {
             }
         }
 
-        onRunningChanged: {
-            if (!running) {
-                root.busy = false;
-                root.actionUsesPasswordStdin = false;
-                root.wifiPassword = "";
-                if (!root.actionFailed) root.message = "";
-                root.refresh(false);
-                root.actionOrigin = "";
-                root.actionLabel = "";
-            }
-        }
-
-        stderr: StdioCollector {
-            onStreamFinished: {
-                const error = this.text.trim();
-                if (error.length > 0) {
-                    root.actionFailed = true;
-                    root.message = root.actionLabel + " failed: " + error;
-                }
-            }
-        }
+        stderr: StdioCollector { id: actionError }
+        onExited: exitCode => root.finishAction(exitCode, actionError.text.trim())
+        // A helper that could not be started never exits.
+        onRunningChanged: if (!running) Qt.callLater(function() {
+            if (root.actionLabel.length > 0 && !actionProcess.running)
+                root.finishAction(127, "dwm-quickshell-network could not be started");
+        })
     }
 
     // The hidden join: the password on stdin, then forgotten; on failure the
@@ -678,17 +615,6 @@ Scope {
                 root.hiddenMessage = error.length > 0 ? error.split("\n")[0] : "Could not join the network";
             }
             root.refresh(false);
-        }
-    }
-
-    Process {
-        id: wifiScanProcess
-
-        command: Commands.networkHelperCommand("wifi-scan", ["--rescan", "no"])
-        running: false
-
-        stdout: StdioCollector {
-            onStreamFinished: root.parseWifiNetworks(this.text)
         }
     }
 

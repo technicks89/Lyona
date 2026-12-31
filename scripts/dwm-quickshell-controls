@@ -684,41 +684,82 @@ bluetooth_scan() {
 	bluetooth_devices
 }
 
+# bluetooth_do SECONDS ARGUMENT...: one bluetoothctl command (#629). It writes
+# everything to stdout, so a code to type on the device goes on as a record of
+# its own while it runs, and a failure as a plain reason on stderr.
+bluetooth_do() {
+	duration=$1
+	shift
+	{
+		bluetooth_status=0
+		run_bounded "$duration" stdbuf -oL bluetoothctl "$@" 2>&1 || bluetooth_status=$?
+		printf '\nexit-status %s\n' "$bluetooth_status"
+	} | awk '
+		{
+			gsub(/\033\[[0-9;]*[A-Za-z]/, "")
+			gsub(/[\001\002\r]/, "")
+		}
+		/^exit-status [0-9]+$/ { status = $2; next }
+		/(Passkey|PIN code): *[0-9A-Za-z]+/ {
+			code = $0
+			sub(/.*(Passkey|PIN code): */, "", code)
+			sub(/[^0-9A-Za-z].*/, "", code)
+			printf "bluetooth-code\t%s\n", code
+			fflush()
+		}
+		/[Cc]onfirm passkey|Request confirmation/ { asked = 1 }
+		/Failed to|not available|[Ee]rror/ { failure = $0 }
+		END {
+			if (status == 0) exit 0
+			if (asked) reason = "it asked to confirm a code; pair it with bluetoothctl in a terminal"
+			else if (status == 124 || failure ~ /Timeout|timeout/) reason = "it did not answer in time; is it on and near?"
+			else if (failure ~ /Authentication(Failed|Rejected|Canceled)/) reason = "it refused the pairing"
+			else if (failure ~ /not available|DoesNotExist/) reason = "it is no longer in reach; scan again"
+			else if (failure ~ /Blocked|rfkill/) reason = "Bluetooth is blocked, by a switch or by rfkill"
+			else if (failure ~ /Failed to (pair|connect)/) reason = "it did not answer; is it on, near, and in pairing mode?"
+			else reason = failure
+			print reason >"/dev/stderr"
+			if (failure != "" && failure != reason) print failure >"/dev/stderr"
+			exit status
+		}
+	'
+}
+
 bluetooth_power() {
 	[ "$#" -eq 1 ] || usage
-	case $1 in on | off) run_bounded 15 bluetoothctl power "$1" ;; *) usage ;; esac
+	case $1 in on | off) bluetooth_do 15 power "$1" ;; *) usage ;; esac
 }
 
 bluetooth_pair() {
 	[ "$#" -eq 1 ] || usage
 	validate_bluetooth_address "$1"
-	run_bounded 90 bluetoothctl pair "$1" || return $?
-	run_bounded 15 bluetoothctl trust "$1" || return $?
-	run_bounded 90 bluetoothctl connect "$1"
+	bluetooth_do 90 pair "$1" || return $?
+	bluetooth_do 15 trust "$1" || return $?
+	bluetooth_do 90 connect "$1"
 }
 
 bluetooth_trust() {
 	[ "$#" -eq 1 ] || usage
 	validate_bluetooth_address "$1"
-	run_bounded 15 bluetoothctl trust "$1"
+	bluetooth_do 15 trust "$1"
 }
 
 bluetooth_connect() {
 	[ "$#" -eq 1 ] || usage
 	validate_bluetooth_address "$1"
-	run_bounded 90 bluetoothctl connect "$1"
+	bluetooth_do 90 connect "$1"
 }
 
 bluetooth_disconnect() {
 	[ "$#" -eq 1 ] || usage
 	validate_bluetooth_address "$1"
-	run_bounded 15 bluetoothctl disconnect "$1"
+	bluetooth_do 15 disconnect "$1"
 }
 
 bluetooth_remove() {
 	[ "$#" -eq 1 ] || usage
 	validate_bluetooth_address "$1"
-	run_bounded 15 bluetoothctl remove "$1"
+	bluetooth_do 15 remove "$1"
 }
 
 [ "$#" -ge 1 ] || usage

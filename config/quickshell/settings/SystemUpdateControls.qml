@@ -146,20 +146,18 @@ ColumnLayout {
             }
 
             PlainText {
-                text: "PackageKit owns this system change and may ask for administrator authorization. "
-                    + "Closing Settings does not cancel it. Cancellation is available only while PackageKit "
-                    + "says it is safe; a request is not a completed cancellation. If interrupted, reload "
-                    + "status to recover the recorded operation."
+                text: "You may be asked for an administrator password. Closing Settings does not stop the "
+                    + "update. It can be cancelled only while that is safe. If Settings was closed meanwhile, "
+                    + "Reload status shows how far it got."
                 color: Theme.menuText
             }
 
             PlainText {
                 text: root.confirmation !== null && root.confirmation.actionId === "updates-install-all"
-                    ? "Review every change below, including dependency additions and removals. This is the "
-                        + "current preview, not an atomic frozen plan: PackageKit may resolve differently "
-                        + "before execution. The helper rechecks the preview generation before starting."
-                    : "Refresh downloads repository metadata and changes the package cache. It does not "
-                        + "install package updates. Use Reload status for a read-only status request."
+                    ? "Review every change below, including packages that are added or removed. The list is "
+                        + "checked again, and nothing is installed if it has changed. A change in the last "
+                        + "moment, after that check, does not stop the update but is shown with its result."
+                    : "This downloads the current package lists. It does not install any updates."
                 color: Theme.warning
             }
 

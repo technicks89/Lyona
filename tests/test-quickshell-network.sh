@@ -38,6 +38,9 @@ if [ "${DWM_TEST_NMCLI_CONNECTION_FAIL:-0}" = 1 ]; then
 	"connection show" | "connection show --active") exit 11 ;;
 	esac
 fi
+if [ "${DWM_TEST_NMCLI_NO_ACTIVE:-0}" = 1 ] && [ "$*" = "connection show --active" ]; then
+	exit 0
+fi
 if [ "${DWM_TEST_NMCLI_EMPTY_CONNECTIONS:-0}" = 1 ]; then
 	case "$*" in
 	"connection show" | "connection show --active") exit 0 ;;
@@ -155,6 +158,35 @@ case "$*" in
 "connection delete uuid "*)
 	printf 'profile-delete %s\n' "$*" >>"$DWM_TEST_NMCLI_LOG"
 	;;
+"-t -f TIMESTAMP,TYPE,UUID connection show")
+	printf '1700000000:802-11-wireless:uuid-old\n0:802-3-ethernet:uuid-wired\n1800000000:802-11-wireless:uuid-new\n1900000000:802-11-wireless:uuid-other\n'
+	;;
+"-g connection.interface-name connection show uuid "*)
+	[ "${DWM_TEST_NMCLI_MODE:-}" != other-adapter ] || printf 'wlan7\n'
+	;;
+"-g 802-11-wireless.ssid connection show uuid uuid-other") printf 'Somewhere else\n' ;;
+"-g 802-11-wireless.ssid connection show uuid "*)
+	[ "${DWM_TEST_NMCLI_MODE:-}" != unread ] || exit 8
+	printf '%s\n' "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
+	;;
+"connection up uuid uuid-new ifname wlan0")
+	printf 'connect-saved uuid-new\n' >>"$DWM_TEST_NMCLI_LOG"
+	case "${DWM_TEST_NMCLI_MODE:-}" in
+	saved-secret)
+		# In the session's language, as NetworkManager's translation has it.
+		[ "${LC_ALL:-}" = C.UTF-8 ] && [ -z "${LANGUAGE:-}" ] || {
+			printf 'Fehler: Geheimdaten waren erforderlich, wurden aber nicht angegeben\n' >&2
+			exit 4
+		}
+		printf 'Error: Connection activation failed: Secrets were required, but not provided.\n' >&2
+		exit 4
+		;;
+	saved-gone)
+		printf "Error: Connection activation failed: No network with SSID '%s' found.\n" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}" >&2
+		exit 4
+		;;
+	esac
+	;;
 "connection up uuid uuid-wifi")
 	printf 'connect uuid-wifi\n' >>"$DWM_TEST_NMCLI_LOG"
 	;;
@@ -270,6 +302,44 @@ if grep -Fq "network-profile	" "$work/snapshot-empty-connections.out"; then
 	printf 'Snapshot serialized a false profile from empty NetworkManager output.\n' >&2
 	exit 1
 fi
+
+# #629: a saved network is joined with the profile used last for that name, and
+# the exit status says when a password is needed.
+: >"$work/nmcli.log"
+connect_saved() { # MODE SSID: the status, the helper's stderr in saved.err
+	saved_status=0
+	DWM_TEST_NMCLI_MODE=$1 DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
+		"$repo/scripts/dwm-quickshell-network" connect-saved wlan0 "$2" 2>"$work/saved.err" || saved_status=$?
+	printf '%s\n' "$saved_status"
+}
+[ "$(connect_saved '' Cafe:WiFi)" = 0 ]
+grep -Fqx 'connect-saved uuid-new' "$work/nmcli.log"
+[ "$(connect_saved '' 'Never seen')" = 20 ]
+[ "$(connect_saved saved-secret Cafe:WiFi)" = 21 ]
+grep -Fqx 'wrong password, or the network asked for one it did not get' "$work/saved.err"
+[ "$(connect_saved saved-gone Cafe:WiFi)" = 4 ]
+grep -Fqx 'no network named Cafe:WiFi answered' "$work/saved.err"
+[ "$(LC_ALL=de_DE.UTF-8 LANGUAGE=de connect_saved saved-secret Cafe:WiFi)" = 21 ]
+# The network's own name is no reason.
+export DWM_TEST_NMCLI_SSID='password cafe'
+[ "$(connect_saved saved-gone 'password cafe')" = 4 ]
+grep -Fqx 'no network named password cafe answered' "$work/saved.err"
+export DWM_TEST_NMCLI_SSID=password
+[ "$(connect_saved saved-secret password)" = 21 ]
+unset DWM_TEST_NMCLI_SSID
+# A profile bound to another adapter is none for this one, and profiles that
+# cannot be read are an error, not a missing password.
+[ "$(connect_saved other-adapter Cafe:WiFi)" = 20 ]
+[ "$(connect_saved unread Cafe:WiFi)" = 1 ]
+grep -Fqx 'the saved networks could not be read' "$work/saved.err"
+
+# #629: with nothing active, the saved profiles are still listed.
+DWM_TEST_NMCLI_NO_ACTIVE=1 PATH="$work/bin:$PATH" \
+	"$repo/scripts/dwm-quickshell-network" connections >"$work/no-active.out"
+grep -Fq 'Home WiFi	uuid-wifi	802-11-wireless	no' "$work/no-active.out" || {
+	printf 'No saved profile is listed while none is active.\n' >&2
+	exit 1
+}
 
 PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" wifi-scan --rescan yes >"$work/wifi-rescan.out"
 grep -Fqx "	AA:BB:CC:DD:EE:04	New WiFi	74	WPA2	1	wlan0" "$work/wifi-rescan.out"

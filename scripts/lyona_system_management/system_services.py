@@ -549,7 +549,7 @@ class AvahiRead(FixedUnitRead):
     """Whether Avahi, which finds network printers, runs (#623): on, off, masked
     (the user's choice, not a fault) or unknown (starting or stopping)."""
 
-    unit, name, label = shared.AVAHI_UNIT, "Avahi", "Printer discovery"
+    unit, name, label = shared.AVAHI_UNIT, "Avahi", "Avahi (network discovery)"
 
     def unit_state_known(self, _data, unit):
         if not self.pending():

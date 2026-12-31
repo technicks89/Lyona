@@ -34,13 +34,16 @@ feature is missing. Exits 1 when a required check fails.
 EOF
 }
 
+# The result in REPLY, with no process started for it (#629): ten fields a record
+# took thousands. The control characters one by one: a range follows the locale.
 sanitize_field() {
 	local value=${1:-}
 
 	value=${value//$'\t'/ }
 	value=${value//$'\r'/ }
 	value=${value//$'\n'/ | }
-	printf '%s' "$value" | tr -d '\000-\010\013\014\016-\037' | cut -c 1-8192
+	value=${value//[$'\001\002\003\004\005\006\007\010\013\014\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037']/}
+	REPLY=${value:0:8192}
 }
 
 emit_health() {
@@ -51,14 +54,13 @@ emit_health() {
 	local repair_id=${5:-}
 	local repair_label=${6:-}
 
-	printf 'check\tdependencies\t%s\t%s\t%s\t%s\t%s\t%s\t%s\tuser\n' \
-		"$(sanitize_field "$status")" \
-		"$(sanitize_field "$id")" \
-		"$(sanitize_field "$label")" \
-		"$(sanitize_field "$detail")" \
-		"$(sanitize_field "$detail")" \
-		"$(sanitize_field "$repair_id")" \
-		"$(sanitize_field "$repair_label")"
+	local field REPLY
+	local -a fields=()
+	for field in "$status" "$id" "$label" "$detail" "$detail" "$repair_id" "$repair_label"; do
+		sanitize_field "$field"
+		fields+=("$REPLY")
+	done
+	printf 'check\tdependencies\t%s\t%s\t%s\t%s\t%s\t%s\t%s\tuser\n' "${fields[@]}"
 }
 
 ok() {

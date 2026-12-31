@@ -148,7 +148,8 @@ keys = [
   { mod="SUPER CTRL SHIFT", key="q",       desc="Quit dwm now",            func="quit" },
   { mod="SUPER CTRL",       key="q",       desc="Power menu",              func="spawn",       exec=["lyona-shell", "power", "toggle"] },
   { mod="SUPER CTRL SHIFT", key="r",       desc="Reboot (asks first)",     func="spawn",       exec=["lyona-shell", "power", "confirm", "reboot"] },
-  { mod="SUPER CTRL SHIFT", key="s",       desc="Suspend",                 func="spawn",       cmd="systemctl suspend" },
+  { mod="SUPER CTRL SHIFT", key="s",       desc="Suspend",                 func="spawn",       exec=["dwm-quickshell-controlcenter", "session-action", "suspend", "--notify"] },
+  { mod="SUPER CTRL",       key="l",       desc="Lock the screen",         func="spawn",       exec=["dwm-quickshell-controlcenter", "session-action", "lock", "--notify"] },
 
 ]
 

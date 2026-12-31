@@ -1269,11 +1269,14 @@ emit_mimes() {
 	done
 }
 
-emit_candidates() {
-	local dir applications file id name role command_name mime mime_types candidate_state candidate_detail index
-	local -A seen=()
-	local -a candidate_dirs=() candidate_files=()
-	# Every candidate first, then all of them read in one pass (#308).
+# Every candidate, all of them read in one pass (#308), before the defaults that
+# name some of them, which would otherwise be read one at a time first (#629).
+candidate_dirs=()
+candidate_files=()
+load_candidates() {
+	local dir applications file
+	candidate_dirs=()
+	candidate_files=()
 	while IFS= read -r dir; do
 		applications=$dir/applications
 		if [[ ! -d $applications ]] || ! path_has_no_symlink_components "$applications"; then
@@ -1286,11 +1289,17 @@ emit_candidates() {
 		done < <(find "$applications" \( -type f -o -type l \) -name '*.desktop' -print0 2>/dev/null)
 	done < <(data_dirs)
 	desktop_cache_load "${candidate_files[@]}"
+}
+
+emit_candidates() {
+	local applications file id name role command_name mime mime_types candidate_state candidate_detail index
+	local -A seen=()
 	for index in "${!candidate_files[@]}"; do
 		applications=${candidate_dirs[index]}
 		file=${candidate_files[index]}
 		{
-			id=$(desktop_id_for_file "$applications" "$file")
+			id=${file#"$applications"/}
+			id=${id//\//-}
 			valid_desktop_id "$id" || continue
 			[[ -z ${seen[$id]+x} ]] || continue
 			seen[$id]=1
@@ -1383,6 +1392,7 @@ snapshot() {
 	# them again.
 	mimeapps_loaded=0
 	load_mimeapps_defaults
+	load_candidates
 	emit_role browser
 	emit_role terminal
 	emit_role file-manager

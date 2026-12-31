@@ -46,7 +46,9 @@ one-click row next to the volume slider. See [Settings](./settings.md) and
 The panel network indicator opens a Quickshell network popover. It shows active
 NetworkManager connections, scans visible Wi-Fi networks, and connects to open
 or WPA personal networks directly. Successful Wi-Fi connections are saved as
-NetworkManager profiles, so they reconnect normally in later sessions.
+NetworkManager profiles, so they reconnect normally in later sessions, and
+choosing one again uses the saved password: it is asked for only when none is
+saved or the saved one is refused.
 
 **Join Hidden Network...** joins a network that does not broadcast its name:
 type the name, choose WPA/WPA2, WPA3 or Open, and the password. A wrong password
@@ -60,7 +62,9 @@ fallback when it is installed.
 
 The panel Bluetooth indicator opens a compact device manager. It can power the
 adapter on or off, scan for devices, pair and trust a new device, connect a
-paired device, and disconnect a connected device through `bluetoothctl`.
+paired device, and disconnect a connected device through `bluetoothctl`. A
+keyboard that wants a code typed on it shows that code while it pairs, and a
+device that cannot be paired or connected says why.
 
 ## Panel Widgets
 
@@ -173,6 +177,10 @@ polkit. An action is accepted only while that exact service remains failed.
 The dashboard can also restart known desktop/audio components, launch the
 interactive dependency installer, restart NetworkManager or Bluetooth, and
 repair the detected time-synchronization provider.
+
+After a repair, the dashboard says what it did and checks your session again. The
+administrator's checks run again only when you choose **Refresh**, so the
+password is not asked for a second time.
 
 Installing the health helper in a root-owned system path remains recommended:
 

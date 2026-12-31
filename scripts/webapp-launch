@@ -48,13 +48,16 @@ parse_exec_path() {
 	printf '%s\n' "$result"
 }
 
+# Prints the program $browser starts. 1: not installed, or its entry cannot be
+# used. 2: installed, but only behind a wrapper.
 find_browser_exec() {
-	local desktop_file line exec_path
+	local desktop_file line exec_path dir
+	local -a data_dirs=()
 
-	for desktop_file in \
-		"$HOME/.local/share/applications/$browser" \
-		"$HOME/.nix-profile/share/applications/$browser" \
-		"/usr/share/applications/$browser"; do
+	IFS=: read -r -a data_dirs <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+	for dir in "$HOME/.local/share" "$HOME/.nix-profile/share" "${data_dirs[@]}"; do
+		[[ $dir == /* ]] || continue
+		desktop_file=$dir/applications/$browser
 		[[ -f $desktop_file ]] || continue
 		# The [Desktop Entry] group's Exec, through the shared reader (#308).
 		line=$(desktop_entry_get "$desktop_file" Exec) || continue
@@ -64,13 +67,15 @@ find_browser_exec() {
 				"${0##*/}" "$desktop_file" >&2
 			return 1
 		fi
+		# Left behind by a browser that is gone.
+		command -v -- "$exec_path" >/dev/null 2>&1 || continue
 		# A wrapper takes its own arguments before the browser's, so --app=
 		# would land on the wrapper instead of the browser.
 		case ${exec_path##*/} in
 		flatpak | flatpak-* | snap | env)
 			printf '%s: unsupported browser wrapper in %s: %s\n' \
 				"${0##*/}" "$desktop_file" "$exec_path" >&2
-			return 1
+			return 2
 			;;
 		esac
 		printf '%s\n' "$exec_path"
@@ -111,16 +116,27 @@ https://chatgpt.com | https://chatgpt.com/)
 	;;
 esac
 
+# A window of its own needs a Chromium-family browser: the default one, or else
+# one that is installed, also when the default is gone. The arguments after the
+# URL are for such a browser.
 browser=$(xdg-settings get default-web-browser 2>/dev/null || true)
-
 case $browser in
-google-chrome* | brave-* | microsoft-edge* | opera* | vivaldi* | helium-browser*) ;;
-*) browser="helium.desktop" ;;
+google-chrome* | brave-* | microsoft-edge* | opera* | vivaldi* | helium* | chromium*) candidates=("$browser") ;;
+*) candidates=() ;;
 esac
+for browser in "${candidates[@]}" helium.desktop helium-browser.desktop chromium.desktop; do
+	find_status=0
+	browser_exec=$(find_browser_exec) || find_status=$?
+	((find_status != 0)) || exec "$browser_exec" --app="$url" "${@:2}" >/dev/null 2>&1
+	# The default browser is there: the page opens in it, not in another.
+	((find_status != 2)) || [[ $browser != "${candidates[0]:-}" ]] || break
+done
 
-if ! browser_exec=$(find_browser_exec); then
-	printf '%s: browser desktop entry has no executable: %s\n' "${0##*/}" "$browser" >&2
+# None: the page opens in the default browser, whatever it is (#629).
+if ! xdg-open "$url" >/dev/null 2>&1; then
+	printf '%s: no browser could open %s\n' "${0##*/}" "$url" >&2
+	if command -v notify-send >/dev/null 2>&1; then
+		notify-send -a lyona 'No browser could open the page' "$url" 2>/dev/null || :
+	fi
 	exit 1
 fi
-
-exec "$browser_exec" --app="$url" "${@:2}" >/dev/null 2>&1

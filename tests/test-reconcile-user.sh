@@ -131,6 +131,46 @@ run --profile core >/dev/null 2>&1
 grep -Fq 'desc="Quit dwm now"' "$hotkeys" && fail 'the direct quit was added over a chord the user had bound'
 grep -Fxq -- "$taken" "$hotkeys" || fail "the user's binding on that chord was not kept"
 
+# #629: Super+Ctrl+L locks, unless it is taken, however the binding is written.
+old_suspend=$(sed -n 's/^- \(.*systemctl suspend.*\)$/\1/p' "$table" | tail -n 1)
+[[ -n $old_suspend ]] || fail 'the table has no old Suspend line'
+printf '%s\n' "$old_suspend" >"$hotkeys"
+run --profile core >/dev/null 2>&1
+grep -Fq '"suspend", "--notify"' "$hotkeys" || fail 'the old Suspend line was not migrated'
+grep -Fq 'desc="Lock the screen"' "$hotkeys" || fail 'the lock key was not added on its free chord'
+for taken_mod in '"SUPER CTRL"' '"CTRL SUPER"' '"ControlMask MODKEY"' '["CTRL", "SUPER"]'; do
+	for taken_key in l L; do
+		printf '%s\n' "$old_suspend" "  { mod=$taken_mod, key=\"$taken_key\", desc=\"Mine\", func=\"spawn\", cmd=\"true\" }," >"$hotkeys"
+		run --profile core >/dev/null 2>&1
+		! grep -Fq 'desc="Lock the screen"' "$hotkeys" ||
+			fail "the lock key was added over the user's binding with mod=$taken_mod key=$taken_key"
+	done
+done
+# With Alt as dwm's main key, Ctrl+Alt+L is Super+Ctrl+L; without, it is not.
+alt_l='  { mod="CTRL ALT", key="l", desc="Mine", func="spawn", cmd="true" },'
+lock_added() { # beside the user's Ctrl+Alt+L
+	printf '%s\n' "$old_suspend" "$alt_l" >"$hotkeys"
+	run --profile core >/dev/null 2>&1
+	grep -Fxq -- "$alt_l" "$hotkeys" || fail "the user's Ctrl+Alt+L was not kept"
+	grep -Fq 'desc="Lock the screen"' "$hotkeys"
+}
+lock_added || fail "Ctrl+Alt+L kept the lock key out while Super is dwm's main key"
+# The saved answers, as keep-build-answers.sh gets them from an Alt config.h.
+sed 's/^\(#define MODKEY[[:space:]]*\)Mod4Mask/\1Mod1Mask/' "$repo/config.def.h" >"$work/alt-config.h"
+grep -Eq '^#define MODKEY[[:space:]]+Mod1Mask' "$work/alt-config.h" || fail 'the config.h fixture has no Alt main key'
+"$repo/scripts/configure-build.sh" --derive "$work/alt-config.h" --template "$repo/config.def.h" >"$work/alt-build.conf"
+cp "$work/alt-build.conf" "${hotkeys%/*}/build.conf"
+! lock_added || fail "the lock key was added over Ctrl+Alt+L with Alt as dwm's main key (build.conf)"
+rm "${hotkeys%/*}/build.conf"
+cp "$work/alt-config.h" "${hotkeys%/*}/config.h"
+! lock_added || fail "the lock key was added over Ctrl+Alt+L with Alt as dwm's main key (config.h)"
+# As in the build, build.conf counts only without a config.h.
+cp "$work/alt-build.conf" "${hotkeys%/*}/build.conf"
+cp "$repo/config.def.h" "${hotkeys%/*}/config.h"
+lock_added || fail 'build.conf decided the main key beside a config.h'
+rm "${hotkeys%/*}/build.conf"
+rm "${hotkeys%/*}/config.h"
+
 # A symlinked hotkeys.toml is the user's arrangement: left alone.
 rm -f "$hotkeys" "$hotkeys".bak.*
 printf '%s\n' "${olds[0]}" >"$work/linked.toml"

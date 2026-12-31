@@ -12,22 +12,46 @@ RowLayout {
     signal backRequested
     signal closeRequested
 
-    implicitHeight: Theme.menuHeaderHeight
-    spacing: Theme.spacingLg
+    // Back and close: small text buttons, that Tab reaches too (#629).
+    component HeaderButton: UiText {
+        id: headerButton
 
-    UiText {
-        visible: root.showBack
-        text: "< Back"
-        color: backMouse.containsMouse ? Theme.menuActionText : Theme.menuMutedText
+        required property string name
+        signal pressed
+
+        color: headerMouse.containsMouse || headerButton.activeFocus ? Theme.menuActionText : Theme.menuMutedText
+        font.underline: headerButton.activeFocus
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: headerButton.name
+        Accessible.onPressAction: headerButton.pressed()
+
+        Keys.onPressed: event => {
+            if (!event.isAutoRepeat && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Space)) {
+                headerButton.pressed();
+                event.accepted = true;
+            }
+        }
 
         MouseArea {
-            id: backMouse
+            id: headerMouse
 
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.backRequested()
+            onClicked: headerButton.pressed()
         }
+    }
+
+    implicitHeight: Theme.menuHeaderHeight
+    spacing: Theme.spacingLg
+
+    HeaderButton {
+        visible: root.showBack
+        name: "Back"
+        text: "< Back"
+        onPressed: root.backRequested()
     }
 
     UiText {
@@ -38,17 +62,9 @@ RowLayout {
         elide: Text.ElideRight
     }
 
-    UiText {
+    HeaderButton {
+        name: "Close"
         text: "x"
-        color: closeMouse.containsMouse ? Theme.menuActionText : Theme.menuMutedText
-
-        MouseArea {
-            id: closeMouse
-
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.closeRequested()
-        }
+        onPressed: root.closeRequested()
     }
 }

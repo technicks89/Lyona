@@ -285,6 +285,8 @@
                     root.scaleNetworkPopup = network.createObject(root, {panelWindow: root.defaultPanelWindow,
                         networkModel: {visible: true, busy: false, actionsAvailable: true, editorAvailable: false,
                             wifiPasswordPromptVisible: true, wifiPasswordPromptOrigin: "panel", wifiPassword: "",
+                            wifiPromptNetwork: {ssid: "Test network"}, wifiPromptMessage: "",
+                            linkState: "connected", scanning: false, actionFailed: false,
                             // The hidden network prompt's part of the model (#471), closed.
                             promptVisible: true, hiddenPromptVisible: false, hiddenSsid: "", hiddenSecurity: "wpa-psk",
                             hiddenPassword: "", hiddenMessage: "", hiddenJoinProblem: () => "",
@@ -308,7 +310,7 @@
                     root.scaleBluetoothPane = bluetooth.createObject(settingsWindow.contentItem,
                         {width: 1000, height: 900, bluetoothModel: {
                             providerState: "available", statusText: "Bluetooth", powered: true,
-                            available: true, actionsAvailable: true, busy: false, message: "",
+                            available: true, actionsAvailable: true, busy: false, message: "", scanning: false, actionFailed: false,
                             actionAddress: "", devices: [{name: "Headphones", address: "00:11:22:33:44:55",
                                 connected: false, paired: false, trusted: false}]}});
                     root.scaleRows = [

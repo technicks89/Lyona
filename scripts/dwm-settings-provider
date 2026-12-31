@@ -14,8 +14,13 @@ lyona_lib=$script_dir
 # shellcheck source=scripts/dwm-trust.sh
 . "$lyona_lib/dwm-trust.sh"
 usage() {
-	printf 'usage: %s discover|watch-notifications\n' "$0" >&2
+	printf 'usage: %s discover [SECTION|CAPABILITY]...|watch-notifications\n' "$0" >&2
 }
+
+field_breaks_tab=$(printf '\t')
+field_breaks_cr=$(printf '\r')
+field_breaks_lf='
+'
 
 clean_field() {
 	printf '%s' "$1" | tr '\011\015\012' '   '
@@ -387,7 +392,21 @@ accessibility_mutation_state() {
 }
 
 emit_accessibility_capabilities() {
-	emit_text_scale_capability
+	if wanted appearance accessibility-text-scale; then
+		emit_text_scale_capability
+	fi
+	if wanted appearance accessibility-contrast accessibility-reduced-motion; then
+		emit_accessibility_policy_capabilities
+	fi
+	if wanted appearance accessibility-notifications; then
+		emit_notification_capability
+	fi
+	if wanted appearance accessibility-input; then
+		emit_accessibility_input_capability
+	fi
+}
+
+emit_accessibility_policy_capabilities() {
 	if ! provider_available dwm-accessibility-settings; then
 		accessibility_state=missing
 	elif accessibility_state=$(accessibility_mutation_state); then
@@ -416,6 +435,9 @@ emit_accessibility_capabilities() {
 		emit_capability appearance accessibility-reduced-motion 'Reduced motion' unavailable user-session \
 			dwm-accessibility-settings 'Install the managed accessibility settings provider'
 	fi
+}
+
+emit_notification_capability() {
 	notification_pid=$(notification_owner_pid 2>/dev/null || true)
 	if [ -n "$notification_pid" ]; then
 		if notification_process_is_managed "$notification_pid"; then
@@ -429,6 +451,9 @@ emit_accessibility_capabilities() {
 		emit_capability appearance accessibility-notifications 'Notification policy' unavailable read-only \
 			dbus 'No notification D-Bus owner is observable in this session'
 	fi
+}
+
+emit_accessibility_input_capability() {
 	if [ "$input_discovery_state" = available ] && provider_available dwm-xkbset &&
 		input_accessibility_snapshot_valid && run_bounded_probe dwm-xkbset q; then
 		emit_capability appearance accessibility-input 'Keyboard and pointer access' available user-session \
@@ -457,6 +482,17 @@ emit_capability() {
 	provider=$6
 	detail=$7
 
+	# One probe can answer for more rows than were asked for.
+	wanted "$section" "$id" || return 0
+	# Nearly every row has nothing to clean, and each field cleaned costs two
+	# processes (#629).
+	case $* in
+	*"$field_breaks_tab"* | *"$field_breaks_cr"* | *"$field_breaks_lf"*) ;;
+	*)
+		printf 'capability\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@"
+		return
+		;;
+	esac
 	printf 'capability\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
 		"$(clean_field "$section")" \
 		"$(clean_field "$id")" \
@@ -520,7 +556,20 @@ trusted_display_helper() {
 	trusted_file "$setup_candidate"
 }
 
+# discover's arguments: the sections and capabilities to report, all of them
+# when there are none. Settings shows only some rows, and probing for the rest
+# took most of the time it waited (#629).
+discover_only=
+wanted() {
+	[ -n "$discover_only" ] || return 0
+	for wanted_name in "$@"; do
+		case " $discover_only " in *" $wanted_name "*) return 0 ;; esac
+	done
+	return 1
+}
+
 discover() {
+	discover_only=$*
 	os_release=${DWM_SETTINGS_OS_RELEASE:-/etc/os-release}
 	platform_id=unknown
 	platform_pretty='Unknown Linux'
@@ -538,144 +587,178 @@ discover() {
 		"$(clean_field "$platform_family_name")" \
 		"$(clean_field "$platform_pretty")"
 
-	emit_probed_command_capability displays randr 'Display discovery' read-only xrandr \
-		'RandR display state is available' \
-		'Install the X11 RandR tools and open Settings from X11' \
-		'RandR tools are installed, but no responsive X11 display is available' \
-		--query
-	if provider_available dwm-settings-display; then
-		emit_capability displays display-changes 'Display changes' available user-session \
-			dwm-settings-display 'Validated layout previews, rollback, and user profiles are available'
-	else
-		emit_capability displays display-changes 'Display changes' unavailable user-session \
-			dwm-settings-display 'Install the managed display Settings provider'
+	if wanted displays randr; then
+		emit_probed_command_capability displays randr 'Display discovery' read-only xrandr \
+			'RandR display state is available' \
+			'Install the X11 RandR tools and open Settings from X11' \
+			'RandR tools are installed, but no responsive X11 display is available' \
+			--query
 	fi
-	if trusted_display_helper && provider_available pkexec; then
-		emit_capability displays display-persistence 'Persistent display profiles' available privileged \
-			dwm-settings-display-root 'Managed Xorg install and rollback are available through polkit'
-	else
-		emit_capability displays display-persistence 'Persistent display profiles' restricted privileged \
-			dwm-settings-display-root 'Live previews remain available; install the trusted root helper for persistence'
-	fi
-
-	if ! provider_available dwm-settings-input || ! provider_available xinput; then
-		input_discovery_state=missing
-	elif input_snapshot_valid; then
-		input_discovery_state=available
-	else
-		input_discovery_state=unready
-	fi
-	if [ "$input_discovery_state" = available ]; then
-		emit_capability input input-devices 'Input devices' available user-session \
-			dwm-settings-input 'Stable device discovery, preview, reset, and persistence are available'
-	elif [ "$input_discovery_state" = unready ]; then
-		emit_capability input input-devices 'Input devices' unavailable user-session \
-			dwm-settings-input 'Input tools are installed, but no responsive XInput session is available'
-	else
-		emit_capability input input-devices 'Input devices' unavailable user-session \
-			dwm-settings-input 'Install xinput and the managed input Settings provider'
-	fi
-
-	emit_probed_command_capability network networkmanager NetworkManager delegated nmcli \
-		'NetworkManager state is available' \
-		'Install NetworkManager to enable this section' \
-		'NetworkManager is installed, but its service is not responding' \
-		-t -f RUNNING general
-	if provider_available bluetoothctl && ! bluez_daemon_present; then
-		emit_capability bluetooth bluez Bluetooth unavailable delegated bluetoothctl \
-			'BlueZ tools are installed, but no daemon or adapter is responding'
-	else
-		emit_probed_command_capability bluetooth bluez Bluetooth delegated bluetoothctl \
-			'BlueZ state is available' \
-			'Install BlueZ tools to enable this section' \
-			'BlueZ tools are installed, but no daemon or adapter is responding' \
-			show
-	fi
-
-	if run_bounded_probe pactl info; then
-		emit_capability audio pipewire-audio Audio available user-session pactl \
-			'PipeWire Pulse-compatible session controls are available'
-	elif run_bounded_probe wpctl status; then
-		emit_capability audio pipewire-audio Audio available user-session wpctl \
-			'WirePlumber session controls are available'
-	elif provider_available pactl || provider_available wpctl; then
-		emit_capability audio pipewire-audio Audio unavailable user-session pipewire \
-			'Audio tools are installed, but no PipeWire or Pulse session is responding'
-	else
-		emit_capability audio pipewire-audio Audio unavailable user-session pipewire \
-			'Start PipeWire and install pactl or wpctl'
-	fi
-
-	emit_probed_command_capability power dpms 'Display power management' user-session xset \
-		'X11 DPMS state is available' \
-		'Install xset and open Settings from X11' \
-		'xset is installed, but no responsive X11 display is available' \
-		q
-	# light-locker runs only in a LightDM login (#269).
-	if [ -z "${XDG_SESSION_PATH:-}" ]; then
-		emit_capability power auto-lock 'Automatic locking' unavailable user-session light-locker \
-			'light-locker needs a LightDM login, and this session has none'
-	elif run_bounded_probe xset q && provider_available light-locker &&
-		run_bounded_probe gsettings get apps.light-locker lock-after-screensaver; then
-		emit_capability power auto-lock 'Automatic locking' available user-session light-locker \
-			'Light-locker session policy is available'
-	else
-		emit_capability power auto-lock 'Automatic locking' partial user-session light-locker \
-			'Install xset, GLib settings, and light-locker for full support'
-	fi
-
-	if run_bounded_probe xdg-settings get default-web-browser &&
-		run_bounded_probe xdg-mime query default text/html; then
-		emit_capability defaults xdg-defaults 'Default applications' available user-session xdg-utils \
-			'Browser, terminal, file-manager, and MIME defaults are manageable'
-	elif provider_available xdg-settings && provider_available xdg-mime; then
-		emit_capability defaults xdg-defaults 'Default applications' unavailable user-session xdg-utils \
-			'XDG tools are installed, but the current desktop defaults are not readable'
-	else
-		emit_capability defaults xdg-defaults 'Default applications' unavailable user-session xdg-utils \
-			'Install xdg-utils to inspect desktop defaults'
-	fi
-	if ! provider_available dwm-xdg-autostart; then
-		emit_capability defaults xdg-autostart 'Startup applications' unavailable user-session xdg-autostart \
-			'Install the managed XDG autostart helper to inspect and change startup applications'
-	elif provider_available inotifywait; then
-		emit_capability defaults xdg-autostart 'Startup applications' available user-session xdg-autostart \
-			'Per-user XDG autostart overrides and live updates are available'
-	else
-		emit_capability defaults xdg-autostart 'Startup applications' partial user-session xdg-autostart \
-			'Autostart entries are readable; install inotify-tools for live updates'
-	fi
-
-	if ! provider_available dwm-settings-appearance; then
-		emit_capability appearance themes Themes unavailable read-only dwm-settings-appearance \
-			'Install the managed appearance provider'
-	elif appearance_snapshot_valid; then
-		if appearance_mutation_ready; then
-			emit_capability appearance themes Themes available user-session dwm-settings-theme \
-				'Theme inventory, bounded preview, apply, reset, and recovery are available'
-		elif provider_available dwm-settings-theme; then
-			emit_capability appearance themes Themes partial read-only dwm-settings-appearance \
-				'Theme inventory is available; the theme source is not safely mutable'
+	if wanted displays display-changes; then
+		if provider_available dwm-settings-display; then
+			emit_capability displays display-changes 'Display changes' available user-session \
+				dwm-settings-display 'Validated layout previews, rollback, and user profiles are available'
 		else
-			emit_capability appearance themes Themes partial read-only dwm-settings-appearance \
-				'Theme inventory is available; install the managed mutation helper for changes'
+			emit_capability displays display-changes 'Display changes' unavailable user-session \
+				dwm-settings-display 'Install the managed display Settings provider'
 		fi
-	else
-		emit_capability appearance themes Themes unavailable read-only dwm-settings-appearance \
-			'Restore a valid themes.toml configuration or inspect the appearance snapshot errors'
 	fi
-	if ! provider_available dwm-settings-toolkit; then
-		emit_capability appearance toolkit 'Cursor, icons and toolkits' unavailable read-only dwm-settings-toolkit \
-			'Install the managed toolkit provider'
-	elif toolkit_mutation_ready; then
-		emit_capability appearance toolkit 'Cursor, icons and toolkits' available user-session dwm-settings-toolkit \
-			'Cursor, icon, GTK and Qt overrides with bounded preview are available'
-	else
-		emit_capability appearance toolkit 'Cursor, icons and toolkits' partial read-only dwm-settings-toolkit \
-			'Toolkit choices are readable; finish the active appearance change before making another'
+
+	if wanted displays display-persistence; then
+		if trusted_display_helper && provider_available pkexec; then
+			emit_capability displays display-persistence 'Persistent display profiles' available privileged \
+				dwm-settings-display-root 'Managed Xorg install and rollback are available through polkit'
+		else
+			emit_capability displays display-persistence 'Persistent display profiles' restricted privileged \
+				dwm-settings-display-root 'Live previews remain available; install the trusted root helper for persistence'
+		fi
 	fi
+
+	if wanted input input-devices appearance accessibility-input; then
+		if ! provider_available dwm-settings-input || ! provider_available xinput; then
+			input_discovery_state=missing
+		elif input_snapshot_valid; then
+			input_discovery_state=available
+		else
+			input_discovery_state=unready
+		fi
+	fi
+
+	if wanted input input-devices; then
+		if [ "$input_discovery_state" = available ]; then
+			emit_capability input input-devices 'Input devices' available user-session \
+				dwm-settings-input 'Stable device discovery, preview, reset, and persistence are available'
+		elif [ "$input_discovery_state" = unready ]; then
+			emit_capability input input-devices 'Input devices' unavailable user-session \
+				dwm-settings-input 'Input tools are installed, but no responsive XInput session is available'
+		else
+			emit_capability input input-devices 'Input devices' unavailable user-session \
+				dwm-settings-input 'Install xinput and the managed input Settings provider'
+		fi
+	fi
+
+	if wanted network networkmanager; then
+		emit_probed_command_capability network networkmanager NetworkManager delegated nmcli \
+			'NetworkManager state is available' \
+			'Install NetworkManager to enable this section' \
+			'NetworkManager is installed, but its service is not responding' \
+			-t -f RUNNING general
+	fi
+
+	if wanted bluetooth bluez; then
+		if provider_available bluetoothctl && ! bluez_daemon_present; then
+			emit_capability bluetooth bluez Bluetooth unavailable delegated bluetoothctl \
+				'BlueZ tools are installed, but no daemon or adapter is responding'
+		else
+			emit_probed_command_capability bluetooth bluez Bluetooth delegated bluetoothctl \
+				'BlueZ state is available' \
+				'Install BlueZ tools to enable this section' \
+				'BlueZ tools are installed, but no daemon or adapter is responding' \
+				show
+		fi
+	fi
+
+	if wanted audio pipewire-audio; then
+		if run_bounded_probe pactl info; then
+			emit_capability audio pipewire-audio Audio available user-session pactl \
+				'PipeWire Pulse-compatible session controls are available'
+		elif run_bounded_probe wpctl status; then
+			emit_capability audio pipewire-audio Audio available user-session wpctl \
+				'WirePlumber session controls are available'
+		elif provider_available pactl || provider_available wpctl; then
+			emit_capability audio pipewire-audio Audio unavailable user-session pipewire \
+				'Audio tools are installed, but no PipeWire or Pulse session is responding'
+		else
+			emit_capability audio pipewire-audio Audio unavailable user-session pipewire \
+				'Start PipeWire and install pactl or wpctl'
+		fi
+	fi
+
+	if wanted power dpms; then
+		emit_probed_command_capability power dpms 'Display power management' user-session xset \
+			'X11 DPMS state is available' \
+			'Install xset and open Settings from X11' \
+			'xset is installed, but no responsive X11 display is available' \
+			q
+	fi
+	if wanted power auto-lock; then
+		# light-locker runs only in a LightDM login (#269).
+		if [ -z "${XDG_SESSION_PATH:-}" ]; then
+			emit_capability power auto-lock 'Automatic locking' unavailable user-session light-locker \
+				'light-locker needs a LightDM login, and this session has none'
+		elif run_bounded_probe xset q && provider_available light-locker &&
+			run_bounded_probe gsettings get apps.light-locker lock-after-screensaver; then
+			emit_capability power auto-lock 'Automatic locking' available user-session light-locker \
+				'Light-locker session policy is available'
+		else
+			emit_capability power auto-lock 'Automatic locking' partial user-session light-locker \
+				'Install xset, GLib settings, and light-locker for full support'
+		fi
+	fi
+
+	if wanted defaults xdg-defaults; then
+		if run_bounded_probe xdg-settings get default-web-browser &&
+			run_bounded_probe xdg-mime query default text/html; then
+			emit_capability defaults xdg-defaults 'Default applications' available user-session xdg-utils \
+				'Browser, terminal, file-manager, and MIME defaults are manageable'
+		elif provider_available xdg-settings && provider_available xdg-mime; then
+			emit_capability defaults xdg-defaults 'Default applications' unavailable user-session xdg-utils \
+				'XDG tools are installed, but the current desktop defaults are not readable'
+		else
+			emit_capability defaults xdg-defaults 'Default applications' unavailable user-session xdg-utils \
+				'Install xdg-utils to inspect desktop defaults'
+		fi
+	fi
+	if wanted defaults xdg-autostart; then
+		if ! provider_available dwm-xdg-autostart; then
+			emit_capability defaults xdg-autostart 'Startup applications' unavailable user-session xdg-autostart \
+				'Install the managed XDG autostart helper to inspect and change startup applications'
+		elif provider_available inotifywait; then
+			emit_capability defaults xdg-autostart 'Startup applications' available user-session xdg-autostart \
+				'Per-user XDG autostart overrides and live updates are available'
+		else
+			emit_capability defaults xdg-autostart 'Startup applications' partial user-session xdg-autostart \
+				'Autostart entries are readable; install inotify-tools for live updates'
+		fi
+	fi
+
+	if wanted appearance themes; then
+		if ! provider_available dwm-settings-appearance; then
+			emit_capability appearance themes Themes unavailable read-only dwm-settings-appearance \
+				'Install the managed appearance provider'
+		elif appearance_snapshot_valid; then
+			if appearance_mutation_ready; then
+				emit_capability appearance themes Themes available user-session dwm-settings-theme \
+					'Theme inventory, bounded preview, apply, reset, and recovery are available'
+			elif provider_available dwm-settings-theme; then
+				emit_capability appearance themes Themes partial read-only dwm-settings-appearance \
+					'Theme inventory is available; the theme source is not safely mutable'
+			else
+				emit_capability appearance themes Themes partial read-only dwm-settings-appearance \
+					'Theme inventory is available; install the managed mutation helper for changes'
+			fi
+		else
+			emit_capability appearance themes Themes unavailable read-only dwm-settings-appearance \
+				'Restore a valid themes.toml configuration or inspect the appearance snapshot errors'
+		fi
+	fi
+
+	if wanted appearance toolkit; then
+		if ! provider_available dwm-settings-toolkit; then
+			emit_capability appearance toolkit 'Cursor, icons and toolkits' unavailable read-only dwm-settings-toolkit \
+				'Install the managed toolkit provider'
+		elif toolkit_mutation_ready; then
+			emit_capability appearance toolkit 'Cursor, icons and toolkits' available user-session dwm-settings-toolkit \
+				'Cursor, icon, GTK and Qt overrides with bounded preview are available'
+		else
+			emit_capability appearance toolkit 'Cursor, icons and toolkits' partial read-only dwm-settings-toolkit \
+				'Toolkit choices are readable; finish the active appearance change before making another'
+		fi
+	fi
+
 	emit_accessibility_capabilities
 
+	wanted system health authorization package-updates administration updates || return 0
 	if provider_available dwm-system-health; then
 		emit_capability system health 'System health' available read-only dwm-system-health \
 			'Unprivileged health state is available'
@@ -683,7 +766,9 @@ discover() {
 		emit_capability system health 'System health' unavailable read-only dwm-system-health \
 			'Reinstall lyona to restore system health'
 	fi
-	if trusted_health_helper && {
+	if ! wanted system authorization; then
+		:
+	elif trusted_health_helper && {
 		provider_available pkexec ||
 			{ provider_available sudo && run_bounded_probe sudo -n -v; }
 	}; then
@@ -717,10 +802,15 @@ discover() {
 
 case ${1:-} in
 discover)
-	[ "$#" -eq 1 ] || {
-		usage
-		exit 2
-	}
+	shift
+	for discover_name in "$@"; do
+		case $discover_name in
+		'' | *[!a-z-]*)
+			usage
+			exit 2
+			;;
+		esac
+	done
 	# Settings stops discovery with a TERM to this process alone (#432). The
 	# probes run in command substitutions, whose subshells and timeouts would
 	# outlive it and finish their probe orphaned. Discovery runs in a session
@@ -739,15 +829,16 @@ discover)
 			pkill -TERM -s "$discovery_pid" 2>/dev/null || true
 		fi
 		exit 143' HUP INT TERM
-		setsid -w "$script_dir/${0##*/}" _discover &
+		setsid -w "$script_dir/${0##*/}" _discover "$@" &
 		discovery_pid=$!
 		wait "$discovery_pid"
 	else
-		discover
+		discover "$@"
 	fi
 	;;
 _discover)
-	discover
+	shift
+	discover "$@"
 	;;
 watch-notifications)
 	[ "$#" -eq 1 ] || {

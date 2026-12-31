@@ -60,8 +60,13 @@ for mutation_function in startPreview applyTheme resetTheme; do
 		grep -Fq 'root.mutationReadinessPending'
 done
 grep -Fq 'Theme.applyAppearanceColors(colors, darkMode)' "$model"
-grep -Fq 'watchChanges: true' "$model"
-test "$(cat "$model" "$font_model" | grep -Fc 'watchChanges: true')" -eq 5
+# Its files are watched for changes only: a first load is not one, and must not
+# read everything a second time (#629).
+test "$(cat "$model" "$font_model" | grep -Fc 'ChangeWatch {')" -eq 6
+if grep -Fq 'FileView {' "$model" "$font_model"; then
+	printf 'An appearance model watches a file whose first load starts a read\n' >&2
+	exit 1
+fi
 grep -Fq 'model: root.integrationWatchPaths' "$model"
 grep -Fq 'Commands.settingsAppearanceCommand("inventory", [])' "$model"
 if grep -Fq 'Commands.checkedCommand(Commands.settingsAppearanceCommand("inventory", []))' \

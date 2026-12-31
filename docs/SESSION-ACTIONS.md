@@ -16,8 +16,11 @@ Control Center helper.
 The fixed interface is:
 
 ```text
-dwm-quickshell-controlcenter session-action lock|logout|suspend|reboot|shutdown
+dwm-quickshell-controlcenter session-action lock|logout|suspend|reboot|shutdown [--notify]
 ```
+
+`--notify` is for a key binding, which has nowhere to show an error: a failure
+is also sent as a desktop notification (#629).
 
 After the selected provider accepts the request, the helper emits exactly:
 

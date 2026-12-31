@@ -34,7 +34,6 @@ lyona_lib=$script_dir
 # shellcheck source=scripts/dwm-theme-resolve.sh
 . "$lyona_lib/dwm-theme-resolve.sh"
 lyona_xdg_dirs
-config_dir=$config_home/lyona
 themes_file=${DWM_APPEARANCE_THEMES_FILE:-$config_home/lyona/themes.toml}
 # The shipped themes: PREFIX/share/lyona in an install, config/ in a checkout
 # (Sync Sprint 12 S12-13).
@@ -1296,7 +1295,7 @@ arm_parent_exit_watch() {
 
 watch_inventory() {
 	local root directory wallpaper_dir wallpaper_helper wallpaper_status wallpaper_protocol line resolved_wallpaper event_path
-	local event_types canonical_event_path canonical_config_dir canonical_state_base
+	local event_types canonical_event_path canonical_state_base
 	local canonical_appearance_state_dir canonical_font_state_dir
 	local record field2 selected_wallpaper field4 field5 extra
 	local ready_attempt=0 status=0 event inventory_watch_target_accepted=false
@@ -1311,7 +1310,6 @@ watch_inventory() {
 		printf 'dwm-settings-appearance: readlink is required for safe inventory watching\n' >&2
 		return 1
 	}
-	canonical_config_dir=$(readlink -m -- "$config_dir") || return 1
 	canonical_state_base=$(readlink -m -- "$state_home/lyona") || return 1
 	canonical_appearance_state_dir=$(readlink -m -- "$state_home/lyona/appearance") || return 1
 	canonical_font_state_dir=$(readlink -m -- "$state_home/lyona/appearance/font") || return 1
@@ -1440,9 +1438,11 @@ watch_inventory() {
 		if IFS= read -r -t 1 event <&"$inventory_watch_fd"; then
 			event_types=${event%%$'\t'*}
 			event_path=${event#*$'\t'}
-			case $event_path in
-			"$canonical_config_dir"/.font-exchange-a.* | "$canonical_config_dir"/.font-exchange-b.* | \
-				"$canonical_config_dir"/.accessibility-exchange-a.* | "$canonical_config_dir"/.accessibility-exchange-b.*) continue ;;
+			# The helpers' own tests of a folder, which Settings starts with each
+			# read: seen as changes, they would start the next read (#629).
+			case ${event_path##*/} in
+			.font-exchange-[ab].* | .accessibility-exchange-[ab].* | .toolkit-exchange-[ab].* | \
+				.dwm-settings-theme-probe.*) continue ;;
 			esac
 			if [[ ,$event_types, == *,ATTRIB,* && ,$event_types, == *,ISDIR,* ]]; then
 				canonical_event_path=$(readlink -m -- "$event_path") || canonical_event_path=

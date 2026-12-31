@@ -173,6 +173,20 @@ Name=Link Entry
 Exec=xdg-open https://example.invalid
 DESKTOP
 
+# #629: an entry whose TryExec program is missing is not listed; one whose program
+# is there, by name or by path, is.
+try_entry() { # NAME TRYEXEC
+	printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nTryExec=%s\n' "$1" "$2" \
+		>"$work/data/applications/$1.desktop"
+}
+: >"$work/not-executable"
+try_entry TryMissing lyona-no-such-program
+try_entry TryMissingPath /nonexistent/program
+try_entry TryNotExecutable "$work/not-executable"
+try_entry TryDirectory "$work"
+try_entry TryByName sh
+try_entry TryByPath /usr/bin/env
+
 output=$(
 	LANG=en_US.UTF-8 \
 		HOME="$work/home" \
@@ -189,6 +203,20 @@ assert_listed 'Flatpak Export	Exported App	Shown from Flatpak export path	flatpa
 assert_listed 'Snap Export	Packaged App	Shown from Snap export path	snap-export	snap	'"$snap_desktop"'	snap;exported;	Utility;	snap-export	new-window;'
 assert_listed 'Localized Name	Localized Generic	Localized comment	localized-app	localized	'"$localized_desktop"'	localized;translated;	Office;'
 assert_listed 'Symlinked App			symlinked-app		'"$symlink_desktop"
+assert_listed 'TryByName'
+assert_listed 'TryByPath'
+if printf '%s\n' "$output" | grep -E 'TryMissing|TryNotExecutable|TryDirectory'; then
+	printf 'The launcher lists an application whose TryExec program cannot run.\n' >&2
+	exit 1
+fi
+# An empty PATH element is the current directory.
+mkdir "$work/here"
+printf '#!/bin/sh\n' >"$work/here/only-here"
+chmod +x "$work/here/only-here"
+try_entry TryHere only-here
+(cd "$work/here" && XDG_DATA_HOME="$work/data" XDG_DATA_DIRS="$work/empty" PATH=":$PATH" \
+	"$repo/scripts/dwm-quickshell-launcher" list) >"$work/here.out"
+grep -Fq TryHere "$work/here.out"
 if printf '%s\n' "$output" | grep -F 'Hidden App'; then
 	exit 1
 fi
@@ -302,6 +330,37 @@ if "$repo/scripts/dwm-quickshell-launcher" launch "$work/data/applications/missi
 	exit 1
 fi
 grep -Fqx "desktop entry not found: $work/data/applications/missing.desktop" "$work/missing.err"
+
+# #629: with neither dex nor gtk-launch, the Exec line is not given to a shell.
+no_starter=$work/no-starter
+mkdir -p "$no_starter"
+for tool in bash env gawk awk sed tr stat cat setsid; do
+	ln -s "$(command -v "$tool")" "$no_starter/$tool"
+done
+# shellcheck disable=SC2016 # the $ belongs to the Exec line under test
+printf '[Desktop Entry]\nType=Application\nName=Crafted\nExec=true "$(touch %s)"\n' "$work/shell-ran" \
+	>"$work/data/applications/crafted.desktop"
+if PATH="$no_starter" "$repo/scripts/dwm-quickshell-launcher" launch "$work/data/applications/crafted.desktop" \
+	2>"$work/no-starter.err"; then
+	exit 1
+fi
+grep -Fq 'install dex' "$work/no-starter.err"
+
+# With only gio (glib2), as on CI's smoke container, that starts the entry.
+cat >"$no_starter/gio" <<EOF
+#!$(command -v bash)
+printf '%s\n' "\$*" >"$work/gio.log"
+EOF
+chmod +x "$no_starter/gio"
+PATH="$no_starter" "$repo/scripts/dwm-quickshell-launcher" launch "$work/data/applications/crafted.desktop"
+i=0
+while [ ! -s "$work/gio.log" ] && [ "$i" -lt 100 ]; do
+	i=$((i + 1))
+	sleep 0.05
+done
+grep -Fqx "launch $work/data/applications/crafted.desktop" "$work/gio.log"
+sleep 0.3
+[ ! -e "$work/shell-ran" ]
 
 # icons-for (#498): a window class's desktop-entry icon, for the panel when the
 # class is not an icon name. The match, best first: the desktop-file id, then
