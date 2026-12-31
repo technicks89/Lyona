@@ -972,11 +972,12 @@ SHELL_SCRIPTS = $(sort $(wildcard scripts/*.sh) $(shell for f in scripts/*; do \
 # job runs it (ARM1-05). On x86_64 it stays required.
 check-shell:
 	@if ! command -v shellcheck >/dev/null 2>&1 && [ "$$(uname -m)" != x86_64 ]; then \
-		echo "check-shell: skipped: shellcheck is not packaged for $$(uname -m); the x86_64 job runs it"; \
+		echo "SKIP: shellcheck is not packaged for $$(uname -m); the x86_64 job runs it"; \
 		exit 0; \
 	fi; \
 	echo shellcheck install.sh ${SHELL_SCRIPTS} rpi/*.sh tests/*.sh; \
-	shellcheck install.sh ${SHELL_SCRIPTS} rpi/*.sh tests/*.sh
+	printf '%s\0' install.sh ${SHELL_SCRIPTS} rpi/*.sh tests/*.sh | \
+		xargs -0 -n 6 -P "$$(nproc)" shellcheck -x
 
 check-format:
 	shfmt -d install.sh ${SHELL_SCRIPTS} rpi/*.sh tests/*.sh
@@ -1278,6 +1279,7 @@ check-dwm-config-fallback: all
 .PHONY: check-ci-parity
 check-ci-parity:
 	tests/test-ci-parity.sh
+	tests/test-ci-gates.sh
 
 check-build-config:
 	tests/test-configure-build.sh
@@ -1743,7 +1745,7 @@ check-system-health:
 	tests/test-system-health.sh
 
 check-system-management:
-	/usr/bin/python3 tests/test-system-management.py
+	/usr/bin/python3 tests/test-system-management.py --jobs 4
 
 check-settings: ${TOML_TOOL}
 	tests/test-settings.sh
@@ -1758,6 +1760,7 @@ check-appearance: ${TOML_TOOL}
 	tests/test-dwm-settings-toolkit.sh
 	tests/test-theme-apply-install-lock.sh
 
+# Not in `check`, which runs each of these through its own target (#631).
 check-phase5-optional-components: ${TOML_TOOL}
 	tests/test-dwm-settings-appearance.sh
 	tests/test-dwm-settings-appearance-inventory.sh
@@ -2228,7 +2231,6 @@ check:
 	$(MAKE) check-system-management
 	$(MAKE) check-settings
 	$(MAKE) check-appearance
-	$(MAKE) check-phase5-optional-components
 	$(MAKE) check-quickshell-network
 	$(MAKE) check-quickshell-connectivity
 	$(MAKE) check-terminal

@@ -50,7 +50,7 @@ What already helps:
   reads per-architecture `source_*` lines.
 - `lyona-update` builds from signed source, so updates do not depend on the CPU.
 
-What every ARM target lacks today:
+What was missing at the start (2026-10-11):
 
 - **Identity.** Arch Linux ARM reports `ID=archarm` (`ID_LIKE=arch`); the
   existing-system installer accepts only `ID=arch` and rejects it.

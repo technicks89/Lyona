@@ -362,6 +362,6 @@ class Observer(unittest.TestCase):
 
 if __name__ == "__main__":
     if BLOCKING_ANCESTOR is not None:
-        print(f"check-clipboard-observer: SKIP the owner cases: parent {BLOCKING_ANCESTOR} "
+        print(f"SKIP: the owner cases: parent {BLOCKING_ANCESTOR} "
               "has an unreadable executable (#543)", flush=True)
     unittest.main()

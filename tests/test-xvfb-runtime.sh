@@ -8,7 +8,7 @@ set -eu
 require_cmd() {
 	for cmd; do
 		if ! command -v "$cmd" >/dev/null 2>&1; then
-			printf '%s\n' "missing required command: $cmd" >&2
+			printf 'SKIP: %s is unavailable\n' "$cmd" >&2
 			exit 77
 		fi
 	done

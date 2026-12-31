@@ -64,6 +64,8 @@ Choose the path that matches your system:
 | Installation | Best for | What it does |
 | --- | --- | --- |
 | [Arch ISO](#arch-iso) | A fresh, dedicated installation | Boots a live Arch image with this checkout preloaded for a guided install. |
+| [ARM (aarch64) ISO](https://dwm.technicks89.com/install.html#install-on-arm-aarch64) | A 64-bit ARM virtual machine or UEFI laptop | The same guided install, on Arch Linux ARM. |
+| [Raspberry Pi image](https://dwm.technicks89.com/install.html#install-on-arm-aarch64) | A Raspberry Pi 4 (Pi 5: experimental) | A ready-to-run system for the SD card; the first boot asks the questions. |
 | [Existing system](#existing-system) | An Arch installation you already use | Installs dependencies, the desktop session, and the selected feature set while preserving local configuration. |
 
 For complete requirements and installation details, see the
@@ -101,7 +103,7 @@ wizard launches automatically. It asks, in menus: the keyboard layout, the disk
 to erase, btrfs or ext4 with optional LUKS encryption, your user and password,
 the hostname, the timezone (detected online only if you agree, then confirmed), and, on an NVIDIA
 GPU, which driver. Nothing is written until you confirm the summary. It then
-drives `archinstall` unattended and finishes installing Lyona. ISO installs get the `multilib`
+drives `archinstall` unattended and finishes installing Lyona. On x86_64, ISO installs get the `multilib`
 and [CachyOS](https://cachyos.org) repositories and the `linux-cachyos`
 kernel without being asked; it is the only kernel installed. If the CachyOS
 repositories cannot be reached, the stock Arch kernel is installed instead;

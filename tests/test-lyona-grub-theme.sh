@@ -445,6 +445,41 @@ assert_line "$case_dir/default-grub" \
 assert_contains "$case_dir/default-grub" \
 	'# Commented by lyona-grub-theme: GRUB_THEME="/usr/share/grub/themes/starfield/theme.txt"'
 
+# ── remove keeps a theme that is not lyona's ─────────────────────────────
+
+# Installed with --skip-grub-theme, or another theme chosen since: only
+# lyona's drop-ins go.
+case_dir=$(
+	new_case remove-other-theme <<'EOF'
+GRUB_THEME="/usr/share/grub/themes/starfield/theme.txt"
+EOF
+)
+cp "$case_dir/default-grub" "$case_dir/before"
+run_helper "$case_dir" remove || fail 'remove failed with another theme selected'
+cmp -s "$case_dir/before" "$case_dir/default-grub" || fail 'remove changed another theme'
+[ ! -s "$case_dir/calls.log" ] || fail 'remove regenerated though nothing of lyona was there'
+run_helper "$case_dir" apply || fail 'apply failed before another theme was chosen'
+cp "$case_dir/before" "$case_dir/default-grub"
+: >"$case_dir/calls.log"
+run_helper "$case_dir" remove || fail 'remove failed with another theme and the drop-ins'
+cmp -s "$case_dir/before" "$case_dir/default-grub" || fail 'remove changed another theme beside the drop-ins'
+assert_no_file "$case_dir/default-grub.d/90-lyona-menu.cfg" 'remove left the BootNext drop-in beside another theme'
+assert_no_file "$case_dir/default-grub.d/90-lyona-distributor.cfg" 'remove left the name drop-in beside another theme'
+[ -s "$case_dir/calls.log" ] || fail 'remove did not regenerate for the drop-ins'
+
+# CyberRe is still lyona's however its line is quoted, with a comment after it.
+for quote in '"' "'" ''; do
+	case_dir=$(new_case remove-commented-theme </dev/null)
+	theme=$case_dir/themes/CyberRe/theme.txt
+	printf 'GRUB_THEME=%s%s%s  # boot theme\n' "$quote" "$theme" "$quote" >"$case_dir/default-grub"
+	run_helper "$case_dir" status || fail 'status failed with a comment after the theme'
+	assert_line "$case_dir/out" "grub-theme: $theme"
+	run_helper "$case_dir" remove || fail 'remove failed with a comment after the theme'
+	if grep -q '^GRUB_THEME=' "$case_dir/default-grub"; then
+		fail "remove kept CyberRe, quoted with <$quote> and commented"
+	fi
+done
+
 # ── a GRUB_GFXMODE the user chose is left alone ──────────────────────────
 
 case_dir=$(

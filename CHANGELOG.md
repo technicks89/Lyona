@@ -25,6 +25,12 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Changed
 
+- A release is built only once the full test suite has passed for its files, on
+  Xorg, XLibre and aarch64, and the suite fails when a test is skipped
+  unexpectedly (#631).
+- The documentation again matches the software in 20 places, among them how to
+  update to a given release, how the tags are shared between monitors, and the
+  ARM images. The Installation Guide says how to uninstall (#631).
 - Opening Settings and logging in do less (#629). Settings asks only for what the
   open page shows, a login reads the theme and font once instead of several
   times, the default applications are read in one pass, and System Health and
@@ -51,6 +57,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- `lyona-grub-theme remove` keeps a GRUB theme other than CyberRe, and takes away
+  only lyona's own settings (#631).
 - Wi-Fi (#629): a saved network connects with its saved password instead of
   asking for it again, **Connect** is no longer ignored while the list
   refreshes, the choice stays on the network you chose, and a failure says why

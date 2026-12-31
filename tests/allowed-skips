@@ -1,0 +1,13 @@
+# What the full suite may skip in CI (#631), read by scripts/ci-skips.sh: an
+# architecture (x86_64, aarch64, or any), a space, and the reason exactly as the
+# test prints it after "SKIP: ". Anything else it skips fails the run: install
+# what the test needs (arch:ci-tools in scripts/dwm-packages.sh) rather than
+# adding a line here, unless CI cannot have it.
+
+# The runner is an unprivileged user in a container without user namespaces.
+any no user namespace (unshare -r) to run the script as root
+any xauth-hostname (no user and UTS namespaces here)
+# An optional editor; the stubbed cases run.
+any the real Kakoune case (kak is not installed)
+# Arch Linux ARM has no ShellCheck.
+aarch64 shellcheck is not packaged for aarch64; the x86_64 job runs it

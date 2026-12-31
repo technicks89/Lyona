@@ -68,7 +68,7 @@ dwm_packages() {
 		dwm_x86_64_only shellcheck archiso
 		dwm_x_server_packages xorg-server-xvfb
 		printf '%s\n' shfmt python-dbus python-pillow \
-			xorg-xauth xdotool dbus inotify-tools jq
+			xorg-xauth xdotool dbus inotify-tools jq python-yaml tk
 		;;
 	arch:ci-full)
 		# Everything the full-suite workflow installs, and what

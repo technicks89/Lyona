@@ -41,7 +41,7 @@ done
 # What the suite needs beyond the desktop: named here on purpose, so removing one
 # from the profile cannot go unnoticed.
 for tool in shellcheck shfmt archiso python-dbus python-pillow xorg-server-xvfb \
-	xorg-xauth xdotool inotify-tools jq dbus; do
+	xorg-xauth xdotool inotify-tools jq dbus python-yaml tk; do
 	grep -Fxq "$tool" <<<"$ci_full" || fail "ci-full does not install $tool"
 done
 
@@ -62,6 +62,11 @@ done
 # The workflow's literals are the same values scripts/ci-env.sh defines.
 grep -Fq "DWM_TEST_TMP_ROOT: $CI_TEST_ROOT" "$workflow" || fail 'workflow DWM_TEST_TMP_ROOT differs from ci-env.sh'
 grep -Fq "image: $CI_BASE_IMAGE" "$workflow" || fail 'workflow container image differs from ci-env.sh'
+# Every Arch container is that one image, by digest (#631).
+[[ $CI_BASE_IMAGE =~ ^archlinux:base-devel@sha256:[0-9a-f]{64}$ ]] || fail "CI_BASE_IMAGE is not pinned by digest: $CI_BASE_IMAGE"
+while IFS= read -r used; do
+	[[ $used == "$CI_BASE_IMAGE" ]] || fail "a workflow uses $used, not the CI_BASE_IMAGE of ci-env.sh"
+done < <(sed -nE "s/^ *(image|container): *[\"']?(archlinux[^ \"']*).*/\2/p" "$repo"/.github/workflows/*.y*ml)
 grep -Fq "$CI_HOME $CI_RUNTIME_DIR" "$workflow" || fail 'workflow runner directories differ from ci-env.sh'
 grep -Fq "HOME=$CI_HOME XDG_RUNTIME_DIR=$CI_RUNTIME_DIR" "$workflow" ||
 	fail 'workflow runner environment differs from ci-env.sh'

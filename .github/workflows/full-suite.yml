@@ -19,12 +19,13 @@ on:
         type: boolean
         default: true
       x_server:
-        description: "X server for the x86_64 run (xlibre: XLibre's, from its repository; #599)"
+        description: "X server for x86_64 (both: a job each, side by side; xlibre comes from its own repository; #599)"
         type: choice
         options:
+          - both
           - xorg
           - xlibre
-        default: xorg
+        default: both
 
 permissions:
   contents: read
@@ -34,12 +35,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # One job for each X server, side by side; one failing does not stop the
+  # other. scripts/ci-suite-passed.sh, which a release waits for, reads the
+  # jobs' names.
   full-suite:
-    name: make ${{ inputs.target }}
+    name: make ${{ inputs.target }} (${{ matrix.x_server }})
+    strategy:
+      fail-fast: false
+      matrix:
+        x_server: ${{ fromJSON(inputs.x_server == 'both' && '["xorg", "xlibre"]' || format('["{0}"]', inputs.x_server)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
       # Several acceptance tests create private namespaces, a private system
       # bus, and nested Xvfb displays. An init as PID 1 reaps the processes a
       # test kills, as in a session and in scripts/ci-local.sh: without one a
@@ -77,7 +85,7 @@ jobs:
           [[ $TARGET =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "invalid target: $TARGET" >&2; exit 2; }
 
       - name: Add the XLibre repository
-        if: inputs.x_server == 'xlibre'
+        if: matrix.x_server == 'xlibre'
         run: |
           # The image has no local master key, which signing XLibre's key
           # locally needs; an installed system always has one.
@@ -86,13 +94,14 @@ jobs:
 
       - name: Install full validation dependencies
         env:
-          LYONA_X_SERVER: ${{ inputs.x_server }}
+          LYONA_X_SERVER: ${{ matrix.x_server }}
         run: |
           source scripts/dwm-packages.sh
           mapfile -t packages < <(dwm_packages arch ci-full | awk 'NF' | sort -u)
           # The hosted runner may lack some optional entries (for example the
           # multilib gaming packages); install what its repositories have and
-          # let the owning tests skip the rest.
+          # let the owning tests skip the rest; a skip that tests/allowed-skips
+          # does not name then fails the run (scripts/ci-skips.sh).
           # One database query, not one `pacman -Si` per package (about 20 s).
           mapfile -t available < <(
             LC_ALL=C comm -12 <(pacman -Slq | LC_ALL=C sort -u) \
@@ -109,15 +118,15 @@ jobs:
         env:
           TARGET: ${{ inputs.target }}
         run: |
-          runuser -u nobody -- env HOME=/home/dwm-ci XDG_RUNTIME_DIR=/run/dwm-ci SHELL=/bin/bash \
-            scripts/run-tests make "$TARGET" 2>&1 | tee /var/tmp/lyona-ci/full-suite.log
-          exit "${PIPESTATUS[0]}"
+          scripts/ci-skips.sh run x86_64 /var/tmp/lyona-ci/full-suite.log \
+            runuser -u nobody -- env HOME=/home/dwm-ci XDG_RUNTIME_DIR=/run/dwm-ci SHELL=/bin/bash \
+            scripts/run-tests make "$TARGET"
 
       - name: Upload log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: full-suite-log
+          name: full-suite-log-${{ matrix.x_server }}
           path: /var/tmp/lyona-ci/full-suite.log
           if-no-files-found: ignore
 
@@ -183,7 +192,7 @@ jobs:
     name: display helper security (root, disposable container)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
     env:
       # tests/test-settings-display-security.sh installs and rewrites system
       # paths, so it refuses to run anywhere but a disposable root container.
@@ -197,19 +206,19 @@ jobs:
           persist-credentials: false
 
       - name: Run the display helper security test
-        run: make check-settings-display-security
+        run: scripts/ci-skips.sh run x86_64 "$RUNNER_TEMP/display.log" make check-settings-display-security
 
       # The same disposable root container suits the System Health root helper
       # (Sync Sprint 12 S12-15).
       - name: Run the system-health helper security test
-        run: make check-system-health-root-security
+        run: scripts/ci-skips.sh run x86_64 "$RUNNER_TEMP/health.log" make check-system-health-root-security
 
   update-helper-backups:
     name: update helper backups (root, disposable container)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
       # An init as PID 1 reaps the processes the test kills. Without one a
       # killed process stays a zombie of its user, and the helper's check for
       # processes left running as lyona-build refuses every later build.
@@ -235,14 +244,14 @@ jobs:
           pacman -S --noconfirm --needed "${packages[@]}"
 
       - name: Run the update helper backup test
-        run: make check-update-root-backups
+        run: scripts/ci-skips.sh run x86_64 "$RUNNER_TEMP/backups.log" make check-update-root-backups
 
   clang-build:
     name: clang build
     if: inputs.clang
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
     steps:
       - name: Install checkout dependency
         run: pacman -Syu --noconfirm --needed git

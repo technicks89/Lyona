@@ -48,8 +48,8 @@
 # The package layer is cached as the image lyona-ci:<hash of the package list>
 # (the clang build's as lyona-ci-clang:<hash>). The clang image keeps its stable
 # build profile and compiler in separate layers, so compiler-list changes reuse
-# the build dependencies. Use --refresh now and then: CI always starts from the
-# newest image.
+# the build dependencies. Use --refresh now and then: CI always starts with the
+# newest packages.
 set -euo pipefail
 
 usage() {
@@ -396,11 +396,17 @@ elif ((each)); then
 		mkdir -p "$DWM_TEST_TMP_ROOT/each"
 		for t in "$@"; do
 			start=$SECONDS
-			if scripts/run-tests make "$t" >"$DWM_TEST_TMP_ROOT/each/$t.log" 2>&1; then
-				printf "PASS %-52s %4ds\n" "$t" "$((SECONDS - start))"
+			log=$DWM_TEST_TMP_ROOT/each/$t.log
+			if ! scripts/run-tests make "$t" >"$log" 2>&1; then
+				result=FAIL
+			elif ! skips=$(scripts/ci-skips.sh list "$log"); then
+				result=FAIL
+			elif [ -n "$skips" ]; then
+				result=SKIP
 			else
-				printf "FAIL %-52s %4ds\n" "$t" "$((SECONDS - start))"
+				result=PASS
 			fi
+			printf "%s %-52s %4ds\n" "$result" "$t" "$((SECONDS - start))"
 		done'
 	# shellcheck source=scripts/dwm-xdg.sh
 	. "$repo/scripts/dwm-xdg.sh"
@@ -428,14 +434,17 @@ elif ((each)); then
 		run_logged "$logdir/each.log" as_nobody bash -c "$each_script" bash "${targets[@]}" || true
 		docker cp "$name:$test_root/each/." "$logdir/each/" >/dev/null 2>&1 || true
 	fi
-	# The summary comes from the PASS/FAIL lines; a target with none did not run
-	# (its worker died), which counts as a failure.
+	# The summary comes from the PASS/SKIP/FAIL lines; a target with none did
+	# not run (its worker died), which counts as a failure. SKIP: all or part of
+	# it was skipped, which fails the run unless tests/allowed-skips names it.
+	skipped_logs=()
 	failed=()
 	missing=()
 	for each_target in "${targets[@]}"; do
 		result=$(awk -v t="$each_target" '$2 == t { print $1 }' "$logdir/each.log" | head -n 1)
 		case $result in
 		PASS) ;;
+		SKIP) skipped_logs+=("$logdir/each/$each_target.log") ;;
 		FAIL) failed+=("$each_target") ;;
 		*) missing+=("$each_target") ;;
 		esac
@@ -448,6 +457,10 @@ elif ((each)); then
 		status=1
 		rerun=("${failed[@]}" "${missing[@]}")
 		printf 'rerun just these: scripts/ci-local.sh --each --targets "%s"\n' "${rerun[*]}"
+	fi
+	if ((${#skipped_logs[@]} > 0)); then
+		printf '%d target(s) skipped something\n' "${#skipped_logs[@]}"
+		"$repo/scripts/ci-skips.sh" check "$HOSTTYPE" "${skipped_logs[@]}" || status=1
 	fi
 	# The repeated serial/parallel qualification helper sets both variables.
 	# Keep this machine-readable evidence separate from the human console log.
@@ -469,7 +482,7 @@ elif ((each)); then
 	if mkdir -p "$(dirname "$durations_file")" 2>/dev/null; then
 		{
 			[[ ! -f $durations_file ]] || cat "$durations_file"
-			awk '$1 == "PASS" || $1 == "FAIL" { t = $3; sub(/s$/, "", t); print $2, t }' "$logdir/each.log"
+			awk '$1 == "PASS" || $1 == "SKIP" || $1 == "FAIL" { t = $3; sub(/s$/, "", t); print $2, t }' "$logdir/each.log"
 		} | awk '{ last[$1] = $2 } END { for (k in last) print k, last[k] }' | LC_ALL=C sort >"$durations_file.tmp" &&
 			mv -fT "$durations_file.tmp" "$durations_file" || true
 	fi
@@ -487,6 +500,7 @@ elif ((each)); then
 else
 	printf '==> make %s\n' "$target"
 	run_logged "$logdir/full-suite.log" as_nobody scripts/run-tests make "$target" || status=$?
+	"$repo/scripts/ci-skips.sh" check "$HOSTTYPE" "$logdir/full-suite.log" || ((status != 0)) || status=1
 fi
 
 # The workflow's second job: the build profile and clang in a clean container,

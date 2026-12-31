@@ -49,9 +49,9 @@ Reorder windows within the stack without using the mouse.
 ### Window Swallowing
 When a GUI application is launched from a terminal, it replaces the terminal in the layout. Closing the app brings the terminal back.
 
-Controlled via window rules in `config.h`:
-```c
-{ "kitty", NULL, NULL, 0, 0, 1, 0, -1 },  /* isterminal = 1 */
+Controlled by the rules in `~/.config/lyona/window-rules.toml`, which apply when you save the file:
+```toml
+{ class="kitty", isterminal=1 },
 ```
 
 ### Fullscreen (3-State)
@@ -76,11 +76,8 @@ settings backed by `${XDG_CONFIG_HOME:-$HOME/.config}/lyona/power.conf`.
 ### EWMH Compliance
 Implements `_NET_WM_STATE`, `_NET_CURRENT_DESKTOP`, `_NET_NUMBER_OF_DESKTOPS`, and related atoms so external tools and taskbars work correctly.
 
-### Window Icons
-Title bar icons via `_NET_WM_ICON`. Applications that set this atom display their icon in the bar.
-
-### Systray
-A built-in system tray is compiled in and can be configured in `config.h`.
+### System Tray
+The Quickshell panel shows the tray icons; dwm has no tray of its own.
 
 ---
 
@@ -110,7 +107,7 @@ Save the file to apply a new theme instantly across supported apps.
 | Script | Description |
 |--------|-------------|
 | `dwm-controlcenter` | Quickshell control center (`Super`+`F1`) |
-| `lyona-shell` | Opens a part of the shell: `launcher toggle`, `overview toggle`, `controlcenter open\|toggle\|openKeybinds`, `power toggle`, `power confirm logout\|reboot`. The default keybinds call it; use it in your own `hotkeys.toml` rather than Quickshell's IPC, which can change between releases |
+| `lyona-shell` | Opens a part of the shell: `launcher toggle`, `overview toggle`, `controlcenter open\|toggle\|openKeybinds`, `clipboard toggle`, `panel keyboard`, `settings open\|close\|toggle\|refresh\|status`, `power toggle`, `power confirm logout\|reboot`. The default keybinds call it; use it in your own `hotkeys.toml` rather than Quickshell's IPC, which can change between releases |
 | `dwm-keybinds` | Opens the keybind viewer (`Super`+`/`) |
 | `dwm-quickshell-launcher` | Indexes desktop entries and launches ChatGPT with a native-first web fallback |
 | `dwm-screenshot` | Cursor-free `maim` wrapper (screen, full, gui, clip modes) |
@@ -126,5 +123,7 @@ Save the file to apply a new theme instantly across supported apps.
 
 ## Multi-Monitor
 
-Xinerama support keeps tags independent per monitor. Windows can be moved
+The nine tags are shared out between the monitors: with two, the first has 1-5
+and the second 6-9
+([Tags with more than one monitor](getting-started.md#tags-with-more-than-one-monitor)). Windows can be moved
 between monitors with `Super` + `Shift` + `,`/`.`.

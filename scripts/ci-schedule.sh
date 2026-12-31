@@ -81,6 +81,8 @@ ci_record_run() {
 	}
 	awk -v run="$run" -v mode="$mode" -v workers="$workers" '
 		BEGIN { OFS = "\t" }
+		# SKIP: the target passed, with something in it skipped.
+		$1 == "SKIP" { $1 = "PASS" }
 		$1 == "PASS" || $1 == "FAIL" {
 			if (NF != 3 || $2 !~ /^[A-Za-z0-9_.-]+$/ || $3 !~ /^[0-9]+s$/ || seen[$2]++) {
 				bad = 1

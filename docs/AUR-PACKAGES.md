@@ -123,7 +123,7 @@ The legacy NVIDIA drivers for older cards, which have no driver in `core`,
   (Sync Sprint 16 R16-12).
 - **The guard:** `tests/test-aur-policy.sh` allows the AUR's address and
   `makepkg` only in `scripts/dwm-aur.sh`, checks that its pin table holds
-  exactly the four bases above at full commits, that each caller builds its
+  exactly the three bases above at full commits, that each caller builds its
   own base through it, and that each package in the two legacy profiles comes
   from its branch's pinned base. The one AUR-helper call it allows is the
   user's own full upgrade, `yay -Syu`, inside `run_system` in

@@ -9,7 +9,8 @@ set -eu
 # appearance helpers answer, through a wrapper that slows the inventory read
 # and holds the watch short of ready; every other helper is `true`.
 
-repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+# shellcheck source=tests/lib.sh
+. "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
 for command_name in Xvfb dbus-run-session quickshell timeout python3; do
 	if ! command -v "$command_name" >/dev/null 2>&1; then
 		printf 'SKIP: %s is unavailable\n' "$command_name"
@@ -23,11 +24,18 @@ fi
 work=$(mktemp -d)
 xvfb_pid=
 cleanup() {
+	status=$?
+	set +e
 	if [ -n "$xvfb_pid" ]; then
 		kill "$xvfb_pid" 2>/dev/null || true
 		wait "$xvfb_pid" 2>/dev/null || true
 	fi
+	# A helper Quickshell was running when it quit: one that tests for an atomic
+	# exchange makes folders in ~/.config, also while that is being deleted.
+	kill_session_tree "$work/home"
 	rm -rf "$work"
+	lyona_run_cleanup
+	exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 129' HUP

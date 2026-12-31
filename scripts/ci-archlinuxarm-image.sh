@@ -8,6 +8,8 @@
 #   - its signature, made by the Arch Linux ARM Build System key, whose
 #     fingerprint is pinned below and whose public key is kept beside this
 #     script (scripts/ci-archlinuxarm.asc);
+#   - the signature's date: a mirror that serves an old file, still correctly
+#     signed, is refused after a year (ALARM_MAX_AGE_DAYS);
 #   - the checksum the mirror publishes beside it.
 #
 # The tarball is downloaded over HTTPS from the first mirror that answers. The
@@ -86,6 +88,13 @@ signed=$(printf '%s\n' "$status" | awk -v fpr="$signer" \
 	'$1 == "[GNUPG:]" && $2 == "VALIDSIG" && $NF == fpr { print $4; exit }')
 [[ $signed =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
 	die "$tarball from $fetched is not signed by $signer; not using it"
+# Arch Linux ARM renews the file a few times a year at most, so the limit is
+# generous.
+max_age=${ALARM_MAX_AGE_DAYS:-365}
+[[ $max_age =~ ^[1-9][0-9]*$ ]] || die "ALARM_MAX_AGE_DAYS is not a number of days: $max_age"
+age=$((($(date -u +%s) - $(date -u -d "$signed" +%s)) / 86400))
+((age <= max_age)) ||
+	die "$tarball from $fetched was signed on $signed, $age days ago; the limit is $max_age (ALARM_MAX_AGE_DAYS)"
 
 # The mirror's checksum, read as data: one MD5 for this file name.
 read -r want name <"$work/dl/$tarball.md5" || die "$tarball.md5 is empty"

@@ -114,7 +114,8 @@ dwm-settings close
 
 An update never changes a rule in an existing `window-rules.toml`; it only adds
 the rules for the shell's own windows (the hidden Wi-Fi prompt, the clipboard
-window), after a backup. The Settings rule is not among them: if your file
+window) and, since 2026.12, the swallowing rules for Ghostty and xfce4-terminal,
+after a backup. The Settings rule is not among them: if your file
 predates Settings, add this entry inside its `rules` array:
 
 ```toml

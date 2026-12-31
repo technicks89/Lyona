@@ -112,7 +112,10 @@ Hosted CI runs only the desktop smoke job on every push. To run the whole
 suite on a clean Arch container, open **Actions → Full suite (manual) → Run
 workflow**. Leave `target` as `check` for everything, or name one `make`
 target (for example `check-system-management`) to rerun a single gate. The
-log is attached to the run as `full-suite-log`. A passing manual run does not
+suite runs on Xorg and on XLibre side by side, in a job each (`x_server` picks
+one); each job's log is attached to the run as `full-suite-log-xorg` or
+`full-suite-log-xlibre`. A release waits for a run with the default choices to be
+green (`docs/RELEASING.md`). A passing manual run does not
 replace local `scripts/run-tests make check` before merge.
 
 With `aarch64` ticked (the default), the run also has an experimental aarch64
@@ -125,10 +128,17 @@ target in it through `scripts/ci-local.sh --base-image`. Its log is
 and run there as on an x86_64 host; `check-shell` skips, as ShellCheck is not
 packaged for aarch64. It stays manual until it has been green several times in a row.
 
+A test that lacks something it needs prints `SKIP: REASON` and passes. CI fails
+on a skip that `tests/allowed-skips` does not name for its architecture, so
+install what the test needs (`arch:ci-tools` in `scripts/dwm-packages.sh`), or
+add the reason there when CI cannot have it. `ci-local.sh --each` lists such
+targets as `SKIP`.
+
 ### The same run in local Docker
 
 `scripts/ci-local.sh` runs that manual job in a local Docker container, without
-a push: the same `archlinux:base-devel` image, the same package set, and the
+a push: the same `archlinux:base-devel` image, pinned by digest in
+`scripts/ci-env.sh` and the workflows, the same package set, and the
 same unprivileged `nobody` runner, on a copy of your working tree, so
 uncommitted edits are included. `make check` stops at its first failure, so
 `scripts/ci-local.sh --each` runs every target of the `check` recipe on its own
@@ -136,14 +146,10 @@ and lists all the failures at the end. `--each --jobs N` runs the targets on N
 containers at once (about N times faster, but a weaker signal: a timing-sensitive
 test can fail only under the extra load, so rerun a failure serially before you
 believe it), and `--each --targets "A B"` reruns just those. Name a target to rerun one gate, add
-`--keep` to leave the container up for debugging, `--clang` for the workflow's
-clang build, and `--refresh` to rebuild the cached package image from a fresh
-base (do that now and then: CI always starts from the newest one). It runs
-and lists all the failures at the end. Name a target to rerun one gate, add
 `--keep` to leave the container up for debugging, `--clang` (or `--clang-only`)
 for the workflow's clang build, which runs in its own clean container with just
 the `build` packages and clang, and `--refresh` to rebuild the cached package
-images from a fresh base (do that now and then: CI always starts from the newest one). It runs
+images (do that now and then: CI always starts with the newest packages). It runs
 the tree's own scripts and tests, with the container's seccomp and AppArmor
 profiles off as in the workflow, so use it on code you trust rather than on an
 unreviewed branch. On an aarch64 machine with Docker, run

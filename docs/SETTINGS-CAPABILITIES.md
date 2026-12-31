@@ -98,7 +98,7 @@ action.
 | Network status, devices, profiles, Wi-Fi scan | Versioned `dwm-quickshell-network snapshot` records from machine-oriented `nmcli` fields | Read-only | Missing NetworkManager tooling yields unavailable state without affecting other sections. |
 | Network change notifications | `dwm-quickshell-network monitor` using `nmcli monitor` | Read-only | The existing shared monitor serves the always-visible panel. A Settings-only watch must stop when its section closes. |
 | Connect saved profile, connect Wi-Fi, disconnect device | Fixed `nmcli connection` and `device` actions | Delegated | NetworkManager owns policy and secrets. QML clears passwords after passing them over helper stdin; the helper selects WPA, WPA3, or WEP settings from scan data, uses a mode-0600 temporary `passwd-file`, removes it after activation, and never puts the secret on argv. |
-| Hidden, enterprise, and advanced network editing | `nm-connection-editor` | Delegated | Hide the entry point when the tool is absent. |
+| Enterprise and advanced network editing | `nm-connection-editor` | Delegated | Hide the entry point when the tool is absent. |
 | Bluetooth status and known device list | Versioned `bluetooth-snapshot` records from BlueZ ObjectManager D-Bus JSON | Read-only | Daemon, adapter, and operation support are reported separately. |
 | Scan, adapter power, pair/trust/connect, disconnect, remove | Fixed `bluetoothctl` actions | Delegated | BlueZ owns device policy. Scan is bounded to eight seconds and explicitly stopped; failures retain the canonical requested address. |
 
@@ -168,7 +168,7 @@ error<TAB>capability<TAB>code<TAB>detail
 | Operations | Owner and interface | Class | Failure and safety behavior |
 | --- | --- | --- | --- |
 | Session health snapshot | `dwm-system-health scan-user`; tab-separated typed records | Read-only | Runs on demand and stops when the health window closes. Individual probes report restricted, warning, or unavailable state. |
-| Current-boot logs, failed system services, SMART state | `scan-privileged` selects non-interactive sudo or polkit plus a trusted installed helper | Read-only with privileged authorization | Denial or cancellation leaves the user snapshot visible and labels coverage incomplete. |
+| Current-boot logs, failed system services, SMART state | `scan-privileged` runs the trusted installed helper through polkit, never a cached sudo session | Read-only with privileged authorization | Denial or cancellation leaves the user snapshot visible and labels coverage incomplete. |
 | Copy/export bounded evidence | `share-evidence` to X11 clipboard or private non-overwriting user file | User-session | Only the two documented evidence IDs are accepted. |
 | Restart desktop/audio components; manage failed user services | `repair-user` fixed allowlist | User-session | Every repair requires UI confirmation; service operations are accepted only for currently failed `.service` units. |
 | Manage failed system services; restart NetworkManager/Bluetooth; repair time sync; remove a stale pacman lock | `repair-privileged` to root-owned installed helper, then fixed `repair-system` allowlist | Privileged | No repository/XDG helper may be elevated. Denial preserves readable health state. The lock repair takes no path and refuses a lock newer than this boot, a symlink, or one a process holds open (#467). |
@@ -185,7 +185,7 @@ duplicate Arch package lists.
 | --- | --- | --- |
 | Quickshell Settings frontend | `arch:desktop` | Missing Quickshell makes the Settings UI unavailable. |
 | X11 display state | `arch:x11` | Missing RandR tools disable display controls. TearFree and NVIDIA composition remain driver-dependent. |
-| NetworkManager | `arch:desktop-optional`; enabled by the Arch package set | Missing service reports unavailable while other sections continue. |
+| NetworkManager | `arch:network`, part of `arch:desktop` | Missing service reports unavailable while other sections continue. |
 | BlueZ and D-Bus JSON parsing | `bluez`, `systemd`, and `jq` from `arch:desktop` plus the image service/package set | Adapter absence is a runtime unsupported state. |
 | PipeWire/WirePlumber and controls | `arch:desktop`; included by the image | Missing session services report unavailable. |
 | UPower, Power Profiles, and D-Bus monitoring | `upower`, `power-profiles-daemon`, and `dbus-tools` in `arch:desktop`; included by the Arch package set | Existing installs retain any provider of `ppd-service`; missing battery hardware or profile service disables only the corresponding Power controls. |

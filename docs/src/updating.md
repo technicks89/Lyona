@@ -25,7 +25,8 @@ channel, and one of `current`, `behind`, `ahead`, `downgrade-offered`,
 update server cannot be reached, `check` still reports the installed version
 and exits successfully. `unknown` with "Nothing has been published on the
 CHANNEL channel yet" means the server answered but has no release there; see
-[Channels](#channels). Nothing is written to disk by `check`.
+[Channels](#channels). `check` installs nothing; it keeps the answer for five
+minutes in `~/.cache/lyona/`, so repeated checks do not ask the server again.
 
 `check_on_login=true` (the default) runs one check shortly after Quickshell
 starts, jittered so a machine with several users logging in around the same
@@ -195,8 +196,24 @@ Topgrade's table and key names.
 ## Applying an update
 
 ```sh
-lyona-update apply --version 2026.10.0-beta.6
+lyona-update apply
 ```
+
+This installs the newest release on your channel. `--version V` only confirms
+which one you expect: it stops if the channel offers another. To go back to
+what you had before an update, use [`rollback`](#rolling-back).
+
+To install a different release, download its source archive, its
+`lyona-VERSION-SHA256SUMS` and, for a signed release (from `2026.10.0-beta.2`
+on), its `lyona-VERSION.sigstore.json`. Give both paths in full, and as `HASH`
+the archive's value from the SHA256SUMS file:
+
+```sh
+lyona-update apply --version VERSION --file ~/Downloads/lyona-VERSION.tar.gz \
+    --sha256 HASH --bundle ~/Downloads/lyona-VERSION.sigstore.json
+```
+
+Add `--allow-downgrade` when that release is older than the installed one.
 
 Nine steps, in this exact order, so an interruption at any point is always
 recoverable:
@@ -266,8 +283,8 @@ nothing, and prints the command to install it, for example
 same message. A missing desktop package (Picom, light-locker, ...) is only a
 warning: the update goes ahead and the features that use it stay unavailable.
 It prints the command to install it too, and so do the notification and
-Settings -> System once the update is in. An update never installs packages, so
-a release that adds one (as `wireless-regdb`, `iw` and `xorg-xmessage` were
+Settings -> System once the update is in. Apart from `tomlplusplus` and `cli11`,
+offered on their own prompt, an update never installs packages, so a release that adds one (as `wireless-regdb`, `iw` and `xorg-xmessage` were
 added after `2026.10.0-beta.6`) leaves it to that command on a system installed
 before it:
 
