@@ -495,13 +495,13 @@ expect true hasKeyboard settings
 expect 4 wifiCount
 ask wifiIn 'New place' settings
 expect 'idle | asks for New place:  | ' wifiState
-settle
+expect true passwordHasKeyboard
 xdotool type --delay 20 'wrong one'
 expect '[wrong one]' wifiTyped
 expect '[]' settingsSearch
 keys Return
 expect 'idle | asks for New place: wrong password, or the network asked for one it did not get | ' wifiState
-settle
+expect true passwordHasKeyboard
 xdotool type --delay 20 'again'
 expect '[again]' wifiTyped
 expect '[]' settingsSearch
@@ -520,11 +520,12 @@ expect true hasKeyboard settings
 walk Tab 'New place' settings
 keys Return
 expect 'idle | asks for New place:  | ' wifiState
-settle
+expect true passwordHasKeyboard
 xdotool type --delay 20 'kept'
 ask wifiReread
 expect false wifiReading
 settle
+expect true passwordHasKeyboard
 xdotool type --delay 20 ' here'
 expect '[kept here]' wifiTyped
 keys Escape
@@ -539,9 +540,22 @@ settle
 keys Escape
 expect 'idle | no prompt | ' wifiState
 expect 'Some profile' focused settings
+# The password goes to that profile, although its network is in the list.
+keys Return
+expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
+expect true passwordHasKeyboard
+xdotool type --delay 20 'right password'
+keys Return
+until_log 'password for uuid-1: right password'
+expect 'idle | no prompt | ' wifiState
+if grep -Fq 'password for Old password: right password' "$work/log"; then
+	printf 'A second profile was made for a saved one\n' >&2
+	exit 1
+fi
+sed -i '/^password for uuid-1: /d' "$work/log"
 keys Escape
 expect false settingsVisible
-# Without a list of networks the password goes to the profile itself.
+# So it does without a list of networks.
 : >"$work/log.noscan"
 ask openSettings network
 expect true hasKeyboard settings
@@ -549,12 +563,12 @@ expect 0 wifiCount
 walk Tab 'Some profile' settings
 keys Return
 expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
-settle
+expect true passwordHasKeyboard
 xdotool type --delay 20 'wrong one'
 keys Return
 until_log 'password for uuid-1: wrong one'
 expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
-settle
+expect true passwordHasKeyboard
 xdotool type --delay 20 'right password'
 keys Return
 until_log 'password for uuid-1: right password'

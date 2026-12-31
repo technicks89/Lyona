@@ -82,6 +82,11 @@
             const item = focusIn(window);
             return item && item.visible && item.label ? item.label : "";
         }
+        // The password field is shown and is what the keys go to.
+        function passwordHasKeyboard(): bool {
+            const item = focusIn("settings");
+            return hasKeyboard("settings") && item.visible && item.echoMode === TextInput.Password;
+        }
         function focusedDevice(): string {
             for (let above = focusIn("settings"); above; above = above.parent)
                 if (above.modelData) return above.modelData.device || "";

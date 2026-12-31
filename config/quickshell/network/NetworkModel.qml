@@ -28,8 +28,8 @@ Scope {
     signal wifiPasswordAsked
     // The network an action joins, or null for any other action.
     property var actionNetwork: null
-    // The saved profile an action starts, or "" for any other action.
-    property string actionProfile: ""
+    // The saved profile an action starts, or null for any other action.
+    property var actionProfile: null
     property int selectedIndex: 0
     property int selectedWifiIndex: -1
     property string statusText: "Offline"
@@ -476,7 +476,7 @@ Scope {
         root.actionOrigin = origin || "panel";
         root.actionLabel = "Could not connect to " + profile.name;
         root.actionNetwork = null;
-        root.actionProfile = profile.uuid;
+        root.actionProfile = { "uuid": profile.uuid, "name": profile.name };
         root.actionUsesPasswordStdin = withPassword === true;
         root.wifiPasswordPromptVisible = false;
         root.wifiPromptNetwork = null;
@@ -524,17 +524,16 @@ Scope {
     // password again, with the reason; the rest is a message. The helper's
     // first line is the plain reason. A saved profile whose password was refused
     // names its adapter, if it is bound to one, its security and its network in
-    // the output; with no such network in the list, as when Wi-Fi cannot be
-    // scanned, the password asked for goes to the profile itself.
+    // the output, which need not be in the list, as when Wi-Fi cannot be scanned.
+    // The password asked for goes to that profile, not to a second one.
     function finishAction(exitCode, error, output) {
         const named = exitCode === 21 && root.actionNetwork === null ? output.split("\n")
             .map(line => line.split("\t")).find(fields => fields[0] === "network") : undefined;
         const ssid = named ? named.slice(3).join("\t") : "";
-        const network = named ? root.wifiNetworks.find(row => row.ssid === ssid
+        const network = named ? Object.assign({}, root.wifiNetworks.find(row => row.ssid === ssid
             && (named[1].length === 0 || row.device === named[1]))
-            || { "uuid": root.actionProfile, "name": ssid, "ssid": ssid, "bssid": "", "device": named[1],
-                "security": named[2], "secured": true }
-            : root.actionNetwork;
+            || { "ssid": ssid, "bssid": "", "device": named[1], "security": named[2], "secured": true },
+            root.actionProfile) : root.actionNetwork;
         const origin = root.actionOrigin;
         const label = root.actionLabel;
         const watched = origin === "settings" ? root.settingsVisible : root.visible;
@@ -544,7 +543,7 @@ Scope {
         root.busy = false;
         root.actionUsesPasswordStdin = false;
         root.actionNetwork = null;
-        root.actionProfile = "";
+        root.actionProfile = null;
         root.actionOrigin = "";
         root.actionLabel = "";
         root.wifiPassword = "";

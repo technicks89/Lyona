@@ -121,7 +121,7 @@ case "$*" in
 		password_file=$argument
 	done
 	[ "$(stat -c '%a' "$password_file")" = "600" ]
-	[ "$(sed -n 's/^802-11-wireless-security\.psk://p' "$password_file")" = "correct horse battery staple" ]
+	[ "$(sed -n 's/^802-11-wireless-security\.psk://p' "$password_file")" = "${DWM_TEST_PASSWORD_LINE:-correct horse battery staple}" ]
 	printf '%s\n' "$*" >>"$DWM_TEST_NMCLI_ARGV_LOG"
 	printf 'password-file %s\n' "$password_file" >>"$DWM_TEST_NMCLI_LOG"
 	case "${DWM_TEST_NMCLI_MODE:-}" in
@@ -159,18 +159,25 @@ case "$*" in
 	printf 'profile-delete %s\n' "$*" >>"$DWM_TEST_NMCLI_LOG"
 	;;
 "-t -f TIMESTAMP,TYPE,UUID connection show")
+	# One that is deleted once the list was read: only a new list is without it.
+	[ "${DWM_TEST_NMCLI_MODE:-}" != deleted ] || grep -q '^read-profiles$' "$DWM_TEST_NMCLI_LOG" ||
+		printf '1950000000:802-11-wireless:uuid-gone\n'
 	printf '1700000000:802-11-wireless:uuid-old\n0:802-3-ethernet:uuid-wired\n1800000000:802-11-wireless:uuid-new\n1900000000:802-11-wireless:uuid-other\n'
 	;;
 "-g connection.uuid,connection.interface-name,802-11-wireless.ssid connection show uuid uuid-other uuid uuid-new uuid uuid-old")
 	printf 'read-profiles\n' >>"$DWM_TEST_NMCLI_LOG"
 	printf 'uuid-other\n\nSomewhere else\n\n'
 	[ "${DWM_TEST_NMCLI_MODE:-}" != unread ] || exit 10
-	# One deleted after the list was read, which a second reading has not.
-	[ "${DWM_TEST_NMCLI_MODE:-}" != deleted ] || [ "$(grep -c '^read-profiles$' "$DWM_TEST_NMCLI_LOG")" != 1 ] || exit 10
 	adapter=
 	[ "${DWM_TEST_NMCLI_MODE:-}" != other-adapter ] || adapter=wlan7
+	[ "${DWM_TEST_NMCLI_MODE:-}" != number-adapter ] || adapter=01
 	printf 'uuid-new\n%s\n%s\n\n' "$adapter" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
 	printf 'uuid-old\n%s\n%s\n' "$adapter" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
+	;;
+"-g connection.uuid,connection.interface-name,802-11-wireless.ssid connection show uuid uuid-gone "*)
+	printf 'read-profiles\n' >>"$DWM_TEST_NMCLI_LOG"
+	printf 'Error: uuid-gone - no such connection profile.\n' >&2
+	exit 10
 	;;
 "-g connection.interface-name,802-11-wireless.ssid,802-11-wireless-security.key-mgmt connection show uuid uuid-wifi")
 	printf 'wlan7\nCafe:WiFi\nwpa-psk\n'
@@ -219,7 +226,7 @@ case "$*" in
 	done
 	[ "$(stat -c '%a' "$password_file")" = "600" ]
 	for secret in psk wep-key0 wep-key1 wep-key2 wep-key3; do
-		grep -Fqx "802-11-wireless-security.$secret:correct horse battery staple" "$password_file"
+		grep -Fqx "802-11-wireless-security.$secret:${DWM_TEST_PASSWORD_LINE:-correct horse battery staple}" "$password_file"
 	done
 	printf 'password-file %s\nconnect uuid-wifi with a password\n' "$password_file" >>"$DWM_TEST_NMCLI_LOG"
 	case "${DWM_TEST_NMCLI_MODE:-}" in
@@ -381,9 +388,15 @@ unset DWM_TEST_NMCLI_SSID
 [ "$(connect_saved other-adapter Cafe:WiFi)" = 20 ]
 [ "$(connect_saved unread Cafe:WiFi)" = 1 ]
 grep -Fqx 'the saved networks could not be read' "$work/saved.err"
+# Nor is one bound to an adapter whose name is the same number.
+adapter_status=0
+DWM_TEST_NMCLI_MODE=number-adapter DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
+	"$repo/scripts/dwm-quickshell-network" connect-saved 1 Cafe:WiFi || adapter_status=$?
+[ "$adapter_status" = 20 ]
 # Another one deleted meanwhile does not keep this one from being found.
 : >"$work/nmcli.log"
 [ "$(connect_saved deleted Cafe:WiFi)" = 0 ]
+[ "$(grep -c '^read-profiles$' "$work/nmcli.log")" = 2 ]
 grep -Fqx 'connect-saved uuid-new' "$work/nmcli.log"
 
 # #629: with nothing active, the saved profiles are still listed.
@@ -570,6 +583,16 @@ for connect_mode in '' saved-secret; do
 	grep -Fqx 'connect uuid-wifi with a password' "$work/nmcli.log"
 	[ ! -e "$(sed -n 's/^password-file //p' "$work/nmcli.log")" ]
 done
+# nmcli reads backslashes in that file as escapes and drops spaces at the ends:
+# both are escaped, for a saved profile and a new one (the stub compares).
+export DWM_TEST_PASSWORD_LINE='\040 back\\slash\\040 \040'
+printf '%s\n' '  back\slash\040  ' |
+	DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
+		"$repo/scripts/dwm-quickshell-network" connect uuid-wifi --password-stdin
+printf '%s\n' '  back\slash\040  ' |
+	DWM_TEST_NMCLI_LOG="$work/nmcli.log" DWM_TEST_NMCLI_ARGV_LOG="$work/nmcli-argv.log" PATH="$work/bin:$PATH" \
+		"$repo/scripts/dwm-quickshell-network" wifi-connect wlan0 AA:BB:CC:DD:EE:01 "Cafe:WiFi" --password-stdin WPA2
+unset DWM_TEST_PASSWORD_LINE
 if printf '\n' | PATH="$work/bin:$PATH" "$repo/scripts/dwm-quickshell-network" connect uuid-wifi --password-stdin 2>/dev/null; then
 	exit 1
 fi
@@ -668,6 +691,8 @@ hidden_file=$(sed -n 's/^file \([^ ]*\) .*/\1/p' "$hidden/log")
 [ ! -e "$hidden_file" ] || fail 'the password file was left behind'
 if grep -Fq 'correct horse' "$hidden/argv"; then fail 'the password was in argv'; fi
 if grep -Fq deleted "$hidden/log"; then fail 'a profile that connected was deleted'; fi
+hidden_join ' back\slash ' wlan0 'Back Office' wpa-psk --password-stdin
+grep -Fq '802-11-wireless-security.psk:\040back\\slash\040' "$hidden/log" || fail 'the password was not escaped'
 # WPA3 and open.
 hidden_join 'any length works' wlan0 'Lab' sae --password-stdin
 [ "$hidden_status" = 0 ] || fail "a WPA3 join: $(cat "$hidden/err")"

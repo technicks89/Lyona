@@ -84,6 +84,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   asking for it again, **Connect** is no longer ignored while the list
   refreshes, the choice stays on the network you chose, and a failure says why
   in plain words. A saved profile whose password is refused asks for it too.
+- A Wi-Fi password with a backslash, or with a space at its start or end, is
+  passed on as it was typed. It was changed on the way and then refused.
 - The Wi-Fi password asked for in Settings goes into its field. The keyboard
   stayed in the search field, which showed what was typed there.
 - Bluetooth (#629): the code to type on a keyboard is shown while it pairs, and
