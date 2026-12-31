@@ -8,6 +8,14 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+## [2027.01.0-beta.1] - 2026-12-31
+
+Fixes from a review of the whole repository: dwm crashes, the installers and
+the Raspberry Pi's first boot, updates and rollback, and Settings, Wi-Fi and
+Bluetooth. The menus work from the keyboard, `Super` + `Ctrl` + `L` locks the
+screen, and network printers are found. See
+`docs/RELEASE-NOTES-2027.01.0-beta.1.md`.
+
 ### Added
 
 - An update refreshes the LightDM greeter, the boot splash and the Raspberry Pi
@@ -5213,7 +5221,8 @@ status.
 
 - Prefer an installed ChatGPT desktop application for Super+A and hide its duplicate ChatGPT web entry from the managed application launcher, while retaining the web app as the fallback when no native desktop entry exists.
 
-[Unreleased]: https://github.com/technicks89/Lyona/compare/v2026.12.0...HEAD
+[Unreleased]: https://github.com/technicks89/Lyona/compare/v2027.01.0-beta.1...HEAD
+[2027.01.0-beta.1]: https://github.com/technicks89/Lyona/compare/v2026.12.0...v2027.01.0-beta.1
 [2026.12.0]: https://github.com/technicks89/Lyona/compare/v2026.12.0-beta.2...v2026.12.0
 [2026.12.0-beta.2]: https://github.com/technicks89/Lyona/compare/v2026.12.0-beta.1...v2026.12.0-beta.2
 [2026.12.0-beta.1]: https://github.com/technicks89/Lyona/compare/v2026.11.0-beta.2...v2026.12.0-beta.1
