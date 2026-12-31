@@ -155,10 +155,15 @@ configure_appimage_handler() {
 }
 
 # The main modifier key dwm is built with, from what keep-build-answers.sh kept
-# for lyona-update: Alt when it was chosen, else Super, the default.
+# for lyona-update: Alt when it was chosen, else Super, the default. As there,
+# the answers in build.conf count only without a config.h.
 main_modifier() {
-	if grep -Eqs '^#define[[:space:]]+MODKEY[[:space:]]+Mod1Mask' "$config_home/lyona/config.h" ||
-		grep -Fxqs 'modkey=alt' "$config_home/lyona/build.conf"; then
+	local file=$config_home/lyona/build.conf chosen='^modkey=alt$'
+	if [[ -f $config_home/lyona/config.h ]]; then
+		file=$config_home/lyona/config.h
+		chosen='^#define[[:space:]]+MODKEY[[:space:]]+Mod1Mask'
+	fi
+	if grep -Eqs "$chosen" "$file"; then
 		printf 'Mod1Mask\n'
 	else
 		printf 'Mod4Mask\n'

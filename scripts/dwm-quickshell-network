@@ -235,7 +235,7 @@ wifi_connect() {
 		set -- "$@" connection.uuid "$connection_uuid"
 		run_bounded 90 nmcli "$@" >/dev/null
 
-		if output=$(run_bounded 90 nmcli connection up uuid "$connection_uuid" ifname "$ifname" ap "$bssid" \
+		if output=$(join_wifi connection up uuid "$connection_uuid" ifname "$ifname" ap "$bssid" \
 			passwd-file "$password_file" 2>&1); then
 			trap - HUP INT TERM
 			connection_uuid=
@@ -250,7 +250,7 @@ wifi_connect() {
 		return "$status"
 	else
 		# No "bssid": nmcli would save it in the new profile (#484).
-		output=$(run_bounded 90 nmcli device wifi connect "$ssid" ifname "$ifname" 2>&1) || {
+		output=$(join_wifi device wifi connect "$ssid" ifname "$ifname" 2>&1) || {
 			status=$?
 			wifi_failure "$ssid" "$output"
 			return "$status"
@@ -258,13 +258,18 @@ wifi_connect() {
 	fi
 }
 
+# nmcli ARGS..., joining a network, with its errors in English whatever the
+# session's language: wifi_failure_kind reads them.
+join_wifi() {
+	run_bounded 90 env LC_ALL=C.UTF-8 LANGUAGE= nmcli "$@"
+}
+
 # Whether nmcli's text OUTPUT, about SSID, is about the password (secret), about
 # no network answering (absent), or neither (other). The name it quotes is left
 # out first: a network may be called "password cafe".
 wifi_failure_kind() {
 	failure_text=$2
-	# shellcheck disable=SC1111 # the quotes a translated nmcli prints
-	for failure_quote in "'$1'" "\"$1\"" "“$1”"; do
+	for failure_quote in "'$1'" "\"$1\""; do
 		while :; do
 			case $failure_text in
 			*"$failure_quote"*) failure_text=${failure_text%%"$failure_quote"*}${failure_text#*"$failure_quote"} ;;
@@ -324,7 +329,7 @@ connect_saved() {
 		printf '%s\n' "the saved networks could not be read" >&2
 		exit 1
 	fi
-	output=$(run_bounded 90 nmcli connection up uuid "$saved" ifname "$1" 2>&1) || {
+	output=$(join_wifi connection up uuid "$saved" ifname "$1" 2>&1) || {
 		status=$?
 		wifi_failure "$2" "$output"
 		[ "$(wifi_failure_kind "$2" "$output")" != secret ] || exit 21
@@ -439,7 +444,7 @@ wifi_connect_hidden() {
 
 	set -- connection up uuid "$connection_uuid" ifname "$ifname"
 	[ -z "$password_file" ] || set -- "$@" passwd-file "$password_file"
-	if output=$(run_bounded 90 nmcli "$@" 2>&1); then
+	if output=$(join_wifi "$@" 2>&1); then
 		trap - HUP INT TERM
 		connection_uuid=
 		return 0

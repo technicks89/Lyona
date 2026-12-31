@@ -161,6 +161,11 @@ rm "${hotkeys%/*}/build.conf"
 sed 's/^\(#define MODKEY[[:space:]]*\)Mod4Mask/\1Mod1Mask/' "$repo/config.def.h" >"${hotkeys%/*}/config.h"
 grep -Eq '^#define MODKEY[[:space:]]+Mod1Mask' "${hotkeys%/*}/config.h" || fail 'the config.h fixture has no Alt main key'
 ! lock_added || fail "the lock key was added over Ctrl+Alt+L with Alt as dwm's main key (config.h)"
+# As in the build, build.conf counts only without a config.h.
+printf 'modkey=alt\n' >"${hotkeys%/*}/build.conf"
+cp "$repo/config.def.h" "${hotkeys%/*}/config.h"
+lock_added || fail 'build.conf decided the main key beside a config.h'
+rm "${hotkeys%/*}/build.conf"
 rm "${hotkeys%/*}/config.h"
 
 # A symlinked hotkeys.toml is the user's arrangement: left alone.

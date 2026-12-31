@@ -129,7 +129,7 @@ for browser in "${candidates[@]}" helium.desktop helium-browser.desktop chromium
 	browser_exec=$(find_browser_exec) || find_status=$?
 	((find_status != 0)) || exec "$browser_exec" --app="$url" "${@:2}" >/dev/null 2>&1
 	# The default browser is there: the page opens in it, not in another.
-	((find_status != 2)) || break
+	((find_status != 2)) || [[ $browser != "${candidates[0]:-}" ]] || break
 done
 
 # None: the page opens in the default browser, whatever it is (#629).

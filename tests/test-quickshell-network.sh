@@ -173,6 +173,11 @@ case "$*" in
 	printf 'connect-saved uuid-new\n' >>"$DWM_TEST_NMCLI_LOG"
 	case "${DWM_TEST_NMCLI_MODE:-}" in
 	saved-secret)
+		# In the session's language, as NetworkManager's translation has it.
+		[ "${LC_ALL:-}" = C.UTF-8 ] && [ -z "${LANGUAGE:-}" ] || {
+			printf 'Fehler: Geheimdaten waren erforderlich, wurden aber nicht angegeben\n' >&2
+			exit 4
+		}
 		printf 'Error: Connection activation failed: Secrets were required, but not provided.\n' >&2
 		exit 4
 		;;
@@ -314,6 +319,7 @@ grep -Fqx 'connect-saved uuid-new' "$work/nmcli.log"
 grep -Fqx 'wrong password, or the network asked for one it did not get' "$work/saved.err"
 [ "$(connect_saved saved-gone Cafe:WiFi)" = 4 ]
 grep -Fqx 'no network named Cafe:WiFi answered' "$work/saved.err"
+[ "$(LC_ALL=de_DE.UTF-8 LANGUAGE=de connect_saved saved-secret Cafe:WiFi)" = 21 ]
 # The network's own name is no reason.
 export DWM_TEST_NMCLI_SSID='password cafe'
 [ "$(connect_saved saved-gone 'password cafe')" = 4 ]

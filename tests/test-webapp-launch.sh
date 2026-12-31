@@ -60,6 +60,9 @@ Name=Escaped Test Browser
 Exec=$work/bin/test\\ browser %U
 DESKTOP
 
+stub_command flatpak <<'SH'
+#!/bin/sh
+SH
 cat >"$apps/brave-wrapper.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
@@ -149,6 +152,11 @@ assert_line "$work/open.log" 'https://gemini.example'
 sed 's/^Name=.*/Name=Chromium/' "$work/helium.aside" >"$apps/chromium.desktop"
 DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://chromium.example
 assert_line "$browser_log" '--app=https://chromium.example'
+# A wrapped browser that is not the default does not keep it from one that works.
+cp "$apps/brave-wrapper.desktop" "$apps/helium.desktop"
+DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://beside-wrapper.example 2>/dev/null
+assert_line "$browser_log" '--app=https://beside-wrapper.example'
+rm "$apps/helium.desktop"
 mkdir -p "$work/system-share/applications"
 mv "$apps/chromium.desktop" "$work/system-share/applications/"
 DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp https://system.example
