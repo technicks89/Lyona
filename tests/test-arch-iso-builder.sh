@@ -666,10 +666,10 @@ grep -Fqx 'iso_name="lyona"' "$profiledef" || {
 # #361), and with releng's other options as they were.
 grep -Fqx "airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86,arm64' '-b' '1M' '-Xdict-size' '1M' '-no-duplicates')" \
 	"$profiledef" || {
-	printf 'staged profiledef.sh does not turn off the duplicate check:\n' >&2
-	grep '^airootfs_image_tool_options' "$profiledef" >&2
-	exit 1
-}
+		printf 'staged profiledef.sh does not turn off the duplicate check:\n' >&2
+		grep '^airootfs_image_tool_options' "$profiledef" >&2
+		exit 1
+	}
 grep -Fqx "iso_version=\"$config_version\"" "$profiledef" || {
 	printf 'staged profiledef.sh does not set iso_version to %s.\n' "$config_version" >&2
 	exit 1
