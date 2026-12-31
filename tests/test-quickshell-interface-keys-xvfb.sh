@@ -47,6 +47,11 @@ export LYONA_DEV_SCRIPTS="$work/scripts"
 # The keybind viewer has no id to ask through.
 sed -i 's/^    UtilityDetailWindow {$/&\n        id: utilityUnderTest/' "$work/qml/shell.qml"
 grep -Fq 'id: utilityUnderTest' "$work/qml/shell.qml"
+# Nor have the panel's popups.
+for popup in Network Bluetooth Controls; do
+	sed -i "s/^    ${popup}Window {\$/&\n        id: popup${popup}/" "$work/qml/shell.qml"
+	grep -Fq "id: popup$popup" "$work/qml/shell.qml"
+done
 # A Control Center too low for its rows, which says where it is scrolled to.
 sed -i '/^            id: menuFlick$/,/anchors.fill: parent/s/anchors.fill: parent/width: parent.width; height: 150\n            onContentYChanged: console.log("MENU Y " + Math.round(contentY))/' \
 	"$work/qml/controlcenter/ControlCenterWindow.qml"
@@ -84,6 +89,11 @@ case "$1 $2" in
 	printf 'connectivity-protocol\t1\t0\nprovider\tnetwork\tavailable\tdelegated\tNetworkManager\n'
 	printf 'network-state\tconnected\nnetwork-device\tenp1s0\tethernet\tconnected\tOffice LAN\n'
 	printf 'network-profile\tSome profile\tuuid-1\t802-11-wireless\tno\t-\n'
+	i=2
+	while [ "$i" -le 20 ]; do
+		printf 'network-profile\tProfile %s\tuuid-%s\t802-11-wireless\tno\t-\n' "$i" "$i"
+		i=$((i + 1))
+	done
 	# The list changes order every time it is read.
 	count=$(grep -c '^dwm-quickshell-network snapshot' "$INTERFACE_LOG")
 	{
@@ -108,6 +118,7 @@ case "$1 $2" in
 'dwm-quickshell-network wifi-connect')
 	IFS= read -r password
 	printf 'password for %s: %s\n' "$5" "$password" >>"$INTERFACE_LOG"
+	[ "$password" != 'slow one' ] || sleep 1
 	[ "$password" = 'right password' ] || {
 		printf 'wrong password, or the network asked for one it did not get\n' >&2
 		exit 4
@@ -120,8 +131,25 @@ case "$1 $2" in
 	printf 'bluetooth-device\t/d1\tAA:BB:CC:DD:EE:01\tHeadphones\tyes\tyes\tyes\t/org/bluez/hci0\n'
 	printf 'bluetooth-device\t/d2\tAA:BB:CC:DD:EE:02\tKeyboard\tno\tno\tno\t/org/bluez/hci0\n'
 	;;
+'dwm-quickshell-network connect')
+	[ "$3" = uuid-1 ] || exit 0
+	printf 'network\twlan0\tOld password\n'
+	printf 'wrong password, or the network asked for one it did not get\n' >&2
+	exit 21
+	;;
+'dwm-quickshell-controls audio-snapshot')
+	printf 'audio-protocol\t1\t0\nprovider\taudio\tavailable\tdelegated\tpactl\n'
+	default=$(sed -n 's/^dwm-quickshell-controls output-set-default //p' "$INTERFACE_LOG" | tail -1)
+	for name in speakers hdmi; do
+		is=no
+		[ "$name" != "${default:-speakers}" ] || is=yes
+		printf 'audio-output\t%s\tThe %s\t%s\tno\t40\n' "$name" "$name" "$is"
+	done
+	;;
+'dwm-quickshell-controls volume-toggle-mute') sleep 2 ;;
 'dwm-quickshell-controls bluetooth-pair')
 	printf 'bluetooth-code\t123456\n'
+	[ ! -e "$INTERFACE_LOG.waits" ] || exec sleep 60
 	sleep 1
 	printf 'it refused the pairing\nFailed to pair: org.bluez.Error.AuthenticationFailed\n' >&2
 	exit 1
@@ -130,6 +158,16 @@ esac
 SH
 chmod +x "$work/stub"
 : >"$work/log"
+# Notifications are read here, not shown.
+mkdir "$work/bin"
+cat >"$work/bin/notify-send" <<SH
+#!/bin/sh
+while [ "\$1" != -- ]; do shift; done
+shift
+printf '%s\\n' "\$*" >>"$work/notify.log"
+SH
+chmod +x "$work/bin/notify-send"
+: >"$work/notify.log"
 
 Xvfb -displayfd 3 -noreset -screen 0 1280x800x24 -nolisten tcp -extension GLX \
 	3>"$work/display" >"$work/xvfb.log" 2>&1 &
@@ -149,7 +187,7 @@ export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$work/data" \
 	XDG_STATE_HOME="$work/state" XDG_CACHE_HOME="$work/cache" XDG_RUNTIME_DIR="$work/runtime"
 DWM_AUTOSTART_NO_INPUT_WATCH=1 "$repo/dwm" >"$work/dwm.log" 2>&1 &
 pids="$pids $!"
-INTERFACE_STUB="$work/stub" INTERFACE_LOG="$work/log" QT_QPA_PLATFORMTHEME='' \
+PATH="$work/bin:$PATH" INTERFACE_STUB="$work/stub" INTERFACE_LOG="$work/log" QT_QPA_PLATFORMTHEME='' \
 	QT_QUICK_BACKEND=software QSG_RHI_BACKEND=software \
 	quickshell --no-duplicate --path "$work/qml/shell.qml" >"$work/quickshell.log" 2>&1 &
 pids="$pids $!"
@@ -175,6 +213,19 @@ keys() {
 	for key; do
 		xdotool key "$key"
 		sleep 0.08
+	done
+}
+# notified TEXT: waits for a notification with the text.
+notified() {
+	i=0
+	until grep -Fq -- "$1" "$work/notify.log"; do
+		i=$((i + 1))
+		[ "$i" -lt 100 ] || {
+			printf 'not notified: %s\n' "$1" >&2
+			cat "$work/notify.log" >&2
+			return 1
+		}
+		sleep 0.05
 	done
 }
 # A popup or window asks dwm for the keyboard once it is shown.
@@ -204,7 +255,14 @@ fi
 keys Down Return
 expect 'true true reboot' power
 settle
-keys Tab Return
+# The arrows go between Cancel and Confirm.
+keys Right Left Return
+expect 'true false -' power
+settle
+keys Down Return
+expect 'true true reboot' power
+settle
+keys Down Return
 i=0
 until grep -Fqx 'dwm-quickshell-controlcenter session-action reboot' "$work/log"; do
 	i=$((i + 1))
@@ -337,6 +395,10 @@ ipc network open
 expect false wifiScanning
 ask wifi 'Far away'
 expect 'idle | no prompt | Could not connect to Far away: no network named Far away answered' wifiState
+# With two adapters, the one the saved profile is bound to.
+expect wlan1 refusedOn wlan1
+expect wlan0 refusedOn wlan0
+expect none refusedOn wlan9
 [ "$(ask wifiScan)" = true ]
 expect false wifiScanning
 ipc network close
@@ -347,6 +409,207 @@ expect 'idle | Connected: Headphones | ' bluetooth
 ask pair
 expect 'busy | Connected: Headphones | Type 123456 on Keyboard, then Enter' bluetooth
 expect 'idle | Connected: Headphones | Could not pair with Keyboard: it refused the pairing' bluetooth
+ask closeBluetooth
+
+stage='the Wi-Fi list from the keyboard'
+# until_log LINE: waits for a helper to have been run so.
+until_log() {
+	i=0
+	until grep -Fqx "$1" "$work/log"; do
+		i=$((i + 1))
+		[ "$i" -lt 100 ] || {
+			printf 'not run: %s\n' "$1" >&2
+			return 1
+		}
+		sleep 0.05
+	done
+}
+ipc network open
+expect 4 wifiCount
+expect false wifiScanning
+expect true hasKeyboard network
+# walk KEY NAME WINDOW: presses the key until the keyboard is on that row. The
+# networks change order whenever they are read, also in the background.
+walk() {
+	i=0
+	until [ "$(ask focused "$3")" = "$2" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || {
+			printf '%s did not reach %s, but %s\n' "$1" "$2" "$(ask focused "$3")" >&2
+			return 1
+		}
+		keys "$1"
+	done
+}
+walk Down 'New place' network
+# The list read again, the other way round, keeps the keyboard on the row.
+ask wifiReread
+expect false wifiReading
+expect 'New place' focused network
+keys Return
+expect 'idle | asks for New place:  | ' wifiState
+settle
+keys Escape
+expect 'idle | no prompt | ' wifiState
+settle
+# Past the end of the list, the button under it; then the saved profiles, the
+# last of them scrolled to, and back up in order.
+walk Down 'Join Hidden Network...' network
+keys Down
+expect 'Some profile' focused network
+for _ in 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do keys Down; done
+expect 'Profile 20' focused network
+expect true focusInView network
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do keys Up; done
+expect 'Some profile' focused network
+expect true focusInView network
+# A saved profile whose password is refused asks for it.
+keys Return
+expect 'idle | asks for Old password: wrong password, or the network asked for one it did not get | ' wifiState
+settle
+keys Escape
+settle
+expect true networkVisible
+keys Escape
+expect false networkVisible
+
+stage='the Wi-Fi password in Settings'
+ask openSettings network
+xdotool search --sync --onlyvisible --name '^dwm settings$' >/dev/null
+expect true hasKeyboard settings
+expect 4 wifiCount
+ask wifiIn 'New place' settings
+expect 'idle | asks for New place:  | ' wifiState
+settle
+xdotool type --delay 20 'wrong one'
+expect '[wrong one]' wifiTyped
+expect '[]' settingsSearch
+keys Return
+expect 'idle | asks for New place: wrong password, or the network asked for one it did not get | ' wifiState
+settle
+xdotool type --delay 20 'again'
+expect '[again]' wifiTyped
+expect '[]' settingsSearch
+# Escape leaves the prompt, not Settings, which goes on taking keys.
+keys Escape
+expect 'idle | no prompt | ' wifiState
+expect true settingsVisible
+keys Down
+[ -n "$(ask focused settings)" ]
+keys Escape
+expect false settingsVisible
+ask openSettings bluetooth
+expect true hasKeyboard settings
+# Tab to Scan, then Down through the devices.
+walk Tab Scan settings
+keys Down
+expect Headphones focused settings
+keys Down
+expect Keyboard focused settings
+keys Up
+expect Headphones focused settings
+keys Escape
+expect false settingsVisible
+
+stage='the Bluetooth popup from the keyboard'
+ask openBluetooth
+expect true hasKeyboard bluetooth
+keys Down Down
+expect Headphones focused bluetooth
+keys Down
+expect Keyboard focused bluetooth
+keys Return
+until_log 'dwm-quickshell-controls bluetooth-pair AA:BB:CC:DD:EE:02'
+expect 'idle | Connected: Headphones | Could not pair with Keyboard: it refused the pairing' bluetooth
+# Its button was disabled while it paired: the keyboard is on it again.
+expect Keyboard focused bluetooth
+# While it pairs, Cancel is there, also after the popup was closed and opened.
+: >"$work/log.waits"
+keys Return
+expect 'busy | Connected: Headphones | Type 123456 on Keyboard, then Enter' bluetooth
+keys Escape
+expect false bluetoothVisible
+notified 'Pairing with Keyboard Type 123456 on it, then Enter.'
+ask openBluetooth
+expect true hasKeyboard bluetooth
+walk Down Cancel bluetooth
+keys Return
+expect 'idle | Connected: Headphones | ' bluetooth
+keys Escape
+expect false bluetoothVisible
+# So it is in Settings, and cancelled is not failed: nothing more is notified.
+ask openSettings bluetooth
+expect true hasKeyboard settings
+walk Tab Scan settings
+keys Down Down
+expect Keyboard focused settings
+keys Return
+expect 'busy | Connected: Headphones | Type 123456 on Keyboard, then Enter' bluetooth
+walk Tab Cancel settings
+keys Return
+expect 'idle | Connected: Headphones | ' bluetooth
+keys Escape
+expect false settingsVisible
+# Nor is the code, when the popup closes before the pairing has stopped.
+ask openBluetooth
+ask pair
+expect 'busy | Connected: Headphones | Type 123456 on Keyboard, then Enter' bluetooth
+ask cancelAndClose
+expect 'idle | Connected: Headphones | ' bluetooth
+settle
+[ "$(wc -l <"$work/notify.log")" = 1 ]
+rm "$work/log.waits"
+: >"$work/notify.log"
+
+stage='the volume popup from the keyboard'
+ask openAudio
+expect '40 speakers,hdmi' audio
+expect true hasKeyboard audio
+keys Down Right
+until_log 'dwm-quickshell-controls volume-set 45%'
+keys Down
+expect Mute focused audio
+keys Down Down
+expect hdmi focused audio
+keys Return
+until_log 'dwm-quickshell-controls output-set-default hdmi'
+settle
+expect hdmi focused audio
+keys Up Up
+expect Mute focused audio
+# Escape works while an action has its button disabled.
+keys Return
+until_log 'dwm-quickshell-controls volume-toggle-mute'
+expect true audioBusy
+keys Escape
+expect false audioVisible
+
+stage='closing a popup while it works'
+if [ -s "$work/notify.log" ]; then
+	printf 'What a window showed was also notified:\n' >&2
+	cat "$work/notify.log" >&2
+	exit 1
+fi
+# The code, then the failure, with nothing open to show them.
+ask openBluetooth
+ask pair
+ask closeBluetooth
+notified 'Pairing with Keyboard Type 123456 on it, then Enter.'
+notified 'Could not pair with Keyboard it refused the pairing'
+[ "$(grep -c 123456 "$work/notify.log")" = 1 ]
+expect 'idle | Connected: Headphones | ' bluetooth
+# A password already given still reaches the network; a wrong one is said.
+ipc network open
+expect false wifiScanning
+ask wifi 'New place'
+expect 'idle | asks for New place:  | ' wifiState
+ask wifiPasswordAndClose 'slow one'
+notified 'Could not connect to New place wrong password, or the network asked for one it did not get'
+grep -Fqx 'password for New place: slow one' "$work/log"
+expect 'idle | no prompt | ' wifiState
+ask wifi Known
+expect 'idle | no prompt | ' wifiState
+[ "$(wc -l <"$work/notify.log")" = 3 ]
 
 if grep -E 'ReferenceError:|TypeError:|Binding loop' "$work/quickshell.log" >&2; then
 	exit 1

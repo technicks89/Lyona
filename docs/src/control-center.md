@@ -50,6 +50,15 @@ NetworkManager profiles, so they reconnect normally in later sessions, and
 choosing one again uses the saved password: it is asked for only when none is
 saved or the saved one is refused.
 
+The network, Bluetooth and volume popovers work from the keyboard: Up and Down
+move through the rows, Enter chooses, Tab also reaches the buttons at the top,
+and Escape closes. On the volume, Left and Right change it. The row you are on
+keeps the keyboard when the list is read again.
+
+Closing the popover, or Settings, does not stop a connection or a pairing that
+has begun. If it then fails, a notification says why, and a code a device wants
+typed is shown in one too.
+
 **Join Hidden Network...** joins a network that does not broadcast its name:
 type the name, choose WPA/WPA2, WPA3 or Open, and the password. A wrong password
 or a name no network answers to keeps the prompt open, with the name, and says
@@ -64,7 +73,10 @@ The panel Bluetooth indicator opens a compact device manager. It can power the
 adapter on or off, scan for devices, pair and trust a new device, connect a
 paired device, and disconnect a connected device through `bluetoothctl`. A
 keyboard that wants a code typed on it shows that code while it pairs, and a
-device that cannot be paired or connected says why.
+device that cannot be paired or connected says why. **Cancel**, next to the
+message while a device pairs, stops it, here and in Settings > Bluetooth, also
+after the popover was closed and opened again. A device that had paired by then
+stays paired.
 
 ## Panel Widgets
 

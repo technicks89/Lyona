@@ -17,9 +17,11 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   them up (#627).
 - `Super` + `Ctrl` + `L` locks the screen (#629). It is also added to an
   existing `hotkeys.toml` that does not use the key.
-- The panel's menus, the power menu, the Control Center and System Health work
-  from the keyboard: Up and Down move, Enter chooses, and a confirmation starts
-  on **Cancel** (#629).
+- The panel's menus, with the network, Bluetooth and volume popups, the power
+  menu, the Control Center, System Health and the lists in Settings > Network and
+  Bluetooth work from the keyboard: Up and Down move, Enter chooses, and a
+  confirmation starts on **Cancel**, with the arrows between it and the other
+  button (#629).
 - The Control Center lists the notification history, and the keybindings window
   can be searched (#629).
 
@@ -81,11 +83,21 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 - Wi-Fi (#629): a saved network connects with its saved password instead of
   asking for it again, **Connect** is no longer ignored while the list
   refreshes, the choice stays on the network you chose, and a failure says why
-  in plain words.
+  in plain words. A saved profile whose password is refused asks for it too.
+- The Wi-Fi password asked for in Settings goes into its field. The keyboard
+  stayed in the search field, which showed what was typed there.
 - Bluetooth (#629): the code to type on a keyboard is shown while it pairs, and
-  a failed pairing or connection says why.
+  a failed pairing or connection says why. A code in a device's name is not
+  taken for it.
 - Web apps open in the default browser when it cannot show an app window, and
-  a failure is shown instead of nothing happening (#629).
+  a failure is shown instead of nothing happening (#629). `webapp-create` makes
+  entries that start; without a browser named, they called a program that does
+  not exist.
+- Closing the network or Bluetooth popup, or Settings, no longer stops the
+  connection or pairing started there: it finishes, and a notification says why
+  if it fails, or shows the code to type. **Cancel** in the Bluetooth popup and
+  in Settings stops a pairing.
+- The notification history shows the date of a notification from another day.
 - `Super` + `Ctrl` + `Shift` + `S` (suspend) shows a notification when it fails
   (#629).
 - The application launcher hides entries whose `TryExec` program is not

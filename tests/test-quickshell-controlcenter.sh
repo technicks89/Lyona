@@ -1,11 +1,11 @@
 #!/bin/sh
 set -eu
 
-DISPLAY=${DISPLAY:-:fixture}
-export DISPLAY
-
 # shellcheck source=tests/lib.sh
 . "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
+# After lib.sh, which drops the display of a desktop this is run from.
+DISPLAY=${DISPLAY:-:fixture}
+export DISPLAY
 make_workspace
 # A LightDM login, where light-locker and so Auto Lock can work (#269).
 XDG_SESSION_PATH=/org/freedesktop/DisplayManager/Session0
@@ -311,7 +311,7 @@ grep -Fqx 'pkexec is not available' "$work/nm.err"
 rm -f "$work/prefix/bin/dwm-system-health"
 
 keybinds=$(run_helper keybinds)
-printf '%s\n' "$keybinds" | grep -Fqx 'Super + r	App launcher'
+printf '%s\n' "$keybinds" | grep -Fqx 'Super + R	App launcher'
 printf '%s\n' "$keybinds" | grep -Fqx 'Super + F1	Control center'
 printf '%s\n' "$keybinds" | grep -Fqx 'Super + 0	Show all tags'
 # #629: the tag keys, once for all of them, and what is printed on a key.
@@ -319,10 +319,10 @@ printf '%s\n' "$keybinds" | grep -Fqx 'Super + 1 to 9	Go to that tag	 1 2 3 4 5 
 printf '%s\n' "$keybinds" | grep -Fqx 'Super Shift + 1 to 9	Send the window to that tag	 1 2 3 4 5 6 7 8 9'
 printf '%s\n' "$keybinds" | grep -Fqx 'Super + /	Keybinds cheatsheet'
 printf '%s\n' "$keybinds" | grep -Fqx 'Volume Up	Volume up'
-printf '%s\n' "$keybinds" | grep -Fqx 'Super Ctrl + l	Lock the screen'
+printf '%s\n' "$keybinds" | grep -Fqx 'Super Ctrl + L	Lock the screen'
 printf '%s\n' "$keybinds" | grep -Eq 'XF86|slash|comma' && exit 1
 # #293: plain words in the keybind viewer, not dwm's internal names.
-printf '%s\n' "$keybinds" | grep -Fqx 'Super Shift + h	Taller window in stack'
+printf '%s\n' "$keybinds" | grep -Fqx 'Super Shift + H	Taller window in stack'
 printf '%s\n' "$keybinds" | grep -Eiq 'cfact|master' && exit 1
 # Super+W says Looking Glass is missing rather than failing silently.
 looking_glass=$(sed -n 's/^.*key="w", *desc="Looking Glass (VM)", *func="spawn", *cmd="\(.*\)" },$/\1/p' "$repo/config/hotkeys.toml")

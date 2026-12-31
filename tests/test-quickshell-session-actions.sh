@@ -249,6 +249,17 @@ export DWM_SESSION_TEST_LOCK_SUCCESS=1
 unset DWM_SESSION_TEST_LOCK_SUCCESS
 expect_failure_without_success 1 run_helper session-action lock
 grep -Fq 'no usable screen locker found' "$work/action.err"
+# From a key: dwm-lock's own notice is the only one.
+: >"$work/notify.log"
+cat >"$work/bin/notify-send" <<SH
+#!/bin/sh
+printf '%s\\n' "\$*" >>"$work/notify.log"
+SH
+chmod +x "$work/bin/notify-send"
+expect_failure_without_success 1 run_helper session-action lock --notify
+grep -Fq 'Screen not locked' "$work/notify.log"
+[ "$(wc -l <"$work/notify.log")" = 1 ]
+rm "$work/bin/notify-send"
 
 start_dwm_fixture target
 target_pid=$fixture_pid

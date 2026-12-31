@@ -347,7 +347,7 @@ keybinds() {
 		# What is printed on the key, for the names X gives some of them.
 		function key_name(key) {
 			if (key in names) return names[key]
-			return key
+			return key ~ /^[a-z]$/ ? toupper(key) : key
 		}
 
 		BEGIN {
@@ -675,7 +675,11 @@ session-action)
 		session_error=$(session_action "$2" 2>&1 >/dev/null) || session_status=$?
 		[ "$session_status" -eq 0 ] || {
 			printf '%s\n' "$session_error" >&2
-			notify "Could not $2" "$(printf '%s\n' "$session_error" | tail -n 1)"
+			# dwm-lock says on screen itself that it did not lock; only
+			# one that is missing cannot.
+			if [ "$2" != lock ] || [ "$session_status" -eq 127 ]; then
+				notify "Could not $2" "$(printf '%s\n' "$session_error" | tail -n 1)"
+			fi
 		}
 		exit "$session_status"
 	fi

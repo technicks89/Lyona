@@ -142,6 +142,13 @@ cat >"$work/bin/bluetoothctl" <<'SH'
 #!/bin/sh
 set -eu
 
+# A device that does not answer.
+hang() {
+	[ "${DWM_TEST_BT_HANG:-}" = "$1" ] || return 0
+	printf '%s\n' "$$" >"$DWM_TEST_BT_HANG_PID"
+	exec sleep 60
+}
+
 case "$*" in
 show)
 	case "${DWM_TEST_BT_MODE:-on}" in
@@ -189,6 +196,10 @@ devices)
 	printf '%s\n' "$*" >>"$DWM_TEST_BLUETOOTHCTL_LOG"
 	[ -z "${DWM_TEST_BT_PAIR_OUTPUT:-}" ] || printf '%b' "$DWM_TEST_BT_PAIR_OUTPUT"
 	[ "${DWM_TEST_BT_PAIR_FAIL:-0}" != 1 ] || exit 6
+	hang pair
+	;;
+"cancel-pairing AA:BB:CC:DD:EE:02" | "disconnect AA:BB:CC:DD:EE:02")
+	printf '%s\n' "$*" >>"$DWM_TEST_BLUETOOTHCTL_LOG"
 	;;
 "power on" | "power off" | "trust AA:BB:CC:DD:EE:02" | \
 	"disconnect AA:BB:CC:DD:EE:01" | "remove AA:BB:CC:DD:EE:02" | "scan off")
@@ -197,6 +208,7 @@ devices)
 "connect AA:BB:CC:DD:EE:02")
 	printf '%s\n' "$*" >>"$DWM_TEST_BLUETOOTHCTL_LOG"
 	[ "${DWM_TEST_BT_ACTION_FAIL:-0}" != 1 ] || exit 5
+	hang connect
 	;;
 *)
 	printf 'unexpected bluetoothctl call: %s\n' "$*" >&2
@@ -449,6 +461,59 @@ said=$(pair_says '\033[0;94m[agent]\033[0m Passkey: \033[1m012345\033[0m\nFailed
 }
 pair_says 'Request confirmation\n[agent] Confirm passkey 111111 (yes/no): ' | grep -Fq 'bluetoothctl in a terminal'
 pair_says 'Device AA:BB:CC:DD:EE:02 not available\n' | grep -Fqx 'it is no longer in reach; scan again'
+pair_says 'Failed to pair: org.bluez.Error.AlreadyExists\n' | grep -Fqx 'it is paired already; choose Connect'
+pair_says 'Failed to connect: org.bluez.Error.Failed br-connection-profile-unavailable\n' | grep -Fq 'check that PipeWire is running'
+pair_says 'Failed to pair: org.bluez.Error.ConnectionAttemptFailed\n' | grep -Fq 'it did not answer; is it on'
+# One that is not known is shown as it is, not as a guess.
+[ "$(pair_says 'Failed to pair: org.bluez.Error.InProgress\n')" = 'Failed to pair: org.bluez.Error.InProgress' ]
+# A code in a device's name is not one to type; a PIN from the agent is.
+if pair_says '[CHG] Device AA:BB:CC:DD:EE:09 Name: Passkey: 999999\n' | grep -Fq bluetooth-code; then
+	printf 'A device name was taken for a pairing code.\n' >&2
+	exit 1
+fi
+pair_says '[agent] PIN code: 0420\n' | grep -Fqx 'bluetooth-code	0420'
+
+# Cancelled, while it pairs or while it connects: nothing of it is left running,
+# no later step starts, and BlueZ is told to stop.
+for step in pair connect; do
+	: >"$work/bluetoothctl.log"
+	rm -f "$work/hang.pid"
+	DWM_TEST_BT_HANG=$step DWM_TEST_BT_HANG_PID="$work/hang.pid" \
+		DWM_TEST_BLUETOOTHCTL_LOG="$work/bluetoothctl.log" PATH="$work/bin:$PATH" \
+		"$repo/scripts/dwm-quickshell-controls" bluetooth-pair AA:BB:CC:DD:EE:02 \
+		>"$work/cancel.out" 2>&1 &
+	helper=$!
+	i=0
+	until [ -s "$work/hang.pid" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 200 ] || {
+			kill "$helper" 2>/dev/null || :
+			printf 'Pairing never came to its %s step.\n' "$step" >&2
+			exit 1
+		}
+		sleep 0.05
+	done
+	kill -TERM "$helper"
+	status=0
+	wait "$helper" || status=$?
+	[ "$status" -eq 130 ] || {
+		printf 'Cancelled at %s, the helper ended with %s.\n' "$step" "$status" >&2
+		exit 1
+	}
+	i=0
+	while kill -0 "$(cat "$work/hang.pid")" 2>/dev/null; do
+		i=$((i + 1))
+		[ "$i" -lt 60 ] || {
+			kill "$(cat "$work/hang.pid")"
+			printf 'bluetoothctl %s went on after it was cancelled.\n' "$step" >&2
+			exit 1
+		}
+		sleep 0.05
+	done
+	[ "$(tail -n 2 "$work/bluetoothctl.log")" = "$(printf '%s AA:BB:CC:DD:EE:02\n' cancel-pairing disconnect)" ]
+	[ "$step" = connect ] || ! grep -Eq '^(trust|connect) ' "$work/bluetoothctl.log"
+	[ ! -s "$work/cancel.out" ]
+done
 
 if DWM_TEST_BT_ACTION_FAIL=1 DWM_TEST_BLUETOOTHCTL_LOG="$work/bluetoothctl.log" PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-controls" bluetooth-connect AA:BB:CC:DD:EE:02; then

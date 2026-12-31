@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.core
+import "NotificationActions.js" as NotificationActions
 
 pragma ComponentBehavior: Bound
 
@@ -25,6 +26,13 @@ FloatingWindow {
             Quickshell.execDetached(Commands.stateHelperCommand("focus-shell",
                 [Quickshell.processId.toString(), root.title]));
         }
+    }
+
+    // Left open past midnight, the entries of the day before get their date.
+    SystemClock {
+        id: today
+        enabled: root.visible
+        precision: SystemClock.Hours
     }
 
     onVisibleChanged: {
@@ -160,7 +168,7 @@ FloatingWindow {
 
                                     Text {
                                         textFormat: Text.PlainText
-                                        text: Qt.formatTime(new Date(historyEntry.modelData.timestamp || Date.now()), "hh:mm")
+                                        text: NotificationActions.whenShown(historyEntry.modelData.timestamp || Date.now(), today.date)
                                         color: Theme.menuMutedText
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.smallFontSize

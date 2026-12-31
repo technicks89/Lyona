@@ -78,4 +78,12 @@ TestCase {
         const buttons = NotificationActions.buttons([action("x", "y".repeat(100))]);
         compare(buttons[0].text.length, NotificationActions.MAX_TEXT);
     }
+
+    // The history: a time alone would pass yesterday's for today's.
+    function test_when_shown() {
+        const now = new Date(2026, 11, 31, 0, 5);
+        compare(NotificationActions.whenShown(new Date(2026, 11, 31, 0, 1).getTime(), now), "00:01");
+        compare(NotificationActions.whenShown(new Date(2026, 11, 30, 23, 59).getTime(), now),
+            Qt.formatDate(new Date(2026, 11, 30), "d MMM") + " 23:59");
+    }
 }

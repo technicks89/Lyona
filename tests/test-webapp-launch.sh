@@ -175,6 +175,15 @@ if DWM_TEST_OPEN_FAIL=1 DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp ht
 	fail 'webapp-launch reported success although nothing opened the page'
 fi
 assert_contains "$work/notify.log" 'No browser could open the page https://none.example'
+DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp HTTPS://Upper.example/Path
+assert_line "$work/open.log" 'HTTPS://Upper.example/Path'
+# Only a web page goes to the default browser: xdg-open would start any program
+# for another kind of address.
+if DWM_TEST_BROWSER_DESKTOP=librewolf.desktop run_webapp file:///home/user/page.html 2>"$work/file.err"; then
+	fail 'webapp-launch reported success for an address nothing opened'
+fi
+assert_contains "$work/notify.log" 'No browser could open the page file:///home/user/page.html'
+if grep -Fq 'file:' "$work/open.log"; then fail 'webapp-launch gave a file to xdg-open'; fi
 mv "$work/helium.aside" "$apps/helium.desktop"
 
 if run_webapp 2>"$work/missing.err"; then
@@ -206,6 +215,10 @@ check_exec() { # URL EXPECTED-EXEC
 	[ "$actual" = "$2" ] || fail "webapp-create wrote Exec=$actual for $1, expected Exec=$2"
 }
 check_exec 'https://example.com/' 'launcher-x https://example.com/'
+# Without a browser of its own, it starts with the launcher Lyona has.
+HOME=$create_home "$repo/scripts/webapp-create" create 'Default Test' https://example.com/ '' >/dev/null
+assert_line "$create_home/.local/share/applications/default-test.desktop" 'Exec=webapp-launch https://example.com/'
+[ -x "$repo/scripts/webapp-launch" ] || fail 'there is no webapp-launch'
 check_exec 'https://example.com/?a=1&b=2' 'launcher-x "https://example.com/?a=1&b=2"'
 # shellcheck disable=SC2016 # literal $ and backquote, the characters under test
 check_exec 'https://e.com/$x"y`z' 'launcher-x "https://e.com/\\$x\\"y\\`z"'

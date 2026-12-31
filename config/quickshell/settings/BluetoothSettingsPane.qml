@@ -42,22 +42,35 @@ ColumnLayout {
         }
     }
 
-    UiText {
+    RowLayout {
         Layout.fillWidth: true
         visible: root.bluetoothModel.message.length > 0
-        text: root.bluetoothModel.message
-        color: root.bluetoothModel.providerState === "failure" || root.bluetoothModel.actionFailed
-            ? Theme.danger : Theme.menuMutedText
-        wrapMode: Text.WordWrap
+
+        UiText {
+            Layout.fillWidth: true
+            text: root.bluetoothModel.message
+            color: root.bluetoothModel.providerState === "failure" || root.bluetoothModel.actionFailed
+                ? Theme.danger : Theme.menuMutedText
+            wrapMode: Text.WordWrap
+        }
+
+        ShellButton {
+            // One of the rows Up and Down go through (MenuFocus.js).
+            readonly property bool menuItem: true
+            visible: root.bluetoothModel.canCancel
+            label: "Cancel"
+            accessibleDescription: "Stop pairing with the device"
+            onActivated: root.bluetoothModel.cancelPairing()
+        }
     }
 
     SectionLabel { label: "Known and discovered devices" }
 
-    ListView {
+    MenuList {
         id: deviceList
+        rowKey: "address"
         Layout.fillWidth: true
         Layout.fillHeight: true
-        clip: true
         spacing: Theme.spacingSm
         model: root.bluetoothModel.devices
 
@@ -108,6 +121,8 @@ ColumnLayout {
                 }
 
                 ShellButton {
+                    // One of the rows Up and Down go through (MenuFocus.js).
+                    readonly property bool menuItem: true
                     label: !deviceRow.modelData.paired ? "Pair"
                         : !deviceRow.modelData.trusted ? "Trust"
                         : deviceRow.modelData.connected ? "Disconnect" : "Connect"

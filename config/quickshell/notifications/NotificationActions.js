@@ -41,3 +41,10 @@ function fitPopups(candidates, maxVisible) {
     }
     return { "kept": kept, "overflow": overflow };
 }
+
+// When a notification came, as the history shows it: the time, with the date
+// unless it was today.
+function whenShown(timestamp, now) {
+    var when = new Date(timestamp);
+    return Qt.formatDateTime(when, when.toDateString() === now.toDateString() ? "hh:mm" : "d MMM hh:mm");
+}

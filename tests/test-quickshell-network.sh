@@ -161,13 +161,20 @@ case "$*" in
 "-t -f TIMESTAMP,TYPE,UUID connection show")
 	printf '1700000000:802-11-wireless:uuid-old\n0:802-3-ethernet:uuid-wired\n1800000000:802-11-wireless:uuid-new\n1900000000:802-11-wireless:uuid-other\n'
 	;;
-"-g connection.interface-name connection show uuid "*)
-	[ "${DWM_TEST_NMCLI_MODE:-}" != other-adapter ] || printf 'wlan7\n'
+"-g connection.uuid,connection.interface-name,802-11-wireless.ssid connection show uuid uuid-other uuid uuid-new uuid uuid-old")
+	printf 'read-profiles\n' >>"$DWM_TEST_NMCLI_LOG"
+	printf 'uuid-other\n\nSomewhere else\n\n'
+	[ "${DWM_TEST_NMCLI_MODE:-}" != unread ] || exit 10
+	adapter=
+	[ "${DWM_TEST_NMCLI_MODE:-}" != other-adapter ] || adapter=wlan7
+	printf 'uuid-new\n%s\n%s\n\n' "$adapter" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
+	printf 'uuid-old\n%s\n%s\n' "$adapter" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
 	;;
-"-g 802-11-wireless.ssid connection show uuid uuid-other") printf 'Somewhere else\n' ;;
-"-g 802-11-wireless.ssid connection show uuid "*)
-	[ "${DWM_TEST_NMCLI_MODE:-}" != unread ] || exit 8
-	printf '%s\n' "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}"
+"-g connection.interface-name,802-11-wireless.ssid connection show uuid uuid-wifi") printf 'wlan7\nCafe:WiFi\n' ;;
+"-g connection.interface-name,802-11-wireless.ssid connection show uuid uuid-vpn") printf '\n' ;;
+"connection up uuid uuid-vpn")
+	printf 'Error: Connection activation failed: The VPN service failed to start.\n' >&2
+	exit 4
 	;;
 "connection up uuid uuid-new ifname wlan0")
 	printf 'connect-saved uuid-new\n' >>"$DWM_TEST_NMCLI_LOG"
@@ -181,6 +188,14 @@ case "$*" in
 		printf 'Error: Connection activation failed: Secrets were required, but not provided.\n' >&2
 		exit 4
 		;;
+	saved-no-address)
+		printf 'Error: Connection activation failed: IP configuration could not be reserved (no available address, timeout, etc.)\n' >&2
+		exit 4
+		;;
+	saved-not-there)
+		printf 'Error: Connection activation failed: The Wi-Fi network could not be found\n' >&2
+		exit 4
+		;;
 	saved-gone)
 		printf "Error: Connection activation failed: No network with SSID '%s' found.\n" "${DWM_TEST_NMCLI_SSID:-Cafe:WiFi}" >&2
 		exit 4
@@ -189,6 +204,10 @@ case "$*" in
 	;;
 "connection up uuid uuid-wifi")
 	printf 'connect uuid-wifi\n' >>"$DWM_TEST_NMCLI_LOG"
+	[ "${DWM_TEST_NMCLI_MODE:-}" != saved-secret ] || {
+		printf 'Error: Connection activation failed: Secrets were required, but not provided.\n' >&2
+		exit 4
+	}
 	;;
 "device disconnect enp6s0")
 	printf 'disconnect enp6s0\n' >>"$DWM_TEST_NMCLI_LOG"
@@ -314,6 +333,12 @@ connect_saved() { # MODE SSID: the status, the helper's stderr in saved.err
 }
 [ "$(connect_saved '' Cafe:WiFi)" = 0 ]
 grep -Fqx 'connect-saved uuid-new' "$work/nmcli.log"
+# However many are saved, they are read in one call.
+[ "$(grep -c '^read-profiles$' "$work/nmcli.log")" = 1 ]
+[ "$(connect_saved saved-no-address Cafe:WiFi)" = 4 ]
+grep -Fqx 'joined Cafe:WiFi, but it gave this computer no address' "$work/saved.err"
+[ "$(connect_saved saved-not-there Cafe:WiFi)" = 4 ]
+grep -Fqx 'no network named Cafe:WiFi answered' "$work/saved.err"
 [ "$(connect_saved '' 'Never seen')" = 20 ]
 [ "$(connect_saved saved-secret Cafe:WiFi)" = 21 ]
 grep -Fqx 'wrong password, or the network asked for one it did not get' "$work/saved.err"
@@ -326,6 +351,10 @@ export DWM_TEST_NMCLI_SSID='password cafe'
 grep -Fqx 'no network named password cafe answered' "$work/saved.err"
 export DWM_TEST_NMCLI_SSID=password
 [ "$(connect_saved saved-secret password)" = 21 ]
+# Names that are the same number are not the same name.
+export DWM_TEST_NMCLI_SSID=01
+[ "$(connect_saved '' 1)" = 20 ]
+[ "$(connect_saved '' 01)" = 0 ]
 unset DWM_TEST_NMCLI_SSID
 # A profile bound to another adapter is none for this one, and profiles that
 # cannot be read are an error, not a missing password.
@@ -497,6 +526,20 @@ DWM_TEST_NMCLI_LOG="$work/nmcli.log" \
 	PATH="$work/bin:$PATH" \
 	"$repo/scripts/dwm-quickshell-network" connect uuid-wifi
 grep -Fqx "connect uuid-wifi" "$work/nmcli.log"
+# One whose password was refused says so, and names its network; a profile that
+# is not Wi-Fi fails with nmcli's own reason.
+connect_status=0
+DWM_TEST_NMCLI_MODE=saved-secret DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
+	"$repo/scripts/dwm-quickshell-network" connect uuid-wifi >"$work/connect.out" 2>"$work/connect.err" || connect_status=$?
+[ "$connect_status" = 21 ]
+grep -Fqx 'network	wlan7	Cafe:WiFi' "$work/connect.out"
+[ "$(sed -n 1p "$work/connect.err")" = 'wrong password, or the network asked for one it did not get' ]
+connect_status=0
+DWM_TEST_NMCLI_LOG="$work/nmcli.log" PATH="$work/bin:$PATH" \
+	"$repo/scripts/dwm-quickshell-network" connect uuid-vpn >"$work/connect.out" 2>"$work/connect.err" || connect_status=$?
+[ "$connect_status" = 4 ]
+[ ! -s "$work/connect.out" ]
+grep -Fqx 'Error: Connection activation failed: The VPN service failed to start.' "$work/connect.err"
 
 : >"$work/nmcli.log"
 DWM_TEST_NMCLI_LOG="$work/nmcli.log" \

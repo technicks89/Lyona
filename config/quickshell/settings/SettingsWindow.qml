@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.core
+import "../core/MenuFocus.js" as MenuFocus
 
 pragma ComponentBehavior: Bound
 
@@ -75,6 +76,8 @@ FloatingWindow {
         margin: Theme.largeSurfaceMargin
 
         Item {
+            id: content
+
             anchors.fill: parent
             focus: true
 
@@ -82,8 +85,14 @@ FloatingWindow {
                 if (event.key === Qt.Key_Escape) {
                     root.settingsModel.close();
                     event.accepted = true;
+                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                    // The rows of the open section, where it has any.
+                    event.accepted = MenuFocus.step(content.Window.activeFocusItem || content,
+                        event.key === Qt.Key_Down);
                 }
             }
+
+            Window.onActiveFocusItemChanged: Qt.callLater(MenuFocus.keep, content)
 
             ColumnLayout {
                 anchors.fill: parent

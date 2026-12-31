@@ -24,6 +24,8 @@ Scope {
     // put another one in its place, and why it asks again.
     property var wifiPromptNetwork: null
     property string wifiPromptMessage: ""
+    // The prompt was opened, or asks again: its field takes the keyboard.
+    signal wifiPasswordAsked
     // The network an action joins, or null for any other action.
     property var actionNetwork: null
     property int selectedIndex: 0
@@ -118,8 +120,8 @@ Scope {
         root.wifiPasswordPromptOrigin = "";
         root.wifiPromptNetwork = null;
         root.wifiPromptMessage = "";
-        root.message = "";
-        root.wifiPassword = "";
+        if (!actionProcess.running) root.message = "";
+        root.forgetTypedPassword();
         root.stopUnownedWork("panel");
     }
 
@@ -135,12 +137,22 @@ Scope {
         root.wifiPasswordPromptOrigin = "";
         root.wifiPromptNetwork = null;
         root.wifiPromptMessage = "";
-        root.wifiPassword = "";
+        root.forgetTypedPassword();
         root.stopUnownedWork("settings");
     }
 
+    // Not one an action is about to read.
+    function forgetTypedPassword() {
+        if (!root.actionUsesPasswordStdin) root.wifiPassword = "";
+    }
+
+    // Closing the window leaves an action to finish: only a failure is said,
+    // as a notification.
+    function notify(title, text) {
+        Quickshell.execDetached(["notify-send", "-a", "lyona", "-i", "network-wireless", "--", title, text]);
+    }
+
     function stopUnownedWork(origin) {
-        if (root.actionOrigin === origin && actionProcess.running) actionProcess.running = false;
         if (root.snapshotOrigin === origin && snapshotProcess.running) snapshotProcess.running = false;
     }
 
@@ -390,6 +402,7 @@ Scope {
         root.wifiPasswordPromptVisible = true;
         root.wifiPasswordPromptOrigin = origin || "panel";
         root.message = "";
+        root.wifiPasswordAsked();
     }
 
     function cancelWifiPasswordPrompt() {
@@ -497,9 +510,14 @@ Scope {
 
     // How an action ended (#629). A network that was not joined asks for its
     // password again, with the reason; the rest is a message. The helper's
-    // first line is the plain reason.
-    function finishAction(exitCode, error) {
-        const network = root.actionNetwork;
+    // first line is the plain reason. A saved profile whose password was refused
+    // names its adapter, if it is bound to one, and its network in the output.
+    function finishAction(exitCode, error, output) {
+        const named = exitCode === 21 && root.actionNetwork === null ? output.split("\n")
+            .map(line => line.split("\t")).find(fields => fields[0] === "network") : undefined;
+        const network = named ? root.wifiNetworks.find(row => row.ssid === named.slice(2).join("\t")
+            && (named[1].length === 0 || row.device === named[1])) || null
+            : root.actionNetwork;
         const origin = root.actionOrigin;
         const label = root.actionLabel;
         const watched = origin === "settings" ? root.settingsVisible : root.visible;
@@ -513,8 +531,9 @@ Scope {
         root.actionLabel = "";
         root.wifiPassword = "";
         root.message = "";
-        // Closing the window it was started from stops it: nothing to report.
         root.actionFailed = exitCode !== 0 && watched;
+        if (exitCode !== 0 && !watched)
+            root.notify(label, exitCode === 20 ? "It needs a password: choose it again to type one." : reason);
         if (root.actionFailed) {
             if (askAgain) root.askWifiPassword(network, origin, exitCode === 20 ? "" : reason);
             else root.message = label + (reason.length > 0 ? ": " + reason : "");
@@ -574,12 +593,13 @@ Scope {
             }
         }
 
+        stdout: StdioCollector { id: actionOutput }
         stderr: StdioCollector { id: actionError }
-        onExited: exitCode => root.finishAction(exitCode, actionError.text.trim())
+        onExited: exitCode => root.finishAction(exitCode, actionError.text.trim(), actionOutput.text)
         // A helper that could not be started never exits.
         onRunningChanged: if (!running) Qt.callLater(function() {
             if (root.actionLabel.length > 0 && !actionProcess.running)
-                root.finishAction(127, "dwm-quickshell-network could not be started");
+                root.finishAction(127, "dwm-quickshell-network could not be started", "");
         })
     }
 

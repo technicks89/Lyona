@@ -57,6 +57,8 @@ Rectangle {
         }
 
         ShellButton {
+            // One of the rows Up and Down go through (MenuFocus.js).
+            readonly property bool menuItem: true
             Layout.preferredHeight: Theme.chipHeight
             label: root.active ? "Disconnect" : "Connect"
             enabled: root.actionsEnabled

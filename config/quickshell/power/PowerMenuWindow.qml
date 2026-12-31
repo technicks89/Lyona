@@ -63,7 +63,13 @@ ClickAwayPopup {
                     root.powerMenuModel.close(root.actionOrigin);
                 }
                 event.accepted = true;
-            } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up) && !root.ownsConfirmation) {
+            } else if (root.ownsConfirmation) {
+                // Any arrow goes between the two buttons, to the one that way.
+                if (event.key === Qt.Key_Left || event.key === Qt.Key_Up) cancelButton.forceActiveFocus();
+                else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) confirmButton.forceActiveFocus();
+                else return;
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                 MenuFocus.step(powerCard.Window.activeFocusItem || powerCard, event.key === Qt.Key_Down);
                 event.accepted = true;
             }
@@ -157,6 +163,7 @@ ClickAwayPopup {
                     }
 
                     ShellButton {
+                        id: confirmButton
                         Layout.fillWidth: true
                         label: root.powerMenuModel.busy ? "Requesting..." : "Confirm"
                         enabled: !root.powerMenuModel.busy
