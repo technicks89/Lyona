@@ -1019,6 +1019,7 @@ ShellRoot {
         controlCenterModel: controlCenterModel
         dwmState: dwmState
         launcherModel: launcherModel
+        notificationModel: notificationModel
         panelWindow: root.activePanelWindow
         powerMenuModel: powerMenuModel
         powerModel: powerModel

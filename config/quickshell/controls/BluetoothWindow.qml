@@ -48,8 +48,8 @@ ClickAwayPopup {
                 subtitle: root.bluetoothModel.statusText
 
                 ShellButton {
-                    label: "Scan"
-                    enabled: root.bluetoothModel.powered && root.bluetoothModel.actionsAvailable
+                    label: root.bluetoothModel.scanning ? "Scanning..." : "Scan"
+                    enabled: !root.bluetoothModel.scanning && root.bluetoothModel.powered && root.bluetoothModel.actionsAvailable
                         && !root.bluetoothModel.busy
                     onActivated: root.bluetoothModel.refresh(true)
                 }
@@ -68,8 +68,8 @@ ClickAwayPopup {
                 Layout.fillWidth: true
                 visible: root.bluetoothModel.message.length > 0
                 text: root.bluetoothModel.message
-                color: Theme.menuMutedText
-                elide: Text.ElideRight
+                color: root.bluetoothModel.actionFailed ? Theme.danger : Theme.menuMutedText
+                wrapMode: Text.WordWrap
             }
 
             PanelSeparator {}
@@ -138,7 +138,8 @@ ClickAwayPopup {
             UiText {
                 Layout.fillWidth: true
                 visible: root.bluetoothModel.devices.length === 0
-                text: root.bluetoothModel.powered ? "No Bluetooth devices found" : "Turn Bluetooth on to scan"
+                text: root.bluetoothModel.scanning ? "Looking for devices..."
+                    : root.bluetoothModel.powered ? "No Bluetooth devices found" : "Turn Bluetooth on to scan"
                 color: Theme.menuMutedText
                 wrapMode: Text.WordWrap
             }

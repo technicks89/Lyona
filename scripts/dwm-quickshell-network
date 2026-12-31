@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|status|devices|connections|wifi-scan [--rescan yes|no] [ifname]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid>|disconnect <device>|forget <uuid>|monitor|editor" >&2
+	printf '%s\n' "usage: dwm-quickshell-network snapshot [--wifi yes|no] [--rescan yes|no]|status|devices|connections|wifi-scan [--rescan yes|no] [ifname]|wifi-connect <ifname> <bssid> <ssid> [--password-stdin <security>]|wifi-connect-hidden <ifname> <ssid> open|wpa-psk|sae [--password-stdin]|connect <uuid>|connect-saved <ifname> <ssid>|disconnect <device>|forget <uuid>|monitor|editor" >&2
 	exit 2
 }
 
@@ -93,7 +93,7 @@ connections() {
 		return 1
 	fi
 	awk -F '\t' -v OFS='\t' '
-			NR == FNR {
+			FILENAME == ARGV[1] {
 				active[$2] = 1
 				device[$2] = $4
 				next
@@ -235,22 +235,61 @@ wifi_connect() {
 		set -- "$@" connection.uuid "$connection_uuid"
 		run_bounded 90 nmcli "$@" >/dev/null
 
-		if run_bounded 90 nmcli connection up uuid "$connection_uuid" ifname "$ifname" ap "$bssid" \
-			passwd-file "$password_file"; then
+		if output=$(run_bounded 90 nmcli connection up uuid "$connection_uuid" ifname "$ifname" ap "$bssid" \
+			passwd-file "$password_file" 2>&1); then
 			trap - HUP INT TERM
 			connection_uuid=
 			return 0
 		else
 			status=$?
 		fi
+		wifi_failure "$ssid" "$output"
 
 		nmcli connection delete uuid "$connection_uuid" >/dev/null 2>&1 || :
 		connection_uuid=
 		return "$status"
 	else
 		# No "bssid": nmcli would save it in the new profile (#484).
-		run_bounded 90 nmcli device wifi connect "$ssid" ifname "$ifname"
+		output=$(run_bounded 90 nmcli device wifi connect "$ssid" ifname "$ifname" 2>&1) || {
+			status=$?
+			wifi_failure "$ssid" "$output"
+			return "$status"
+		}
 	fi
+}
+
+# Why SSID was not joined, on stderr: a plain reason, then nmcli's own text.
+wifi_failure() {
+	case $2 in
+	*[Ss]ecrets* | *password* | *802-1x* | *psk*) printf '%s\n' "wrong password, or the network asked for one it did not get" >&2 ;;
+	*[Nn]o\ network\ with\ SSID* | *not\ found* | *[Tt]imeout* | *timed\ out*) printf '%s\n' "no network named $1 answered" >&2 ;;
+	esac
+	printf '%s\n' "$2" | tail -n 3 >&2
+}
+
+# connect-saved IFNAME SSID: joins a network with the profile saved for it
+# (#629), the one used last when there are several, as after a password changed.
+# Exit 20: no profile is saved for it. Exit 21: its password was refused.
+connect_saved() {
+	need_nmcli
+	[ "$#" -eq 2 ] || usage
+	saved=
+	for uuid in $(nmcli -t -f TIMESTAMP,TYPE,UUID connection show |
+		sort -t : -k 1,1nr | awk -F : '$2 == "802-11-wireless" || $2 == "wifi" { print $3 }'); do
+		if [ "$(nmcli --escape no -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null)" = "$2" ]; then
+			saved=$uuid
+			break
+		fi
+	done
+	[ -n "$saved" ] || exit 20
+	output=$(run_bounded 90 nmcli connection up uuid "$saved" ifname "$1" 2>&1) || {
+		status=$?
+		wifi_failure "$2" "$output"
+		case $output in
+		*[Ss]ecrets* | *password* | *psk*) exit 21 ;;
+		esac
+		return "$status"
+	}
 }
 
 # A hidden network (#471, upstream dwm-titus #379): a profile with
@@ -367,12 +406,7 @@ wifi_connect_hidden() {
 	else
 		status=$?
 	fi
-	# A plain reason; nmcli's own text follows.
-	case $output in
-	*[Ss]ecrets* | *password* | *802-1x* | *psk*) printf '%s\n' "wrong password, or the network asked for one it did not get" >&2 ;;
-	*[Nn]o\ network\ with\ SSID* | *not\ found* | *[Tt]imeout* | *timed\ out*) printf '%s\n' "no network named $ssid answered" >&2 ;;
-	esac
-	printf '%s\n' "$output" | tail -n 3 >&2
+	wifi_failure "$ssid" "$output"
 	# Kept when the delete fails, so the EXIT trap tries again, and named, so
 	# the profile can be removed once NetworkManager answers again.
 	if nmcli connection delete uuid "$connection_uuid" >/dev/null 2>&1; then
@@ -501,6 +535,9 @@ wifi-connect)
 	;;
 wifi-connect-hidden)
 	wifi_connect_hidden "$@"
+	;;
+connect-saved)
+	connect_saved "$@"
 	;;
 connect)
 	connect_uuid "$@"

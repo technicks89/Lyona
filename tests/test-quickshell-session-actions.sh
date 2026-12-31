@@ -227,7 +227,19 @@ done
 export DWM_SESSION_TEST_SYSTEMCTL_STATUS=1
 expect_failure_without_success 1 run_helper session-action suspend
 grep -Fq 'denied or could not be accepted' "$work/action.err"
+# #629: from a key, the failure is also a notification.
+cat >"$work/bin/notify-send" <<SH
+#!/bin/sh
+printf '%s\\n' "\$*" >>"$work/notify.log"
+SH
+chmod +x "$work/bin/notify-send"
+expect_failure_without_success 1 run_helper session-action suspend --notify
+grep -Fq 'Could not suspend suspend request was denied or could not be accepted' "$work/notify.log"
 unset DWM_SESSION_TEST_SYSTEMCTL_STATUS
+: >"$work/notify.log"
+run_helper session-action suspend --notify
+[ ! -s "$work/notify.log" ]
+rm "$work/bin/notify-send"
 expect_failure_without_success 2 run_helper session-action unknown
 expect_failure_without_success 2 run_helper session-action
 expect_failure_without_success 2 run_helper session-action lock extra

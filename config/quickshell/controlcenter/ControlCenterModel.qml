@@ -36,6 +36,8 @@ Scope {
     property string pendingAction: ""
     property bool actionSucceeded: false
     property string actionError: ""
+    // How the last theme change ended, shown once the list has been read again.
+    property string themeResult: ""
     property var powerModel: null
     property var infoRows: []
     property var themeRows: []
@@ -229,6 +231,7 @@ Scope {
 
         root.busy = true;
         root.message = "Applying " + name + "...";
+        root.themeResult = "";
         themeSetProcess.command = Commands.controlCenterHelperCommand("theme-set", [name]);
         themeSetProcess.running = true;
     }
@@ -256,7 +259,8 @@ Scope {
         stdout: StdioCollector {
             onStreamFinished: {
                 root.themeRows = root.parseRows(this.text, ["status", "name"]);
-                root.message = root.themeRows.length + " themes";
+                root.message = root.themeResult.length > 0 ? root.themeResult : root.themeRows.length + " themes";
+                root.themeResult = "";
             }
         }
     }
@@ -324,11 +328,17 @@ Scope {
         command: ["sh", "-c", "exit 0"]
         running: false
 
+        stderr: StdioCollector { id: themeError }
+        onExited: exitCode => {
+            const reason = themeError.text.trim().split("\n")[0].slice(0, 256);
+            root.themeResult = exitCode === 0 ? "Theme applied"
+                : "The theme was not changed" + (reason.length > 0 ? ": " + reason : "");
+        }
         onRunningChanged: {
             if (!running && root.busy) {
                 root.busy = false;
-                root.message = "Theme applied";
-                root.openAppearance();
+                if (root.themeResult.length === 0) root.themeResult = "The theme was not changed";
+                if (root.page === "appearance") root.openAppearance();
             }
         }
     }

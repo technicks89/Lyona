@@ -61,17 +61,16 @@ ClickAwayPopup {
                 Layout.fillWidth: true
                 // Unavailable too when the text names the missing service (#292).
                 iconText: root.networkModel.providerState === "unavailable"
-                    || root.networkModel.statusText.indexOf("offline") >= 0
-                    || root.networkModel.statusText.indexOf("unavailable") >= 0 ? "󰤭" : "󰤨"
+                    || root.networkModel.linkState !== "connected" ? "󰤭" : "󰤨"
                 iconColor: root.networkModel.providerState === "unavailable"
-                    || root.networkModel.statusText.indexOf("unavailable") >= 0
+                    || root.networkModel.linkState === "unavailable"
                     ? Theme.menuMutedText : Theme.popupText
                 title: "Network"
                 subtitle: root.networkModel.statusText
 
                 ShellButton {
-                    label: "Scan"
-                    enabled: !root.networkModel.busy
+                    label: root.networkModel.scanning ? "Scanning..." : "Scan"
+                    enabled: !root.networkModel.busy && !root.networkModel.scanning
                     onActivated: root.networkModel.refresh(true)
                 }
             }
@@ -81,9 +80,11 @@ ClickAwayPopup {
                 Layout.fillWidth: true
                 visible: root.networkModel.message.length > 0
                 text: root.networkModel.message
-                color: Theme.textMuted
+                color: root.networkModel.actionFailed ? Theme.danger : Theme.textMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.smallFontSize
+                wrapMode: Text.WordWrap
+                maximumLineCount: 3
                 elide: Text.ElideRight
             }
 
@@ -154,7 +155,7 @@ ClickAwayPopup {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: root.networkModel.wifiNetworks.length === 0
-                text: "No visible Wi-Fi networks"
+                text: root.networkModel.scanning ? "Looking for Wi-Fi networks..." : "No visible Wi-Fi networks"
                 color: Theme.textMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.smallFontSize
@@ -288,7 +289,7 @@ ClickAwayPopup {
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: {
-                                const network = root.networkModel.selectedWifiNetwork();
+                                const network = root.networkModel.wifiPromptNetwork;
                                 return network ? "Connect to " + network.ssid : "Connect to Wi-Fi";
                             }
                             color: Theme.textStrong
@@ -301,8 +302,10 @@ ClickAwayPopup {
                         Text {
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
-                            text: "Enter the network password."
-                            color: Theme.textMuted
+                            text: root.networkModel.wifiPromptMessage.length > 0
+                                ? "Not connected: " + root.networkModel.wifiPromptMessage + "."
+                                : "Enter the network password."
+                            color: root.networkModel.wifiPromptMessage.length > 0 ? Theme.danger : Theme.textMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.smallFontSize
                             wrapMode: Text.WordWrap

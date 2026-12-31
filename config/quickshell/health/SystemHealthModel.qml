@@ -22,6 +22,9 @@ Scope {
     property string repairError: ""
     property var rows: []
     property var pendingRepair: null
+    // The row the running repair is for, and what the helper says it did.
+    property var runningRepair: null
+    property string repairSummary: ""
     property var targetScreen: null
 
     readonly property bool busy: root.userRunning || root.systemRunning || root.repairRunning || root.shareRunning
@@ -100,6 +103,25 @@ Scope {
         root.systemRunning = true;
         userScanProcess.running = true;
         systemScanProcess.running = true;
+    }
+
+    // After a repair (#629): what it did stays on screen, and the user's own
+    // checks run again. The administrator's would ask for the password once
+    // more, so those wait for Refresh, and the repaired row says so.
+    function finishRepair() {
+        const row = root.runningRepair;
+        root.runningRepair = null;
+        const plain = root.repairSummary.length > 0 && root.repairSummary !== row.repairId + " completed"
+            ? root.repairSummary
+            : row.repairLabel + (row.repairId === "install-dependencies" ? ": opened in a terminal" : ": done");
+        const system = row.privilege === "system";
+        root.repairMessage = plain + (system ? ". Choose Refresh to run the administrator checks again." : "");
+        if (system) {
+            root.upsertRecord(Object.assign({}, row, { "status": "info", "repairId": "", "repairLabel": "",
+                "summary": "Repaired. Choose Refresh to check it again." }));
+        }
+        root.userRunning = true;
+        userScanProcess.running = true;
     }
 
     function ingestLine(data) {
@@ -315,6 +337,8 @@ Scope {
         root.pendingRepair = null;
         root.repairRunning = true;
         root.repairSucceeded = false;
+        root.runningRepair = row;
+        root.repairSummary = "";
         root.repairMessage = "Running " + row.repairLabel + "...";
         root.repairError = "";
         repairProcess.command = Commands.systemHealthHelperCommand(
@@ -404,8 +428,7 @@ Scope {
             if (!running && root.repairRunning) {
                 root.repairRunning = false;
                 if (root.repairSucceeded) {
-                    root.repairMessage = "Repair completed; rescanning...";
-                    Qt.callLater(root.refresh);
+                    Qt.callLater(root.finishRepair);
                 } else {
                     root.repairMessage = root.repairError.length > 0 ? root.repairError : "Repair failed";
                 }
@@ -416,6 +439,7 @@ Scope {
             onRead: function(data) {
                 if (data.indexOf("repair\t") === 0) {
                     root.repairSucceeded = true;
+                    root.repairSummary = data.split("\t")[5] || "";
                 }
             }
         }

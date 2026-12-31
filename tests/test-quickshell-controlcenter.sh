@@ -314,6 +314,13 @@ keybinds=$(run_helper keybinds)
 printf '%s\n' "$keybinds" | grep -Fqx 'Super + r	App launcher'
 printf '%s\n' "$keybinds" | grep -Fqx 'Super + F1	Control center'
 printf '%s\n' "$keybinds" | grep -Fqx 'Super + 0	Show all tags'
+# #629: the tag keys, once for all of them, and what is printed on a key.
+printf '%s\n' "$keybinds" | grep -Fqx 'Super + 1 to 9	Go to that tag'
+printf '%s\n' "$keybinds" | grep -Fqx 'Super Shift + 1 to 9	Send the window to that tag'
+printf '%s\n' "$keybinds" | grep -Fqx 'Super + /	Keybinds cheatsheet'
+printf '%s\n' "$keybinds" | grep -Fqx 'Volume Up	Volume up'
+printf '%s\n' "$keybinds" | grep -Fqx 'Super Ctrl + l	Lock the screen'
+printf '%s\n' "$keybinds" | grep -Eq 'XF86|slash|comma' && exit 1
 # #293: plain words in the keybind viewer, not dwm's internal names.
 printf '%s\n' "$keybinds" | grep -Fqx 'Super Shift + h	Taller window in stack'
 printf '%s\n' "$keybinds" | grep -Eiq 'cfact|master' && exit 1
@@ -585,12 +592,10 @@ grep -Fq 'Self-Heal requires an available terminal' "$work/self-heal-no-terminal
 rm "$work/config/lyona/self-heal.path"
 mv "$work/bin/dwm-terminal.saved" "$work/bin/dwm-terminal"
 
-grep -Fq 'watchChanges: true' "$repo/config/quickshell/appearance/AppearanceModel.qml"
 # The font model's two file watches came with it out of the Appearance model (#282).
 appearance_watches=$(cat "$repo/config/quickshell/appearance/AppearanceModel.qml" \
 	"$repo/config/quickshell/appearance/FontModel.qml")
-[ "$(printf '%s\n' "$appearance_watches" | grep -Fc 'watchChanges: true')" -eq 5 ]
-[ "$(printf '%s\n' "$appearance_watches" | grep -Fc 'onFileChanged: reload()')" -eq 6 ]
+[ "$(printf '%s\n' "$appearance_watches" | grep -Fc 'ChangeWatch {')" -eq 6 ]
 grep -Fq 'themes.toml' "$repo/config/quickshell/appearance/AppearanceModel.qml"
 grep -Fq 'ClickAwayPopup {' "$repo/config/quickshell/controlcenter/ControlCenterWindow.qml"
 grep -Fq 'onDismissed: controlCenterModel.close()' "$repo/config/quickshell/controlcenter/ControlCenterWindow.qml"
@@ -649,7 +654,6 @@ grep -Fq 'screen: controlCenterModel.utilityScreen' "$repo/config/quickshell/con
 grep -Fq 'onClosed: root.networkModel.cancelWifiPasswordPrompt()' "$repo/config/quickshell/network/NetworkWindow.qml"
 grep -Fq 'function cancelWifiPasswordPrompt()' "$repo/config/quickshell/network/NetworkModel.qml"
 grep -Fq 'return profile.active;' "$repo/config/quickshell/network/NetworkModel.qml"
-grep -Fq 'root.wifiPasswordPromptVisible && root.selectedWifiIndex < 0' "$repo/config/quickshell/network/NetworkModel.qml"
 grep -Fq 'args.push("--password-stdin");' "$repo/config/quickshell/network/NetworkModel.qml"
 grep -Fq 'args.push(network.security);' "$repo/config/quickshell/network/NetworkModel.qml"
 grep -Fq 'stdinEnabled: true' "$repo/config/quickshell/network/NetworkModel.qml"

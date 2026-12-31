@@ -31,13 +31,13 @@ ColumnLayout {
     property string preparedAction: ""
     readonly property var tools: [
         {id: "accounts-open", owner: "accounts", label: "Manage accounts", target: "an account-management tool",
-            detail: "No account-management tool is packaged for Arch. See docs/src/settings.md."},
+            detail: "Arch has no tool with a window for this. In a terminal, useradd, usermod and userdel manage accounts."},
         {id: "password-open", owner: "accounts", label: "Change my password", target: "passwd in your terminal (the one Super+X opens)",
             detail: "Enter passwords only in the terminal prompt. Settings never reads your password."},
         {id: "printers-open", owner: "printers", label: "Manage printers", target: "Print Settings (system-config-printer)",
-            detail: "Configure printers and queues in the trusted Arch tool."},
+            detail: "Add and set up printers in Print Settings."},
         {id: "sources-open", owner: "sources", label: "Manage software sources", target: "/etc/pacman.conf",
-            detail: "No interactive repository editor is packaged for Arch. Edit /etc/pacman.conf directly; see docs/src/settings.md."}
+            detail: "Arch has no tool with a window for this. The software sources are listed in /etc/pacman.conf."}
     ]
     Layout.fillWidth: true
     spacing: Theme.spacingMd

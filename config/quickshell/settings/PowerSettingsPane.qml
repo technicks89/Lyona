@@ -132,7 +132,7 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true
             ShellButton {
-                label: root.powerModel.dpmsEnabled ? "Disable DPMS" : "Enable DPMS"
+                label: root.powerModel.dpmsEnabled ? "Turn off screen timeout" : "Turn on screen timeout"
                 enabled: root.powerModel.dpmsAvailable && !root.powerModel.busy
                 onActivated: root.powerModel.setDpms(!root.powerModel.dpmsEnabled, "settings")
             }

@@ -15,9 +15,22 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   file you have changed is kept. Rolling back the first update to this release
   leaves the new files in place, as the older release that runs it does not back
   them up (#627).
+- `Super` + `Ctrl` + `L` locks the screen (#629). It is also added to an
+  existing `hotkeys.toml` that does not use the key.
+- The panel's menus, the power menu, the Control Center and System Health work
+  from the keyboard: Up and Down move, Enter chooses, and a confirmation starts
+  on **Cancel** (#629).
+- The Control Center lists the notification history, and the keybindings window
+  can be searched (#629).
 
 ### Changed
 
+- Opening Settings and logging in do less (#629). Settings asks only for what the
+  open page shows, a login reads the theme and font once instead of several
+  times, the default applications are read in one pass, and System Health and
+  the diagnostics start far fewer processes.
+- The keybindings window names keys as they are printed on the keyboard, and
+  lists the nine tag keys once (#629).
 - An update compiles `lyona-upgrade-all` once, not twice (#627).
 - The `sudo` prompt of an update names what it approves. For a release that is
   older or whose signature was not checked, it always asks for the password
@@ -38,6 +51,23 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- Wi-Fi (#629): a saved network connects with its saved password instead of
+  asking for it again, **Connect** is no longer ignored while the list
+  refreshes, the choice stays on the network you chose, and a failure says why
+  in plain words.
+- Bluetooth (#629): the code to type on a keyboard is shown while it pairs, and
+  a failed pairing or connection says why.
+- Web apps open in the default browser when it cannot show an app window, and
+  a failure is shown instead of nothing happening (#629).
+- `Super` + `Ctrl` + `Shift` + `S` (suspend) shows a notification when it fails
+  (#629).
+- The application launcher hides entries whose `TryExec` program is not
+  installed, and says what to install when nothing can start an entry (#629).
+- System Health keeps the result of a repair on screen and no longer asks for
+  the password again to scan after it (#629).
+- Changing the theme in the Control Center says whether it worked (#629).
+- Live updates in Settings > Appearance are no longer started again and again
+  by its own checks of the theme folders (#629).
 - Settings no longer refuses every update and rollback after one was cut off by
   a crash or a power loss: it says that the update did not finish (#627).
 - `check_on_login=false` is followed: Settings no longer asks for a new release

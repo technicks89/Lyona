@@ -608,6 +608,32 @@ missing_appearance_output=$(PATH="$missing_appearance_bin" XDG_CONFIG_HOME="$wor
 printf '%s\n' "$missing_appearance_output" | grep -Fqx \
 	'capability	appearance	themes	Themes	unavailable	read-only	dwm-settings-appearance	Install the managed appearance provider'
 
+# Settings names the rows it shows, by section or capability, and the provider
+# neither reports nor probes for any other (#629).
+probe_log=$work/shown-probes.log
+shown_bin=$work/shown-bin
+cp -a "$arch_bin" "$shown_bin"
+for probed_tool in xrandr nmcli bluetoothctl pactl wpctl xset xdg-settings xdg-mime \
+	dwm-settings-appearance dwm-settings-theme dwm-settings-toolkit dwm-settings-input; do
+	rm -f "$shown_bin/$probed_tool"
+	# shellcheck disable=SC2016 # the stub's own expansions
+	printf '%s\n' '#!/bin/sh' 'printf "%s\n" "${0##*/}" >>"$DWM_TEST_PROBE_LOG"' 'exit 1' \
+		>"$shown_bin/$probed_tool"
+	chmod +x "$shown_bin/$probed_tool"
+done
+: >"$probe_log"
+shown_output=$(PATH="$shown_bin" XDG_CONFIG_HOME="$work/arch-config" DWM_TEST_PROBE_LOG="$probe_log" \
+	DWM_SETTINGS_OS_RELEASE="$work/arch-os-release" "$provider" discover display-persistence system)
+[ "$(printf '%s\n' "$shown_output" | sed -n '1p')" = "$(printf 'settings-protocol\t1')" ] ||
+	fail 'a discovery of named rows has no protocol line'
+shown_rows=$(printf '%s\n' "$shown_output" | awk -F '\t' '$1 == "capability" { print $3 }' | tr '\n' ' ')
+[ "$shown_rows" = 'display-persistence health authorization package-updates administration updates ' ] ||
+	fail "a discovery of named rows reported: $shown_rows"
+[ ! -s "$probe_log" ] || fail "a discovery of named rows ran: $(tr '\n' ' ' <"$probe_log")"
+if PATH="$shown_bin" "$provider" discover 'not a name' >/dev/null 2>&1; then
+	fail 'discovery accepted a name that is not one'
+fi
+
 # Settings stops discovery with a TERM to the provider alone (#432). Nothing it
 # started may outlive it: not the probe it is waiting on, its timeout, or the
 # command-substitution subshell around them, which keeps the provider's own
@@ -695,7 +721,7 @@ grep -Fq 'managed Quickshell configuration not found' "$work/missing-config.err"
 
 grep -Fq 'target: "settings"' "$repo/config/quickshell/shell.qml"
 grep -Fq 'providerProcess.running = false' "$repo/config/quickshell/settings/SettingsModel.qml"
-grep -Fq 'Commands.settingsProviderCommand("discover")' "$repo/config/quickshell/settings/SettingsModel.qml"
+grep -Fq 'Commands.settingsProviderCommand("discover", root.shownCapabilities)' "$repo/config/quickshell/settings/SettingsModel.qml"
 grep -Fq 'Commands.settingsDisplayCommand("discover")' "$repo/config/quickshell/settings/SettingsModel.qml"
 grep -Fq 'Commands.settingsInputCommand("discover")' "$repo/config/quickshell/settings/SettingsModel.qml"
 grep -Fq 'Commands.settingsDisplayCommand("watch", root.watchOwnerArguments())' \
@@ -708,7 +734,7 @@ grep -Fq 'onLine: notificationOwnerSettleTimer.restart()' \
 	"$repo/config/quickshell/settings/SettingsModel.qml"
 grep -Fq 'root.setWatch(notificationOwnerWatch, id === "appearance" && root.visible);' \
 	"$repo/config/quickshell/settings/SettingsModel.qml"
-if ! grep -Fq 'if (id === "appearance") root.refresh();' \
+if ! grep -Fq 'if (id === "appearance") root.refreshCapabilities();' \
 	"$repo/config/quickshell/settings/SettingsModel.qml"; then
 	printf 'Activating the appearance section must refresh capabilities, so the notification-owner capability updates promptly\n' >&2
 	exit 1

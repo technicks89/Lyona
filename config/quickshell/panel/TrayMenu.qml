@@ -165,6 +165,8 @@ ClickAwayPopup {
                             navigates: entryRow.modelData.hasChildren
                             active: root.keyIndex === entryRow.index
                             enabled: entryRow.modelData.enabled
+                            // The menu follows its own keyIndex.
+                            activeFocusOnTab: false
                             opacity: enabled ? 1 : 0.45
                             onActivated: root.activate(entryRow.modelData)
                         }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.core
+import "../core/MenuFocus.js" as MenuFocus
 
 pragma ComponentBehavior: Bound
 
@@ -32,12 +33,18 @@ ClickAwayPopup {
 
     onVisibleChanged: {
         if (visible) {
-            Qt.callLater(function() {
-                powerCard.forceActiveFocus();
-            });
+            Qt.callLater(root.placeFocus);
         } else {
             root.powerMenuModel.close(root.actionOrigin);
         }
+    }
+
+    // A confirmation starts on Cancel: Enter alone never ends the session (#629).
+    onOwnsConfirmationChanged: if (visible) Qt.callLater(root.placeFocus)
+
+    function placeFocus() {
+        if (root.ownsConfirmation) cancelButton.forceActiveFocus();
+        else powerCard.forceActiveFocus();
     }
 
     ShellSurface {
@@ -55,6 +62,9 @@ ClickAwayPopup {
                 } else {
                     root.powerMenuModel.close(root.actionOrigin);
                 }
+                event.accepted = true;
+            } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up) && !root.ownsConfirmation) {
+                MenuFocus.step(powerCard.Window.activeFocusItem || powerCard, event.key === Qt.Key_Down);
                 event.accepted = true;
             }
         }
@@ -139,6 +149,7 @@ ClickAwayPopup {
                     spacing: Theme.listSpacing
 
                     ShellButton {
+                        id: cancelButton
                         Layout.fillWidth: true
                         label: "Cancel"
                         enabled: !root.powerMenuModel.busy

@@ -62,3 +62,10 @@
 # dwm-terminal chooses for the GPU (Ghostty, kitty or xfce4-terminal).
 - terminal = "alacritty"
 + terminal = "dwm-terminal"
+
+# After 2026.12.0: the Suspend key says so when the computer cannot suspend, and
+# Super+Ctrl+L locks the screen (#629), added after the Suspend binding only
+# when Super+Ctrl+L is bound nowhere else in the file.
+-   { mod="SUPER CTRL SHIFT", key="s",       desc="Suspend",                 func="spawn",       cmd="systemctl suspend" },
++   { mod="SUPER CTRL SHIFT", key="s",       desc="Suspend",                 func="spawn",       exec=["dwm-quickshell-controlcenter", "session-action", "suspend", "--notify"] },
++?   { mod="SUPER CTRL",       key="l",       desc="Lock the screen",         func="spawn",       exec=["dwm-quickshell-controlcenter", "session-action", "lock", "--notify"] },

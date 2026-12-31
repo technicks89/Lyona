@@ -81,7 +81,7 @@ desktop_entry_summary() {
 	(($# > 0)) || mapfile -t files
 
 	desktop_entries_read 'Desktop Entry' "${files[@]}" |
-		awk -F '\t' -v locale="$locale" -v locale_short="$locale_short" -v current_desktop="$current_desktop" '
+		gawk -l filefuncs -F '\t' -v locale="$locale" -v locale_short="$locale_short" -v current_desktop="$current_desktop" '
 		function clean(value) {
 			gsub(/\t/, " ", value)
 			gsub(/\r/, "", value)
@@ -125,11 +125,24 @@ desktop_entry_summary() {
 			return localized_value[base] != "" ? localized_value[base] : key[base]
 		}
 
+		# TryExec names the program an entry needs: a path, or a name looked up
+		# in PATH. The specification lets an entry without it be ignored.
+		# A link counts as what it points to.
+		function can_run(program, count, dirs, i, path, info) {
+			if (program == "") return 1
+			count = program ~ /\// ? 1 : split(ENVIRON["PATH"], dirs, ":")
+			for (i = 1; i <= count; i++) {
+				path = program ~ /\// ? program : dirs[i] "/" program
+				if (stat(path, info, 1) == 0 && info["type"] == "file" && and(info["mode"], 73)) return 1
+			}
+			return 0
+		}
+
 		function emit(file, name) {
 			name = localized("Name")
 			if (key["Type"] == "Application" && name != "" && key["Exec"] != "" &&
 			    tolower(key["Hidden"]) != "true" && tolower(key["NoDisplay"]) != "true" &&
-			    shown_on_this_desktop()) {
+			    shown_on_this_desktop() && can_run(key["TryExec"])) {
 				printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 					clean(name), clean(localized("GenericName")), clean(localized("Comment")),
 					clean(key["Exec"]), clean(key["Icon"]), clean(file),
@@ -248,24 +261,6 @@ chatgpt_native_desktop() {
 		done
 }
 
-fallback_launch() {
-	file=$1
-	exec_line=$(desktop_value "$file" Exec)
-	terminal=$(desktop_value "$file" Terminal | tr '[:upper:]' '[:lower:]')
-	command=$(printf '%s\n' "$exec_line" | sed 's/%[fFuUdDnNickvm]//g; s/[[:space:]][[:space:]]*/ /g; s/^ //; s/ $//')
-
-	[ -n "$command" ] || {
-		printf 'desktop entry has no Exec line: %s\n' "$file" >&2
-		return 1
-	}
-
-	if [ "$terminal" = true ]; then
-		launch_background dwm-terminal -e sh -c "$command"
-	else
-		launch_background sh -c "$command"
-	fi
-}
-
 # Applications started from here inherit this process's environment, which was
 # fixed at login. dwm-session-launch re-reads the theme environment first, so a
 # theme change reaches them without a re-login.
@@ -303,7 +298,9 @@ launch_app() {
 		return 0
 	fi
 
-	fallback_launch "$file"
+	# Never the Exec line through a shell, whose quoting differs (#629).
+	printf 'no program to start applications with; install dex\n' >&2
+	return 127
 }
 
 # icons-for CLASS...: for each window class, CLASS<TAB>ICON, the Icon= of the

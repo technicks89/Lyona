@@ -61,6 +61,10 @@ JPEG. The lightweight capture flow intentionally has no annotation toolbar.
 available and falls back to the ChatGPT web app otherwise. The application
 launcher hides the ChatGPT web entry while a native desktop entry is installed.
 
+The web apps open in a window of their own when the default browser is a
+Chromium-family one, or when Helium or Chromium is installed. With any other
+browser, such as LibreWolf or Firefox, they open as an ordinary page.
+
 ## Window Management
 
 | Keys | Action |
@@ -140,11 +144,12 @@ and resizing keep the geometry they start from.
 
 | Keys | Action |
 |------|--------|
+| `Super` + `Ctrl` + `L` | Lock the screen |
 | `Super` + `Ctrl` + `Q` | Power menu |
 | `Super` + `Shift` + `Q` | Log out: opens the power menu at its confirmation |
 | `Super` + `Ctrl` + `Shift` + `Q` | Quit dwm at once, without asking; for when the shell is not running |
 | `Super` + `Ctrl` + `Shift` + `R` | Reboot: opens the power menu at its confirmation |
-| `Super` + `Ctrl` + `Shift` + `S` | Suspend |
+| `Super` + `Ctrl` + `Shift` + `S` | Suspend. A notification says so when the computer cannot, as a Raspberry Pi 4 |
 
 ## Mouse
 

@@ -1336,6 +1336,12 @@ Flickable {
                     }
                 }
 
+                ShellButton {
+                    label: "Show history"
+                    accessibleDescription: "Open the recent notifications"
+                    onActivated: root.notificationModel.openHistory()
+                }
+
                 PanelToggleSwitch {
                     visible: root.notificationCapability.status === "available"
                     checked: root.notificationModel.doNotDisturb

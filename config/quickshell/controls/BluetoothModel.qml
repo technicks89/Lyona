@@ -8,12 +8,15 @@ import "../core/Protocol.js" as Protocol
 Scope {
     id: root
 
-    readonly property bool initialLoading: snapshotProcess.running || statusProcess.running || devicesProcess.running
+    readonly property bool initialLoading: snapshotProcess.running
 
     property bool visible: false
     property bool settingsVisible: false
     property bool busy: false
-    property string statusText: "BT unavailable"
+    property string statusText: "Unavailable"
+    // "on", "off" or "unavailable", as statusText says in words.
+    property string linkState: "unavailable"
+    readonly property bool scanning: scanProcess.running
     property string providerState: "idle"
     property string providerDetail: ""
     property string daemonState: "unknown"
@@ -25,11 +28,12 @@ Scope {
     property string actionOrigin: ""
     property string actionName: ""
     property string actionAddress: ""
+    property string actionTarget: ""
     property string snapshotOrigin: ""
     property string scanOrigin: ""
     property bool actionFailed: false
-    readonly property bool available: statusText !== "BT unavailable"
-    readonly property bool powered: available && statusText !== "BT off"
+    readonly property bool available: linkState !== "unavailable"
+    readonly property bool powered: linkState === "on"
     readonly property bool actionsAvailable: operationState === "delegated"
     readonly property bool active: true
 
@@ -119,7 +123,8 @@ Scope {
         if (!protocolValid || !providerSeen || malformed) {
             root.providerState = "failure";
             root.providerDetail = !protocolValid ? "Unsupported connectivity protocol" : "Malformed Bluetooth provider record";
-            root.statusText = "BT unavailable";
+            root.statusText = "Unavailable";
+            root.linkState = "unavailable";
             root.message = root.providerDetail;
             root.adapters = [];
             root.devices = [];
@@ -128,21 +133,46 @@ Scope {
 
         root.adapters = adapters;
         root.devices = devices;
-        if (root.providerState !== "available" || adapters.length === 0) root.statusText = "BT unavailable";
-        else if (!adapters[0].powered) root.statusText = "BT off";
-        else root.statusText = "BT " + devices.filter(function(device) { return device.connected; }).length;
+        root.linkState = root.providerState !== "available" || adapters.length === 0 ? "unavailable"
+            : adapters[0].powered ? "on" : "off";
+        const connected = devices.filter(device => device.connected);
+        root.statusText = root.linkState === "unavailable" ? "Unavailable" : root.linkState === "off" ? "Off"
+            : connected.length === 0 ? "On, nothing connected"
+            : connected.length === 1 ? "Connected: " + (connected[0].name || connected[0].address)
+            : connected.length + " devices connected";
         if (root.providerState !== "available") root.message = root.providerDetail;
     }
 
-    function parseDevices(text) {
-        const rows = [];
-        const lines = text.trim().length > 0 ? text.trim().split("\n") : [];
-        for (const line of lines) {
-            const fields = line.split("\t");
-            if (fields.length < 4) continue;
-            rows.push({ "address": fields[0], "name": fields[1], "paired": fields[2] === "yes", "connected": fields[3] === "yes" });
-        }
-        root.devices = rows;
+    // What an action is called while it runs, and when it fails.
+    readonly property var actionWords: ({
+        "bluetooth-pair": ["Pairing with ", "Could not pair with "],
+        "bluetooth-connect": ["Connecting to ", "Could not connect to "],
+        "bluetooth-disconnect": ["Disconnecting ", "Could not disconnect "],
+        "bluetooth-trust": ["Trusting ", "Could not trust "],
+        "bluetooth-remove": ["Removing ", "Could not remove "],
+        "bluetooth-power": ["Turning Bluetooth ", "Could not turn Bluetooth "]
+    })
+
+    // The device's name, or its address when it has not said one.
+    function deviceName(address) {
+        const device = root.devices.find(row => row.address === address);
+        return device && device.name.length > 0 ? device.name : address;
+    }
+
+    // Closing the window an action was started from stops it: nothing to report.
+    function finishAction(exitCode, error) {
+        const watched = root.actionOrigin === "settings" ? root.settingsVisible : root.visible;
+        const words = root.actionWords[root.actionName] || ["", "Bluetooth: "];
+        const reason = error.split("\n")[0];
+        root.busy = false;
+        root.actionFailed = exitCode !== 0 && watched;
+        root.message = root.actionFailed ? words[1] + root.actionTarget
+            + (reason.length > 0 ? ": " + reason : "") : "";
+        root.actionOrigin = "";
+        root.actionName = "";
+        root.actionAddress = "";
+        root.actionTarget = "";
+        root.refresh(false);
     }
 
     function action(name, args, origin) {
@@ -158,7 +188,8 @@ Scope {
         root.actionOrigin = origin || "panel";
         root.actionName = name;
         root.actionAddress = address;
-        root.message = address.length > 0 ? name.replace("bluetooth-", "") + " " + address : "Updating adapter...";
+        root.actionTarget = address.length > 0 ? root.deviceName(address) : (actionArgs[0] || "");
+        root.message = (root.actionWords[name] || ["", ""])[0] + root.actionTarget + "...";
         actionProcess.command = Commands.controlsHelperCommand(name, actionArgs);
         actionProcess.running = true;
     }
@@ -210,40 +241,21 @@ Scope {
     }
 
     Process {
-        id: statusProcess
-        command: Commands.controlsHelperCommand("bluetooth-status")
-        stdout: StdioCollector { onStreamFinished: root.statusText = this.text.trim() || "BT unavailable" }
-    }
-
-    Process {
-        id: devicesProcess
-        command: Commands.controlsHelperCommand("bluetooth-devices")
-        stdout: StdioCollector { onStreamFinished: root.parseDevices(this.text) }
-    }
-
-    Process {
         id: actionProcess
         command: ["sh", "-c", "exit 0"]
-        onRunningChanged: {
-            if (!running && root.busy) {
-                root.busy = false;
-                if (!root.actionFailed) root.message = "";
-                root.refresh(false);
-                root.actionOrigin = "";
-                root.actionName = "";
-                root.actionAddress = "";
+        stdout: SplitParser {
+            onRead: data => {
+                const fields = data.split("\t");
+                if (fields[0] === "bluetooth-code" && fields.length > 1)
+                    root.message = "Type " + fields[1] + " on " + root.actionTarget + ", then Enter";
             }
         }
-
-        stderr: StdioCollector {
-            onStreamFinished: {
-                const error = this.text.trim();
-                if (error.length > 0) {
-                    root.actionFailed = true;
-                    root.message = root.actionName.replace("bluetooth-", "")
-                        + (root.actionAddress.length > 0 ? " failed for " + root.actionAddress : " failed");
-                }
-            }
-        }
+        stderr: StdioCollector { id: actionError }
+        onExited: exitCode => root.finishAction(exitCode, actionError.text.trim())
+        // A helper that could not be started never exits.
+        onRunningChanged: if (!running) Qt.callLater(function() {
+            if (root.busy && !actionProcess.running)
+                root.finishAction(127, "dwm-quickshell-controls could not be started");
+        })
     }
 }

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.core
+import "../core/MenuFocus.js" as MenuFocus
 
 pragma ComponentBehavior: Bound
 
@@ -66,12 +67,35 @@ FloatingWindow {
                     } else {
                         root.healthModel.close();
                     }
-                    event.accepted = true;
+                } else if (root.healthModel.confirming) {
+                    return;
+                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                    MenuFocus.step(content.Window.activeFocusItem || content, event.key === Qt.Key_Down);
+                } else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) {
+                    const page = event.key === Qt.Key_PageDown ? healthList.height : -healthList.height;
+                    healthList.contentY = Math.max(healthList.originY, Math.min(healthList.originY
+                        + Math.max(0, healthList.contentHeight - healthList.height), healthList.contentY + page));
+                } else {
+                    return;
+                }
+                event.accepted = true;
+            }
+
+            // A confirmation starts on Cancel, and nothing behind it takes a key.
+            Connections {
+                target: root.healthModel
+
+                function onConfirmingChanged() {
+                    Qt.callLater(function() {
+                        if (root.healthModel.confirming) cancelRepairButton.forceActiveFocus();
+                        else content.forceActiveFocus();
+                    });
                 }
             }
 
             ColumnLayout {
                 anchors.fill: parent
+                enabled: !root.healthModel.confirming
                 spacing: Theme.sectionSpacing
 
                 LargeSurfaceHeader {
@@ -204,13 +228,34 @@ FloatingWindow {
                                     required property int index
                                     required property var modelData
                                     readonly property bool selected: root.healthModel.selectedCategory === modelData.id
+                                    // One of the rows Up and Down go through (MenuFocus.js).
+                                    readonly property bool menuItem: true
+
+                                    function choose() {
+                                        root.healthModel.selectedCategory = categoryButton.modelData.id;
+                                    }
+
+                                    objectName: "healthCategory-" + modelData.id
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.PageTab
+                                    Accessible.name: categoryButton.modelData.label
+                                    Accessible.selected: categoryButton.selected
+                                    Accessible.onPressAction: categoryButton.choose()
+                                    Keys.onPressed: event => {
+                                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                                || event.key === Qt.Key_Space) {
+                                            categoryButton.choose();
+                                            event.accepted = true;
+                                        }
+                                    }
 
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: Theme.dp(46)
                                     color: selected ? Theme.menuSelectedBackground
                                         : categoryMouse.containsMouse ? Theme.menuHoverBackground : Theme.transparent
-                                    border.color: selected ? Theme.controlSelectedBorder : Theme.transparent
-                                    border.width: Theme.controlBorderWidth
+                                    border.color: activeFocus ? Theme.controlFocusBorder
+                                        : selected ? Theme.controlSelectedBorder : Theme.transparent
+                                    border.width: activeFocus ? Theme.controlFocusBorderWidth : Theme.controlBorderWidth
                                     radius: Theme.controlRadius
 
                                     Rectangle {
@@ -287,7 +332,7 @@ FloatingWindow {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.healthModel.selectedCategory = categoryButton.modelData.id
+                                        onClicked: categoryButton.choose()
                                     }
                                 }
                             }
@@ -412,6 +457,7 @@ FloatingWindow {
                             Item { Layout.fillWidth: true }
 
                             ShellButton {
+                                id: cancelRepairButton
                                 label: "Cancel"
                                 onActivated: root.healthModel.cancelRepair()
                             }

@@ -344,6 +344,32 @@ keybinds() {
 			return ""
 		}
 
+		# What is printed on the key, for the names X gives some of them.
+		function key_name(key) {
+			if (key in names) return names[key]
+			return key
+		}
+
+		BEGIN {
+			names["slash"] = "/"; names["comma"] = ","; names["period"] = "."
+			names["space"] = "Space"; names["Return"] = "Enter"
+			names["XF86AudioRaiseVolume"] = "Volume Up"
+			names["XF86AudioLowerVolume"] = "Volume Down"
+			names["XF86AudioMute"] = "Mute"
+			names["XF86MonBrightnessUp"] = "Brightness Up"
+			names["XF86MonBrightnessDown"] = "Brightness Down"
+		}
+
+		# The tag keys (#629): each entry is four bindings, the same for
+		# every key, so they are shown once, for all the keys.
+		/^[[:space:]]*\{/ && /tag=/ && !/desc=/ {
+			tag_key = value($0, "key")
+			if (tag_key == "") next
+			if (tag_count++ == 0) first_tag = tag_key
+			last_tag = tag_key
+			next
+		}
+
 		/^[[:space:]]*\{/ && /desc=/ {
 			mod = value($0, "mod")
 			key = value($0, "key")
@@ -351,6 +377,7 @@ keybinds() {
 			if (key == "") {
 				next
 			}
+			key = key_name(key)
 			label = mod == "" ? key : mod "+" key
 			gsub(/SUPER/, "Super", label)
 			gsub(/SHIFT/, "Shift", label)
@@ -358,6 +385,15 @@ keybinds() {
 			gsub(/ALT/, "Alt", label)
 			gsub(/\+/, " + ", label)
 			printf "%s\t%s\n", label, desc
+		}
+
+		END {
+			if (tag_count == 0) exit
+			tags = tag_count == 1 ? first_tag : first_tag " to " last_tag
+			printf "Super + %s\tGo to that tag\n", tags
+			printf "Super Shift + %s\tSend the window to that tag\n", tags
+			printf "Super Ctrl + %s\tShow that tag as well\n", tags
+			printf "Super Ctrl Shift + %s\tShow the window on that tag as well\n", tags
 		}
 	' "$(config_file hotkeys.toml)"
 }
@@ -603,7 +639,7 @@ optional_actions() {
 }
 
 usage() {
-	printf 'usage: %s health|optional-actions|info|themes|theme-set <name>|keybinds|session-action lock|logout|suspend|reboot|shutdown|action <name>\n' "$0" >&2
+	printf 'usage: %s health|optional-actions|info|themes|theme-set <name>|keybinds|session-action lock|logout|suspend|reboot|shutdown [--notify]|action <name>\n' "$0" >&2
 }
 
 case ${1:-} in
@@ -631,6 +667,16 @@ power-*)
 	exec "$power_helper" "$@"
 	;;
 session-action)
+	# --notify: from a key, where nothing else shows why it failed (#629).
+	if [ $# -eq 3 ] && [ "$3" = --notify ]; then
+		session_status=0
+		session_error=$(session_action "$2" 2>&1 >/dev/null) || session_status=$?
+		[ "$session_status" -eq 0 ] || {
+			printf '%s\n' "$session_error" >&2
+			notify "Could not $2" "$(printf '%s\n' "$session_error" | tail -n 1)"
+		}
+		exit "$session_status"
+	fi
 	if [ $# -ne 2 ]; then
 		usage
 		exit 2

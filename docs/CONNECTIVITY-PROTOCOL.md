@@ -46,6 +46,12 @@ seconds; a profile that does not connect is deleted, and the first line of
 stderr says why (a wrong password, or no network answering). Other security
 kinds are the editor's.
 
+`connect-saved IFNAME SSID` (#629) joins a listed network with the profile
+saved for it, the one used last when there are several. It exits 20 when none
+is saved and 21 when its password was refused; the models then ask for the
+password. When a network does not connect, the first line of stderr says why in
+plain words, and what NetworkManager said follows.
+
 Secured Wi-Fi secrets, a hidden network's included, cross the QML/helper
 boundary only on stdin. The helper
 creates a mode-0600 `nmcli --passwd-file`, clears the QML value after writing,
@@ -65,6 +71,10 @@ actions use `bluetoothctl`, validate a canonical device address, and preserve
 that identity through progress and failure state. Discovery is bounded and
 always requests `scan off` during normal exit, failure, cancellation, or a
 signal.
+
+While a device is paired, `bluetooth-code<TAB>CODE` on stdout is the code to
+type on it. A pairing or connection that fails gives a plain reason on the first
+line of stderr, and what `bluetoothctl` said after it (#629).
 
 ## Lifecycle
 

@@ -111,7 +111,7 @@ fi
 header "Done"
 echo ""
 info "xscreensaver is installed and will start on login."
-info "Screen will blank after 10 minutes (locking is disabled)."
+info "The screen blanks and locks after 10 minutes."
 info "DPMS is disabled (nvidia wake-up workaround)."
 info "Run 'xscreensaver-settings' to customize further."
 echo ""

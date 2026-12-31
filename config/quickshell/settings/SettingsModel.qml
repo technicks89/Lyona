@@ -43,6 +43,13 @@ Scope {
     // For the Layout section's output names (#530).
     property var dwmState: null
     property var capabilities: []
+    // The rows the open page shows or acts on; the provider probes for nothing
+    // else (#629). Opening Appearance asks again, and every page not named here
+    // reads its own helper.
+    readonly property var shownCapabilities: ["display-persistence", "system"].concat(
+        root.selectedSectionId !== "appearance" ? [] : [
+            "accessibility-text-scale", "accessibility-contrast", "accessibility-reduced-motion",
+            "accessibility-notifications", "accessibility-input"])
     property int selectedIndex: 0
     property var displayOutputs: []
     readonly property var displayArrangement: DisplayLayout.preview(root.displayOutputs)
@@ -275,7 +282,7 @@ Scope {
             if (wantAppearance && !root.appearanceModel.settingsVisible) root.appearanceModel.openSettings();
             else if (!wantAppearance && root.appearanceModel.settingsVisible) root.appearanceModel.closeSettings();
         }
-        if (id === "appearance") root.refresh();
+        if (id === "appearance") root.refreshCapabilities();
         if (id === "appearance" && root.accessibilityModel) root.accessibilityModel.refresh();
         if (id === "appearance" && root.panelSettingsModel) root.panelSettingsModel.refresh();
         if (id === "displays") root.refreshDisplays();
@@ -957,7 +964,8 @@ Scope {
         // The PAM state only, after the first open: fprintd is not started
         // for every Settings window (#532). Opening Fingerprint reads it all.
         fingerprintModel.refreshForSettings();
-        root.refreshCapabilities();
+        // Appearance asks for them itself, below.
+        if (root.selectedSectionId !== "appearance") root.refreshCapabilities();
         root.activateSection(root.selectedSectionId);
 		root.recoverDisplayPreview();
 		root.recoverInputPreview();
@@ -1040,7 +1048,7 @@ Scope {
     Process {
         id: providerProcess
 
-        command: Commands.settingsProviderCommand("discover")
+        command: Commands.settingsProviderCommand("discover", root.shownCapabilities)
         running: false
 
         stdout: StdioCollector {

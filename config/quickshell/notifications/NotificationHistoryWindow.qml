@@ -29,6 +29,9 @@ FloatingWindow {
 
     onVisibleChanged: {
         if (visible) Qt.callLater(historySurface.forceActiveFocus);
+        // Closed from outside, as by dwm's kill-window key: the model must not
+        // go on reading visible, or it could not be opened again (#629).
+        else if (root.notificationModel.historyVisible) root.notificationModel.closeHistory();
     }
 
     ShellSurface {
@@ -42,7 +45,17 @@ FloatingWindow {
             if (event.key === Qt.Key_Escape) {
                 root.notificationModel.closeHistory();
                 event.accepted = true;
+                return;
             }
+            const steps = {};
+            steps[Qt.Key_Down] = Theme.dp(60);
+            steps[Qt.Key_Up] = -Theme.dp(60);
+            steps[Qt.Key_PageDown] = historyFlick.height;
+            steps[Qt.Key_PageUp] = -historyFlick.height;
+            if (steps[event.key] === undefined) return;
+            historyFlick.contentY = Math.max(0, Math.min(Math.max(0, historyFlick.contentHeight - historyFlick.height),
+                historyFlick.contentY + steps[event.key]));
+            event.accepted = true;
         }
 
         ColumnLayout {
@@ -81,6 +94,8 @@ FloatingWindow {
             }
 
             Flickable {
+                id: historyFlick
+
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: width

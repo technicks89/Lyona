@@ -449,6 +449,11 @@ Scope {
             root.panelSettingsModel.reset();
         }
 
+        // The login's check, without its delay.
+        function updateCheck(): void {
+            root.updateModel.refreshCheck();
+        }
+
         function updateState(): string {
             return root.updateModel.updateState;
         }

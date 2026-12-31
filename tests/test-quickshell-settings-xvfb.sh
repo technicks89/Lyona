@@ -1020,9 +1020,17 @@ update_ipc() {
 		XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settingsTest "$@"
 }
 
-# UpdateModel refreshes unconditionally on startup (matching
-# PanelSettingsModel's own Component.onCompleted), so its state is
-# observable without first navigating to the System section.
+# A login asks for a new release only after a delay, and only with
+# check_on_login (#627, test-quickshell-update-progress-xvfb.sh), so the check
+# is asked for here, once the installed version, which a login does read, is in.
+i=0
+while [ "$(update_ipc updateInstalledVersion)" != "$dwm_installed_version" ] && [ "$i" -lt 100 ]; do
+	i=$((i + 1))
+	sleep 0.05
+done
+test_stage='waiting for the installed version at login'
+assert_equals "$dwm_installed_version" "$(update_ipc updateInstalledVersion)" 'installed version read at login'
+update_ipc updateCheck >/dev/null
 i=0
 while [ "$i" -lt 100 ]; do
 	[ "$(update_ipc updateState)" = behind ] && break
@@ -3042,7 +3050,7 @@ fi
 
 # close() stops discovery with a TERM that the provider passes on to every
 # probe it started (#432); a signal takes a moment, a leftover probe up to 6 s.
-provider_pattern='[d]wm-settings-provider _?discover$'
+provider_pattern='[d]wm-settings-provider _?discover( [a-z-]+)*$'
 i=0
 while [ "$i" -lt 20 ] && pgrep -f "$provider_pattern" >/dev/null; do
 	i=$((i + 1))

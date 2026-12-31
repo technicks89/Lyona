@@ -36,8 +36,7 @@ def need(relative, fragment, why):
 # Each model reports its finite initial reads, never a resident watch.
 for relative, expression in (
     ("network/NetworkModel.qml", "snapshotProcess.running || editorCheckProcess.running"),
-    ("controls/BluetoothModel.qml",
-     "snapshotProcess.running || statusProcess.running || devicesProcess.running"),
+    ("controls/BluetoothModel.qml", "snapshotProcess.running"),
     ("controls/ControlsModel.qml",
      "audioSnapshotProcess.running || volumeStatusProcess.running || micStatusProcess.running"),
     ("defaults/AutostartModel.qml", "snapshotProcess.running || root.snapshotPending"),
