@@ -417,7 +417,7 @@ build_dwm_unprivileged() {
 }
 
 prune_system_backups() {
-	local current_id=$1 id count=1
+	local current_id=$1 id count=1 oldest=$1
 	((system_backups_keep > 0)) || return 0
 	while IFS= read -r id; do
 		valid_backup_id "$id" || continue
@@ -425,14 +425,16 @@ prune_system_backups() {
 		count=$((count + 1))
 		if ((count > system_backups_keep)); then
 			rm -rf -- "${system_backups_root:?}/$id"
+		else
+			oldest=$id
 		fi
 	done < <(find "$system_backups_root" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r)
-}
-
-# What a restore that failed twice left (undo_restore below): the only copy of
-# the files it could not put back, until an install or a restore succeeds.
-prune_undo_copies() {
-	find "$system_backups_root" -mindepth 1 -maxdepth 1 -type d -name '.undo.*' -exec rm -rf -- {} + || :
+	# What a restore that failed twice left (undo_restore below) may be the only
+	# copy of a file the user changed, which a later restore does not put back.
+	# It is kept as long as a backup of its time would be.
+	((count >= system_backups_keep)) || return 0
+	find "$system_backups_root" -mindepth 1 -maxdepth 1 -type d -name '.undo.*' \
+		! -newer "$system_backups_root/$oldest" -exec rm -rf -- {} + || :
 }
 
 # Back up the managed system files that installing TREE is about to replace.
@@ -787,7 +789,6 @@ install-system | install-unverified | install-downgrade)
 			log_outcome "$install_mode" "$requested_version" "$verified_dir" failed
 			die_part_way "install-system stopped part-way; the live install may now mix $requested_version with the release installed before. Its system files were backed up first as $backup_id: run lyona-update rollback to restore them"
 		fi
-		prune_undo_copies
 		log_outcome "$install_mode" "$requested_version" "$tarball_path" succeeded
 		;;
 	*)
@@ -1110,7 +1111,6 @@ restore-system)
 	if [[ -d /run/systemd/system ]]; then
 		systemctl daemon-reload || printf 'lyona-update-root: systemd was not reloaded; run systemctl daemon-reload\n' >&2 || :
 	fi
-	prune_undo_copies
 	log_outcome restore-system unknown "$backup_id" succeeded
 	;;
 *)

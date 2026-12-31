@@ -102,12 +102,11 @@ require_platform() {
 # add_repos's first block, marked as such, is not a finished setup: a run that
 # was killed leaves it (#625), and the next one goes on from there. Its server
 # alone says nothing: a finished setup may name the same one. Releases up to
-# 2026.12.0 wrote no mark: theirs is that server without the mirrorlists, which
-# the next step installs.
+# 2026.12.0 wrote no mark: theirs is a [cachyos] with that server and nothing
+# else, which no finished setup of lyona's is.
 setup_unfinished() {
 	command grep -Fxq -- "$UNFINISHED_MARK" "$pacman_conf" && return 0
-	command grep -Fxq -- "Server = $BOOTSTRAP_SERVER" "$pacman_conf" &&
-		! pacman -Qq cachyos-mirrorlist >/dev/null 2>&1
+	[[ $(awk '/^\[/ { on = ($0 ~ /^\[cachyos[^]]*\]$/) } on && NF' "$pacman_conf") == "[cachyos]"$'\n'"Server = $BOOTSTRAP_SERVER" ]]
 }
 repos_configured() {
 	command grep -Eq '^\[cachyos(-[a-z0-9]+)*\]' "$pacman_conf" && ! setup_unfinished

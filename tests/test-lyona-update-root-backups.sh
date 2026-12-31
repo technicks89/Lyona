@@ -539,11 +539,13 @@ grep -Fxq v2 "$bin_file" || fail 'a failed restore left the file it had replaced
 [[ ! -e $absent ]] || fail 'a failed restore left the file it had added'
 [[ -e $theme/current && ! -e $theme/obsolete ]] || fail 'a failed restore left a theme folder with files of both releases'
 [[ -z $(find "$store" -name '.undo.*') ]] || fail 'the restore left its copy of the current files behind'
-# The copy an earlier failed undo kept goes once a restore has succeeded.
+# The copy an earlier failed undo kept stays: it may hold the only good copy of
+# a file that no restore puts back.
 install -d -m 0700 "$store/.undo.AbCdEf"
 run_helper restore-system "$undo_id" >/dev/null 2>"$work/err" || fail "a restore after a failed one failed: $(cat "$work/err")"
 grep -Fxq v1 "$bin_file" || fail 'a restore after a failed one did not restore'
-[[ -z $(find "$store" -name '.undo.*') ]] || fail 'a restore that succeeded left the copy an earlier one had kept'
+[[ -d $store/.undo.AbCdEf ]] || fail 'a restore that succeeded removed the copy an earlier one had kept'
+rm -rf "$store/.undo.AbCdEf"
 rm -rf "${store:?}/$undo_id" "$absent" "$theme"
 
 # #627: the login screen and boot files go back while they are lyona's own; one
@@ -614,8 +616,17 @@ prune_kept() { # KEEP
 		prune_system_backups 20260101T000001Z-1' bash "$helper" "$prune_dir" "$1"
 	find "$prune_dir" -mindepth 1 -maxdepth 1 | wc -l
 }
-[[ $(prune_kept 0) == 7 ]] || fail 'keep_backups=0 removed a system backup'
-[[ $(prune_kept 2) == 2 && -d $prune_dir/20260101T000001Z-1 ]] || fail 'keep_backups=2 did not keep the new backup and one more'
+# A copy a failed restore kept goes with the backups of its time, not before.
+touch -d '2026-01-01 12:00' "$prune_dir"/2026*
+touch -d '2026-01-02 12:00' "$prune_dir/20260101T000007Z-1"
+mkdir "$prune_dir/.undo.older" "$prune_dir/.undo.newer"
+touch -d '2025-12-31 12:00' "$prune_dir/.undo.older"
+[[ $(prune_kept 0) == 9 ]] || fail 'keep_backups=0 removed a system backup'
+prune_kept 8 >/dev/null
+[[ -d $prune_dir/.undo.older ]] || fail 'the copy of a failed restore was removed before there were backups to remove'
+[[ $(prune_kept 2) == 3 && -d $prune_dir/20260101T000001Z-1 ]] || fail 'keep_backups=2 did not keep the new backup and one more'
+[[ ! -e $prune_dir/.undo.older && -d $prune_dir/.undo.newer ]] ||
+	fail "the copies of failed restores after pruning: $(find "$prune_dir" -name '.undo.*')"
 printf 'restore-system checks: PASS\n'
 
 # --- Part 2: install-unverified release takes the backup; install-system needs a signature -------------------------

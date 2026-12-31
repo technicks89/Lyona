@@ -166,13 +166,13 @@ grep -Fq 'lyona-update-root' "$lyona_update_root"
 # (A swap between two reads cannot be reproduced reliably in a test; these pin the
 # single-copy shape. tests/test-lyona-update-root-backups.sh covers the rest.)
 # shellcheck disable=SC2016 # the patterns match the literal source text
-grep -Fq 'runuser -u "$invoking_user" -- cat -- "$tarball_path" | cat >"$verified_tarball"' "$lyona_update_root"
+grep -Fq 'runuser -u "$invoking_user" -- cat -- "$tarball_path" 8>&- | cat >"$verified_tarball"' "$lyona_update_root"
 # shellcheck disable=SC2016
 grep -Fq 'actual_sha256=$(sha256sum -- "$verified_tarball"' "$lyona_update_root"
 # shellcheck disable=SC2016
 grep -Fq 'extract_verified_tree "$verified_tarball" "$verified_dir"' "$lyona_update_root"
 # shellcheck disable=SC2016
-grep -Fq 'runuser -u "$invoking_user" -- cat -- "$config_h_path" | cat >"$verified_dir/config.h"' "$lyona_update_root"
+grep -Fq 'runuser -u "$invoking_user" -- cat -- "$config_h_path" 8>&- | cat >"$verified_dir/config.h"' "$lyona_update_root"
 # shellcheck disable=SC2016
 if grep -Fq 'sha256sum -- "$tarball_path"' "$lyona_update_root" ||
 	grep -Fq 'extract_verified_tree "$tarball_path"' "$lyona_update_root"; then
