@@ -8,6 +8,8 @@ POSTINSTALL=/root/lyona-postinstall.sh
 LYONA_ZONEINFO=${LYONA_ZONEINFO:-/usr/share/zoneinfo}
 export LYONA_MIRRORLIST=${LYONA_MIRRORLIST:-/etc/pacman.d/mirrorlist}
 export LYONA_MIRRORS_MARKER=${LYONA_MIRRORS_MARKER:-/run/lyona-mirrors-ranked}
+# The kernel command line, which names the medium (medium_disks).
+LYONA_CMDLINE=${LYONA_CMDLINE:-/proc/cmdline}
 # This medium's own pacman configuration, which archinstall downloads with.
 LYONA_PACMAN_CONF=${LYONA_PACMAN_CONF:-/etc/pacman.conf}
 MIRROR_COUNTRY=
@@ -353,20 +355,32 @@ apply_keymap() {
 	say --foreground $COLOR_DIM "Keyboard set to $KEYMAP: the passwords below are typed with it."
 }
 
+# The disks that hold the medium this booted from, one path a line, so that it is
+# not offered as the disk to erase. Once archiso has copied the image into RAM
+# (copytoram=auto, on aarch64) the medium is no longer mounted: it is then found
+# as archiso found it, by the UUID on the kernel command line. Either way it may
+# be the whole disk, a partition of it, or a mapping on one.
+medium_disks() {
+	local source uuid
+	{
+		findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || :
+		uuid=$(grep -o 'archisosearchuuid=[^ ]*' "$LYONA_CMDLINE" 2>/dev/null) || uuid=
+		[[ -z $uuid ]] || lsblk -nrpo PATH,UUID 2>/dev/null |
+			awk -v uuid="${uuid#*=}" '$2 == uuid { print $1 }'
+	} | sort -u | while IFS= read -r source; do
+		lsblk -nsrpo PATH,TYPE -- "$source" 2>/dev/null | awk '$2 == "disk" { print $1 }'
+	done | sort -u
+}
+
 ask_disk() {
 	local -a disks
-	local exclude_disk=""
+	local medium
 
-	if [[ -d /run/archiso/bootmnt ]]; then
-		local boot_src
-		boot_src=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)
-		if [[ -n $boot_src ]]; then
-			exclude_disk=$(lsblk -no PKNAME "$boot_src" 2>/dev/null || true)
-		fi
-	fi
-
+	medium=$(medium_disks) || medium=
 	mapfile -t disks < <(lsblk -dn --output PATH,SIZE,MODEL -e 7,11 |
-		awk -v excl="$exclude_disk" '{dev=$1; sub("^/dev/", "", dev); if (dev != excl) print}')
+		MEDIUM=$medium awk '
+			BEGIN { count = split(ENVIRON["MEDIUM"], paths, "\n"); for (i = 1; i <= count; i++) skip[paths[i]] = 1 }
+			!($1 in skip)')
 
 	if ((${#disks[@]} == 0)); then
 		fail "no candidate disks found."

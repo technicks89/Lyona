@@ -8,6 +8,17 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Fixed
+
+- The image installer no longer offers the USB stick it was started from as the
+  disk to erase. The aarch64 image listed it, first, on a machine with enough
+  memory to copy the image into RAM.
+- Installing or updating no longer copies Lyona's system units into
+  `~/.config/systemd`, where they did nothing and stayed after a rollback. Copies
+  already there are harmless and can be deleted.
+- The `cosign` command in the documentation works for the images, which are
+  larger than `cosign` reads by default.
+
 ## [2027.01.0-beta.1] - 2026-12-31
 
 Fixes from a review of the whole repository: dwm crashes, the installers and

@@ -31,10 +31,11 @@ with the CyberRe boot menu theme, and the lyona boot splash.
 
    Releases from `2026.10.0-beta.2` on are signed. With `cosign`, and the
    release's `lyona-VERSION.sigstore.json` beside the image, check that it was
-   built by lyona's own release workflow:
+   built by lyona's own release workflow. The image is larger than `cosign`
+   reads by default, so the limit is raised for it:
 
    ```bash
-   cosign verify-blob-attestation --bundle lyona-VERSION.sigstore.json \
+   COSIGN_MAX_ATTACHMENT_SIZE=4GB cosign verify-blob-attestation --bundle lyona-VERSION.sigstore.json \
        --type https://slsa.dev/provenance/v1 \
        --certificate-oidc-issuer https://token.actions.githubusercontent.com \
        --certificate-identity https://github.com/technicks89/Lyona/.github/workflows/build-iso.yml@refs/heads/main \

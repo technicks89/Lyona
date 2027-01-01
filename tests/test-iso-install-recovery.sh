@@ -206,6 +206,47 @@ grep -Fq 'Type the passwords again with the new layout' "$work/out.log" || fail 
 grep -q 'gum input --password --header Password (keyboard: fr):' "$work/gum.log" ||
 	fail 'the password was not asked again, with the new layout named'
 
+# ── the disk list leaves out the medium ────────────────────────────────────
+
+# A stick written whole, so that it and its first partition both have the
+# image's UUID, beside two disks. STICK: the device mounted on bootmnt, or empty
+# when archiso has copied the image into RAM and unmounted it.
+disk_stubs='findmnt() { [[ -n ${STICK:-} ]] && printf "%s\n" "$STICK"; }
+	lsblk() {
+		case "$*" in
+		"-nrpo PATH,UUID") printf "%s\n" "/dev/sda 2026-12-31-22-23-09-00" "/dev/sda1 2026-12-31-22-23-09-00" \
+			"/dev/sda2 1234-ABCD" "/dev/sdaa 77-88" "/dev/mapper/ventoy ${VENTOY_UUID:-}" "/dev/nvme0n1 " ;;
+		"-nsrpo PATH,TYPE -- /dev/sda") echo "/dev/sda disk" ;;
+		"-nsrpo PATH,TYPE -- /dev/sda1") printf "%s\n" "/dev/sda1 part" "/dev/sda disk" ;;
+		"-nsrpo PATH,TYPE -- /dev/mapper/ventoy") printf "%s\n" "/dev/mapper/ventoy dm" "/dev/sdaa1 part" "/dev/sdaa disk" ;;
+		"-dn --output PATH,SIZE,MODEL -e 7,11") printf "%s\n" "/dev/sda 28.7G USB Stick" "/dev/sdaa 60G Other Disk" "/dev/nvme0n1 931G NVMe" ;;
+		*) echo "unexpected lsblk $*" >&2; return 1 ;;
+		esac
+	}'
+# offered CMDLINE ASSIGNMENTS: the disks the list has, on one line.
+offered() {
+	printf '%s\n' "$1" >"$work/cmdline"
+	answers $'0\t/dev/nvme0n1 931G NVMe'
+	lib "LYONA_CMDLINE=\$STUB_DIR/cmdline; $2; $disk_stubs; ask_disk; printf 'DISK=%s\n' \"\$DISK\"" ||
+		fail "the disk question failed: $(cat "$work/out.log")"
+	grep -Fxq 'DISK=/dev/nvme0n1' "$work/out.log" || fail "the chosen disk was not kept: $(cat "$work/out.log")"
+	sed -n 's/^gum choose \(.*\) --header Select the disk.*/\1/p' "$work/gum.log"
+}
+searched='archisobasedir=arch archisosearchuuid=2026-12-31-22-23-09-00 copytoram=auto quiet'
+without_stick='/dev/sdaa 60G Other Disk /dev/nvme0n1 931G NVMe'
+[[ $(offered "$searched" STICK=) == "$without_stick" ]] ||
+	fail "the medium was offered once it was copied into RAM: $(cat "$work/gum.log")"
+for mounted in /dev/sda /dev/sda1; do
+	[[ $(offered 'quiet' "STICK=$mounted") == "$without_stick" ]] ||
+		fail "the medium, mounted from $mounted, was offered: $(cat "$work/gum.log")"
+done
+# The image as a file on a stick (Ventoy): the disk under the mapping.
+[[ $(offered 'archisosearchuuid=2026-01-01-00-00-00-00' 'STICK=; VENTOY_UUID=2026-01-01-00-00-00-00') == '/dev/sda 28.7G USB Stick /dev/nvme0n1 931G NVMe' ]] ||
+	fail "the stick under a mapping was offered: $(cat "$work/gum.log")"
+# A medium that cannot be told (netboot): every disk is listed.
+[[ $(offered 'quiet' STICK=) == "/dev/sda 28.7G USB Stick $without_stick" ]] ||
+	fail "a disk was left out without a known medium: $(cat "$work/gum.log")"
+
 # ── #266: a failed archinstall, retried ───────────────────────────────────
 
 cat >"$work/bin/archinstall" <<'EOF'
