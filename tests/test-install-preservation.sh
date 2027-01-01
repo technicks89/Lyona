@@ -392,6 +392,13 @@ if ! cmp -s "$TEST_REPO/config/systemd/user/wm-graphical-session.service" "$SESS
 	printf 'Install did not seed the static graphical-session unit.\n' >&2
 	exit 1
 fi
+# The system units beside it are install-system's: a copy here does nothing, and
+# a rollback, which does not know of it, leaves it behind.
+seeded=$(find "$XDG_CONFIG_HOME/systemd" -mindepth 1 -maxdepth 1 ! -name user)
+if [[ -n $seeded ]]; then
+	printf 'Install copied system units into the account:\n%s\n' "$seeded" >&2
+	exit 1
+fi
 if grep -q '^WantedBy=default.target$' "$SESSION_UNIT"; then
 	printf 'Installed graphical-session unit would start before DISPLAY import.\n' >&2
 	exit 1

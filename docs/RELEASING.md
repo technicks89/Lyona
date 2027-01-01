@@ -320,10 +320,11 @@ signed. The attestation is also kept in the repository's attestation store.
 
 `lyona-update` checks the signature with `cosign` before it unpacks a release,
 and refuses one that does not verify or has no bundle. To check a download by
-hand, with `cosign`:
+hand, with `cosign` (which refuses a file over 128 MiB, as an image is, unless
+its limit is raised):
 
 ```sh
-cosign verify-blob-attestation --bundle lyona-VERSION.sigstore.json \
+COSIGN_MAX_ATTACHMENT_SIZE=4GB cosign verify-blob-attestation --bundle lyona-VERSION.sigstore.json \
 	--type https://slsa.dev/provenance/v1 \
 	--certificate-oidc-issuer https://token.actions.githubusercontent.com \
 	--certificate-identity https://github.com/technicks89/Lyona/.github/workflows/build-iso.yml@refs/heads/main \

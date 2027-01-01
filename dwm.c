@@ -283,6 +283,7 @@ static int focusbar(Window win);
 static void releasebar(void);
 static Monitor *wintobar(Window win);
 static int focusinside(Window win);
+static Window focusedpopup(void);
 static void activateclient(Client *c);
 static void updatemonitorwindows(void);
 static void unswallow(Client *c);
@@ -5130,16 +5131,46 @@ focusinside(Window win)
 	return 0;
 }
 
+/* The popup (a viewable override-redirect window that is no bar) that has the
+ * keyboard, itself or in a window inside it; None when no popup has it. */
+Window
+focusedpopup(void)
+{
+	int depth, revert;
+	unsigned int n;
+	Window w, parent, rootret, *children;
+	XWindowAttributes wa;
+
+	if (!XGetInputFocus(dpy, &w, &revert))
+		return None;
+	/* Bounded, as in focusinside(). */
+	for (depth = 0; depth < 32 && w != None && w != PointerRoot && w != root; depth++) {
+		if (!XQueryTree(dpy, w, &rootret, &parent, &children, &n))
+			return None;
+		if (children)
+			XFree(children);
+		if (parent == root)
+			return !wintobar(w) && XGetWindowAttributes(dpy, w, &wa)
+				&& wa.override_redirect && wa.map_state == IsViewable ? w : None;
+		w = parent;
+	}
+	return None;
+}
+
 void
 untrackoverridewindow(Window win)
 {
 	OverrideWindow **ow;
 
 	if (win == overridefocus) {
-		overridefocus = None;
+		/* Qt focuses a popup itself, before dwm reads its request. When
+		 * dwm is late to read that the popup before it closed, the new
+		 * one has the keyboard already: taken from it, even for the
+		 * moment until its request is read, it closed at once. */
+		overridefocus = focusedpopup();
 		/* A popup the panel opened from the keyboard: back to the panel,
 		 * on the pill that opened it (#534). */
-		if (!barfocus || barfocus == win || !focusbar(barfocus))
+		if (!overridefocus && (!barfocus || barfocus == win || !focusbar(barfocus)))
 			focus(NULL);
 	}
 

@@ -109,12 +109,14 @@ PopupWindow {
     // window or the desktop, which dwm then focuses. Not while the popup has
     // let the keyboard go itself (wantsKeyboard false). Checked once the focus
     // change has settled, not inside it: closing changes what it depends on.
+    // Hiding loses the keyboard too: that is no click away, and checked later
+    // it closed a popup opened again by then.
     readonly property bool hasKeyboard: popupHost.Window.active
     function dismissWithoutKeyboard() {
         if (!root.hasKeyboard && root.open && root.visible && root.wantsKeyboard)
             root.dismissed();
     }
-    onHasKeyboardChanged: if (!hasKeyboard) Qt.callLater(root.dismissWithoutKeyboard)
+    onHasKeyboardChanged: if (!hasKeyboard && open && visible) Qt.callLater(root.dismissWithoutKeyboard)
 
     // Hidden while the owner still wants it shown (the window went away): the
     // owner is told, so its state closes too and the next open is one click.

@@ -756,12 +756,18 @@ install-user:
 	@# picom is lyona's default, installed to SHARE_DIR/xdg and used from there:
 	@# a user copy would shadow every later update of it (#244). tmux likewise:
 	@# dwm-terminal reads the shared copy unless the user has their own (#552).
+	@# Of systemd only user/ is the account's: the files beside it are system
+	@# units, which install-system installs and a rollback takes out again.
 	for dir in config/*/; do \
 		b=$$(basename "$$dir"); \
 		if [ "$$b" = quickshell ] || [ "$$b" = polkit ] || [ "$$b" = picom ] || [ "$$b" = tmux ]; then \
 			continue; \
 		fi; \
 		dst=${CFG_DIR}/$$b; \
+		if [ "$$b" = systemd ] && [ ! -L "$$dst" ]; then \
+			dir=config/systemd/user; \
+			dst=$$dst/user; \
+		fi; \
 		if [ -L "$$dst" ]; then \
 			echo "  Preserving symlink $$dst"; \
 			continue; \
