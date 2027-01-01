@@ -349,10 +349,13 @@ if [[ -x /usr/bin/script ]]; then
 		status=0
 		/usr/bin/env -i LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" TERM=dumb KEY="$key" \
 			/usr/bin/python3 - "$out" "$@" <<'PY' || status=$?
-import os, pty, select, sys, time
+import os, pty, select, signal, sys, time
 out, question, *argv = sys.argv[1:]
 pid, terminal = pty.fork()
 if pid == 0:
+    # Ignored when the tests run in the background, as in CI, and the program
+    # leaves it so. At a terminal it is not.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     os.execv(argv[0], argv)
 shown, asked, status, deadline = b"", False, None, time.time() + 20
 while status is None and time.time() < deadline:
