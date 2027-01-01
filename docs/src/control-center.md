@@ -137,7 +137,8 @@ changed.
 ### System Health
 
 System Health opens as a separate dashboard filling the current monitor below
-the panel, which stays visible. It starts two read-only scans: session checks run immediately, and a
+the panel, which stays visible. Like Settings, it steps behind a window you then
+open, click or switch to. It starts two read-only scans: session checks run immediately, and a
 privileged scan completes current-boot journal, kernel, system-service, and
 drive checks. It always asks: the running polkit agent requests graphical
 authorization for the root-owned `${PREFIX}/libexec/lyona/dwm-system-health-root`,

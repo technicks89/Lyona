@@ -5,7 +5,7 @@ set -eu
 . "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/lib.sh"
 repo=${DWM_LARGE_SURFACE_REPO:-$repo}
 
-for command_name in Xvfb quickshell xdotool xprop getconf; do
+for command_name in Xvfb quickshell xdotool xprop getconf python3; do
 	if ! command -v "$command_name" >/dev/null 2>&1; then
 		printf 'SKIP: %s is unavailable\n' "$command_name"
 		exit 77
@@ -204,6 +204,47 @@ root_cardinal() {
 	printf '%d\n' "$value"
 }
 
+# NAME and its open WINDOW: another window that opens comes in front of it
+# (#643). The real windows, which dwm tells by their title, rule and size; the
+# rest is in test-dwm-covers-xvfb.py.
+expect_steps_behind() {
+	DISPLAY=$display python3 - "$1" "$2" <<'PY'
+import ctypes, ctypes.util, sys, time
+name, cover = sys.argv[1], int(sys.argv[2])
+X = ctypes.CDLL(ctypes.util.find_library("X11"))
+Window, Pointer = ctypes.c_ulong, ctypes.c_void_p
+X.XOpenDisplay.restype = Pointer
+X.XDefaultRootWindow.argtypes, X.XDefaultRootWindow.restype = [Pointer], Window
+X.XCreateSimpleWindow.argtypes = [Pointer, Window] + [ctypes.c_int] * 2 + [ctypes.c_uint] * 3 + [Window] * 2
+X.XCreateSimpleWindow.restype = Window
+X.XMapWindow.argtypes = [Pointer, Window]
+X.XQueryTree.argtypes = [Pointer, Window] + [ctypes.POINTER(Window)] * 2 + [
+    ctypes.POINTER(ctypes.POINTER(Window)), ctypes.POINTER(ctypes.c_uint)]
+display = X.XOpenDisplay(None)
+root = X.XDefaultRootWindow(display)
+other = X.XCreateSimpleWindow(display, root, 0, 0, 300, 200, 0, 0, 0x336699)
+X.XMapWindow(display, other)
+X.XGetInputFocus.argtypes = [Pointer, ctypes.POINTER(Window), ctypes.POINTER(ctypes.c_int)]
+focused, revert = Window(), ctypes.c_int()
+for _ in range(200):  # until dwm has managed it: before that, it is on top as any new window
+    X.XGetInputFocus(display, ctypes.byref(focused), ctypes.byref(revert))
+    if focused.value == other:
+        break
+    time.sleep(0.05)
+else:
+    sys.exit("a window opened over %s did not get the keyboard" % name)
+time.sleep(0.3)
+for _ in range(40):
+    unused, children, count = Window(), ctypes.POINTER(Window)(), ctypes.c_uint()
+    X.XQueryTree(display, root, ctypes.byref(unused), ctypes.byref(unused), ctypes.byref(children), ctypes.byref(count))
+    order = children[:count.value]
+    if order.index(other) > order.index(cover):
+        raise SystemExit(0)
+    time.sleep(0.05)
+sys.exit(f"{name} stays in front of a window opened after it")
+PY
+}
+
 # NAME, its open WINDOW, then the IPC call that opens it (#413): opened again
 # from another tag, dwm views the window's tag and focuses it, rather than
 # nothing showing, as an open window is mapped already.
@@ -324,6 +365,7 @@ ipc settings open >/dev/null
 test_stage='validating Settings surface'
 settings_window=$(wait_window '^dwm settings$')
 capture_window settings "$settings_window"
+expect_steps_behind Settings "$settings_window"
 if [ "${DWM_LARGE_SURFACE_CAPTURE_ONLY:-0}" = 1 ]; then
 	ipc settings close >/dev/null
 else
@@ -350,6 +392,7 @@ if DISPLAY=$display xprop -id "$health_window" _NET_WM_STATE | grep -q '_NET_WM_
 	exit 1
 fi
 capture_window system-health "$health_window"
+expect_steps_behind 'System Health' "$health_window"
 expect_brought_forward 'System Health' "$health_window" systemhealth open
 if [ "${DWM_LARGE_SURFACE_CAPTURE_ONLY:-0}" = 1 ]; then
 	ipc systemhealth close >/dev/null

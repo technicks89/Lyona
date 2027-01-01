@@ -26,7 +26,11 @@ the complete layout for 15 seconds, then **Keep changes** to accept it or
 restores the prior layout; if it cannot be restored, the preview stays, a
 notification says so, and Settings > Displays offers Keep current or Discard
 when reopened. Settings fills the screen below the panel and follows it when
-the screen is rotated, so the preview's buttons stay on screen. If a preview is interrupted, for example because
+the screen is rotated, so the preview's buttons stay on screen. A window you
+open, click or switch to comes in front of Settings, which stays open behind it,
+on the same page; to bring it back, open it again, switch to it with `Super+J` or
+`Super+K`, or click where it shows. Moving the pointer alone does neither. If a
+preview is interrupted, for example because
 the X session crashed mid-change, Settings drops it the next time it checks,
 without applying anything, and the layout then in use stays. When the prior
 layout cannot be restored automatically (its watchdog stopped, or it names a

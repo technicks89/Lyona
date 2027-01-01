@@ -20,6 +20,11 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- Settings and System health no longer stay on top of every other window. They
+  open in front, and a window you then open, click or switch to comes in front of
+  them, such as the terminal an update runs in. Open them again, or switch to
+  them, to bring them back. Existing installs need no change to
+  `window-rules.toml`, only a new login after the update (#643).
 - A panel popup opened right after another one closed no longer closes itself at
   once on a busy machine: a small gap left by the earlier fix is closed.
 - Ctrl-C at one of `lyona-upgrade-all`'s own questions ends the run with its
