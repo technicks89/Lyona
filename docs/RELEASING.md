@@ -69,12 +69,13 @@ It signs the source archive and the ISO before anything is published, which
 cannot be signed. The workflow runs `scripts/lyona-release` as:
 
 ```sh
-scripts/lyona-release --version v2027.01.0-beta.1 --iso lyona-2027.01.0-beta.1-x86_64.iso \
-	--bundle BUNDLE --notes docs/RELEASE-NOTES-2027.01.0-beta.1.md --prerelease --skip-checks
+scripts/lyona-release --version v2027.01.0 --iso lyona-2027.01.0-x86_64.iso \
+	--bundle BUNDLE --notes docs/RELEASE-NOTES-2027.01.0.md --prerelease --skip-checks
 ```
 
 `BUNDLE` is the signing step's bundle. The version must match `config.mk`; a
-stable one has no suffix, such as `v2026.10.0`. Run by
+stable one has no suffix, as here, and a beta has one, such as
+`v2027.01.0-beta.1`. Run by
 hand, use `--dry-run` to see the plan; without `--bundle` it publishes a
 release that `lyona-update` refuses.
 
@@ -206,6 +207,22 @@ boot opened the root volume, and the system reached the desktop.
 GTX 1080 Ti (`10de:1b06`, which `config/nvidia-legacy-gpus.tsv` maps to the
 legacy `580xx` branch), the installer detected the card and installed the
 NVIDIA driver. Stability and gaming on that driver are not yet tested.
+
+**VM qualification, 2026-12-31 and 2027-01-01** (`2027.01.0-beta.1`):
+- **Images:** the release workflow's `lyona-2027.01.0-beta.1-x86_64.iso`,
+  SHA-256 `650a2bbadf02d7a44fb4200368ba419db43bac436d067a4d29ece525f2df2a9a`, and
+  `lyona-2027.01.0-beta.1-aarch64.iso`, SHA-256
+  `4b73bac2eb9a3de66cd79117b9305b1d13c19f9b31fa7bda7e23ccb227296873`.
+- **Machines:** QEMU, UEFI, a standard VGA adapter on x86_64 (KVM, 4 GiB), and
+  an emulated aarch64 machine.
+- **Result:** fresh installs of both reached the desktop and passed the 48 desktop
+  checks. A 2026.12.0 install was updated to the beta and rolled back: 48 checks
+  passed after each, and the rollback restored every system file. On aarch64 the
+  wizard offered the USB stick it was started from as the disk to erase. That was
+  fixed (#640), and images built from the fix, started from a USB stick, installed
+  on both architectures and passed the 48 checks.
+- **Real machines:** an x86_64 desktop and an ARM laptop were updated from
+  2026.12.0 and rolled back over SSH, without errors.
 
 **Still untested:** stability and gaming on the NVIDIA driver, the current
 (non-legacy) NVIDIA driver and `470xx`, other real hardware, and Wi-Fi
@@ -438,7 +455,7 @@ run for ten minutes: then it may have hung until its time limit, and counts as
 failed. The ISO workflow is run by hand, from the Actions tab or:
 
 ```sh
-gh workflow run build-iso.yml -f channel=main -f notes=docs/RELEASE-NOTES-2026.12.0.md
+gh workflow run build-iso.yml -f channel=main -f notes=docs/RELEASE-NOTES-2027.01.0.md
 gh workflow run build-iso.yml -f channel=beta -f notes=docs/RELEASE-NOTES-2027.01.0-beta.1.md
 ```
 

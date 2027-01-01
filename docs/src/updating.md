@@ -94,6 +94,8 @@ lyona-cachyos sync-packagekit` (see "CachyOS repositories and kernel" in
   that the terminal closed before the update finished. The window stays open
   after the update until you press Enter. The panel count is read again when it
   closes.
+- **Where it opens:** in front of Settings, which stays open behind it
+  (since 2027.01).
 - **Floating:** the terminal tiles. Turn on **Float the update terminal** to
   float it. That uses the window class `lyona-update-float`, which a new
   install's `window-rules.toml` floats. An update adds only the rules for the

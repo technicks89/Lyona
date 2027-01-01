@@ -8,6 +8,13 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+## [2027.01.0] - 2027-01-01
+
+The second stable release: everything in 2027.01.0-beta.1, with what its
+qualification found fixed. Settings no longer hides the other windows, and
+`lyona-upgrade-all` asks before it updates Lyona. See
+`docs/RELEASE-NOTES-2027.01.0.md`.
+
 ### Changed
 
 - `lyona-upgrade-all` says when a Lyona update is available, with the new and the
@@ -25,8 +32,6 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
   them, such as the terminal an update runs in. Open them again, or switch to
   them, to bring them back. Existing installs need no change to
   `window-rules.toml`, only a new login after the update (#643).
-- A panel popup opened right after another one closed no longer closes itself at
-  once on a busy machine: a small gap left by the earlier fix is closed.
 - Ctrl-C at one of `lyona-upgrade-all`'s own questions ends the run with its
   summary, and makes `sudo` forget the password the run gave it, as quitting does.
 - The image installer no longer offers the USB stick it was started from as the
@@ -35,8 +40,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 - Installing or updating no longer copies Lyona's system units into
   `~/.config/systemd`, where they did nothing and stayed after a rollback. Copies
   already there are harmless and can be deleted.
-- A panel menu opened right after another closed no longer closes by itself when
-  the machine is busy: dwm took the keyboard from it for a moment.
+- A panel menu or popup opened right after another closed no longer closes by
+  itself when the machine is busy: dwm took the keyboard from it for a moment.
 - The `cosign` command in the documentation works for the images, which are
   larger than `cosign` reads by default.
 
@@ -5255,7 +5260,8 @@ status.
 
 - Prefer an installed ChatGPT desktop application for Super+A and hide its duplicate ChatGPT web entry from the managed application launcher, while retaining the web app as the fallback when no native desktop entry exists.
 
-[Unreleased]: https://github.com/technicks89/Lyona/compare/v2027.01.0-beta.1...HEAD
+[Unreleased]: https://github.com/technicks89/Lyona/compare/v2027.01.0...HEAD
+[2027.01.0]: https://github.com/technicks89/Lyona/compare/v2027.01.0-beta.1...v2027.01.0
 [2027.01.0-beta.1]: https://github.com/technicks89/Lyona/compare/v2026.12.0...v2027.01.0-beta.1
 [2026.12.0]: https://github.com/technicks89/Lyona/compare/v2026.12.0-beta.2...v2026.12.0
 [2026.12.0-beta.2]: https://github.com/technicks89/Lyona/compare/v2026.12.0-beta.1...v2026.12.0-beta.2
