@@ -111,7 +111,7 @@ fi
 # tests/test-panel-popup.py checks all of it at runtime.
 grep -Fq 'readonly property bool clickAwaySurface: Compositor.running' "$core/ClickAwayPopup.qml"
 grep -Fq 'implicitWidth: clickAwaySurface ? areaWidth : menuWidth' "$core/ClickAwayPopup.qml"
-grep -Fq 'onHasKeyboardChanged: if (!hasKeyboard) Qt.callLater(root.dismissWithoutKeyboard)' "$core/ClickAwayPopup.qml"
+grep -Fq 'onHasKeyboardChanged: if (!hasKeyboard && open && visible) Qt.callLater(root.dismissWithoutKeyboard)' "$core/ClickAwayPopup.qml"
 grep -Fq 'else if (root.open)' "$core/ClickAwayPopup.qml"
 grep -Fq 'command: Commands.watchCommand(["dwm-window-thumb", "watch-compositor"])' "$core/Compositor.qml"
 grep -Fq 'XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER' "$repo/dwm-window-thumb.c"

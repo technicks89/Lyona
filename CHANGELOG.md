@@ -16,6 +16,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 - Installing or updating no longer copies Lyona's system units into
   `~/.config/systemd`, where they did nothing and stayed after a rollback. Copies
   already there are harmless and can be deleted.
+- A panel menu opened right after another closed no longer closes by itself when
+  the machine is busy: dwm took the keyboard from it for a moment.
 - The `cosign` command in the documentation works for the images, which are
   larger than `cosign` reads by default.
 

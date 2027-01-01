@@ -355,21 +355,27 @@ apply_keymap() {
 	say --foreground $COLOR_DIM "Keyboard set to $KEYMAP: the passwords below are typed with it."
 }
 
+# The disk SOURCE is on: itself, or what its partition or mapping is part of.
+disks_under() { # SOURCE
+	lsblk -nsrpo PATH,TYPE -- "$1" 2>/dev/null | awk '$2 == "disk" { print $1 }'
+}
+
 # The disks that hold the medium this booted from, one path a line, so that it is
-# not offered as the disk to erase. Once archiso has copied the image into RAM
-# (copytoram=auto, on aarch64) the medium is no longer mounted: it is then found
-# as archiso found it, by the UUID on the kernel command line. Either way it may
-# be the whole disk, a partition of it, or a mapping on one.
+# not offered as the disk to erase: the one mounted. Once archiso has copied the
+# image into RAM (copytoram=auto, on aarch64) none is, and it is found as archiso
+# found it, by the UUID on the kernel command line. Two sticks with the same image
+# then look the same, and neither is offered.
 medium_disks() {
-	local source uuid
-	{
-		findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || :
-		uuid=$(grep -o 'archisosearchuuid=[^ ]*' "$LYONA_CMDLINE" 2>/dev/null) || uuid=
-		[[ -z $uuid ]] || lsblk -nrpo PATH,UUID 2>/dev/null |
-			awk -v uuid="${uuid#*=}" '$2 == uuid { print $1 }'
-	} | sort -u | while IFS= read -r source; do
-		lsblk -nsrpo PATH,TYPE -- "$source" 2>/dev/null | awk '$2 == "disk" { print $1 }'
-	done | sort -u
+	local mounted uuid source
+	mounted=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null) || mounted=
+	[[ -z $mounted ]] || mounted=$(disks_under "$mounted") || mounted=
+	if [[ -n $mounted ]]; then
+		printf '%s\n' "$mounted"
+		return 0
+	fi
+	uuid=$(grep -o 'archisosearchuuid=[^ ]*' "$LYONA_CMDLINE" 2>/dev/null) || return 0
+	lsblk -nrpo PATH,UUID 2>/dev/null | awk -v uuid="${uuid#*=}" '$2 == uuid { print $1 }' |
+		while IFS= read -r source; do disks_under "$source"; done | sort -u
 }
 
 ask_disk() {

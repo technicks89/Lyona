@@ -39,6 +39,7 @@ ShellRoot {
  ClickAwayPopup { id: late; targetWindow: panel; open: false; wantsKeyboard: open; popupX: 40; popupWidth: 280; popupHeight: 300; onDismissed: open = false; Rectangle { anchors.fill: parent; color: "blue" } }
  IpcHandler { target: "test"
   function open(name: string): void { (name === "late" ? late : plain).open = true; }
+  function reopen(name: string): void { const popup = name === "late" ? late : plain; popup.open = false; popup.open = true; }
   function state(name: string): string { const popup = name === "late" ? late : plain; return [popup.open, popup.visible, Compositor.running].join(" "); } }
 }''')
  # The checkout's dwm-window-thumb, as the installed one is on PATH.
@@ -114,6 +115,15 @@ ShellRoot {
   # No compositor: the menu alone, and a desktop click closes it (dwm, #384).
   assert not state()['compositor']
   for which in ('plain','late'): check_clicks(False)
+  # Closed and opened again at once: the keyboard the first showing lost by
+  # closing is no click away from the second.
+  for which in ('plain','late'):
+   open_popup()
+   run('quickshell','ipc','call','test','reopen',which).check_returncode()
+   time.sleep(.4)
+   assert state()=={'open':True,'visible':True,'compositor':False},"A popup opened again at once closed by itself: %r"%state()
+   wait_for(lambda: popup() is not None and run('xdotool','getwindowfocus').stdout.strip()==popup()['WINDOW'],'a popup opened again at once did not get the keyboard')
+   click(700,500); assert_dismissed("Outside click did not dismiss a popup opened again at once")
   which='plain'
 
   # A stale size from X is asked for again (#431). Qt sends the two implicit

@@ -215,8 +215,9 @@ disk_stubs='findmnt() { [[ -n ${STICK:-} ]] && printf "%s\n" "$STICK"; }
 	lsblk() {
 		case "$*" in
 		"-nrpo PATH,UUID") printf "%s\n" "/dev/sda 2026-12-31-22-23-09-00" "/dev/sda1 2026-12-31-22-23-09-00" \
-			"/dev/sda2 1234-ABCD" "/dev/sdaa 77-88" "/dev/mapper/ventoy ${VENTOY_UUID:-}" "/dev/nvme0n1 " ;;
+			"/dev/sda2 1234-ABCD" "/dev/sdaa ${OTHER_UUID:-77-88}" "/dev/mapper/ventoy ${VENTOY_UUID:-}" "/dev/nvme0n1 " ;;
 		"-nsrpo PATH,TYPE -- /dev/sda") echo "/dev/sda disk" ;;
+		"-nsrpo PATH,TYPE -- /dev/sdaa") echo "/dev/sdaa disk" ;;
 		"-nsrpo PATH,TYPE -- /dev/sda1") printf "%s\n" "/dev/sda1 part" "/dev/sda disk" ;;
 		"-nsrpo PATH,TYPE -- /dev/mapper/ventoy") printf "%s\n" "/dev/mapper/ventoy dm" "/dev/sdaa1 part" "/dev/sdaa disk" ;;
 		"-dn --output PATH,SIZE,MODEL -e 7,11") printf "%s\n" "/dev/sda 28.7G USB Stick" "/dev/sdaa 60G Other Disk" "/dev/nvme0n1 931G NVMe" ;;
@@ -240,6 +241,13 @@ for mounted in /dev/sda /dev/sda1; do
 	[[ $(offered 'quiet' "STICK=$mounted") == "$without_stick" ]] ||
 		fail "the medium, mounted from $mounted, was offered: $(cat "$work/gum.log")"
 done
+# A second stick with the same image: still offered while the one booted from is
+# mounted, as then it is known which it is; neither is once that is unmounted.
+same='OTHER_UUID=2026-12-31-22-23-09-00'
+[[ $(offered "$searched" "STICK=/dev/sda1; $same") == "$without_stick" ]] ||
+	fail "another stick with the same image was left out: $(cat "$work/gum.log")"
+[[ $(offered "$searched" "STICK=; $same") == '/dev/nvme0n1 931G NVMe' ]] ||
+	fail "one of two sticks that look the same was offered: $(cat "$work/gum.log")"
 # The image as a file on a stick (Ventoy): the disk under the mapping.
 [[ $(offered 'archisosearchuuid=2026-01-01-00-00-00-00' 'STICK=; VENTOY_UUID=2026-01-01-00-00-00-00') == '/dev/sda 28.7G USB Stick /dev/nvme0n1 931G NVMe' ]] ||
 	fail "the stick under a mapping was offered: $(cat "$work/gum.log")"

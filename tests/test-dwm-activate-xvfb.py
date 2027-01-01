@@ -84,6 +84,7 @@ class SetWindowAttributes(ctypes.Structure):
 
 X.XChangeWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
                                       ctypes.POINTER(SetWindowAttributes)]
+X.XCheckTypedWindowEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.POINTER(XEvent)]
 X.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
 CW_OVERRIDE_REDIRECT = 1 << 9
 
@@ -269,6 +270,43 @@ with tempfile.TemporaryDirectory(prefix='dwm-activate-', dir=os.environ.get('DWM
         wait(lambda: focused() == second,
              'the focus did not return to the client after a popup that focused itself closed '
              '(focus 0x%x, client 0x%x)' % (focused(), second))
+
+        # A popup closed and another opened while dwm is behind (stopped): Qt
+        # has focused the new one itself before dwm reads that the first
+        # closed. dwm gave the keyboard to the client then, and back to the
+        # popup once it read its request; the popup, which closes when it loses
+        # the keyboard, was gone.
+        def popup_window():
+            win = X.XCreateSimpleWindow(display, root, 20, 600, 100, 50, 0, 0, 0x669933)
+            attributes = SetWindowAttributes(override_redirect=1, event_mask=1 << 21)  # FocusChangeMask
+            X.XChangeWindowAttributes(display, win, CW_OVERRIDE_REDIRECT | 1 << 11, ctypes.byref(attributes))
+            return win
+
+        earlier, later = popup_window(), popup_window()
+        X.XMapWindow(display, earlier)
+        X.XSync(display, 0)
+        time.sleep(0.3)
+        request(earlier, 1)
+        wait(lambda: focused() == earlier, 'a popup asking for the keyboard did not get it')
+        wm.send_signal(signal.SIGSTOP)
+        try:
+            X.XDestroyWindow(display, earlier)
+            X.XMapWindow(display, later)
+            X.XSync(display, 0)
+            X.XSetInputFocus(display, later, 1, 0)  # RevertToPointerRoot, CurrentTime
+            X.XSync(display, 0)
+            request(later, 1)
+        finally:
+            wm.send_signal(signal.SIGCONT)
+        time.sleep(0.5)
+        event = XEvent()
+        if X.XCheckTypedWindowEvent(display, later, 10, ctypes.byref(event)):  # FocusOut
+            fail('a popup lost the keyboard when dwm read late that the popup before it had closed')
+        if focused() != later:
+            fail('the popup opened last does not have the keyboard (focus 0x%x, popup 0x%x)' % (focused(), later))
+        X.XDestroyWindow(display, later)
+        X.XSync(display, 0)
+        wait(lambda: focused() == second, 'the focus did not return to the client after the later popup closed')
 
         # An application asking for itself: urgent, and the focus stays.
         request(first, 1)
