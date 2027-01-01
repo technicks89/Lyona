@@ -29,6 +29,7 @@
 
 #include <cerrno>
 #include <csignal>
+#include <fcntl.h>
 #include <poll.h>
 #include <termios.h>
 #include <unistd.h>
@@ -103,32 +104,64 @@ struct Interrupted {};
 volatile std::sig_atomic_t question_interrupted = 0;
 void note_question_interrupt(int) { question_interrupted = 1; }
 
-// Waits for an answer to read, or the end of the input; throws Interrupted for
-// Ctrl-C. SIGINT is let in only while it waits, so none is missed.
-void wait_for_answer()
+// Reads the line typed at a question into ANSWER; false at the end of the input,
+// and from then on. Throws Interrupted for Ctrl-C, also after part of a line:
+// SIGINT is let in only while this waits for input, and the read never waits, so
+// no Ctrl-C is missed or ends the program itself.
+bool read_answer(std::string &answer)
 {
+	static bool ended = false;
+	static std::string typed; // what came after the line before
+	answer.clear();
+	if (ended || !std::cin)
+		return false;
+
 	struct sigaction action {}, old_action {};
 	action.sa_handler = note_question_interrupt;
 	sigemptyset(&action.sa_mask);
-	sigset_t block, old_mask, waiting;
+	sigset_t block, old_mask;
 	sigemptyset(&block);
 	sigaddset(&block, SIGINT);
 	question_interrupted = 0;
 	sigprocmask(SIG_BLOCK, &block, &old_mask);
-	waiting = old_mask;
 	sigaction(SIGINT, &action, &old_action);
 	// Started with Ctrl-C ignored (nohup): it stays ignored.
 	if (old_action.sa_handler == SIG_IGN)
 		sigaction(SIGINT, &old_action, nullptr);
-	pollfd input{STDIN_FILENO, POLLIN, 0};
-	while (ppoll(&input, 1, nullptr, &waiting) < 0 && errno == EINTR && !question_interrupted) {
+
+	size_t end;
+	while ((end = typed.find('\n')) == std::string::npos && !ended && !question_interrupted) {
+		pollfd input{STDIN_FILENO, POLLIN, 0};
+		if (ppoll(&input, 1, nullptr, &old_mask) < 0) {
+			ended = errno != EINTR;
+			continue;
+		}
+		char buffer[256];
+		// Ctrl-C since ppoll returned has dropped the input: a read that waits
+		// would hang here. Only for the read, as others share the terminal.
+		int flags = fcntl(STDIN_FILENO, F_GETFL);
+		if (flags >= 0)
+			fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
+		ssize_t count = read(STDIN_FILENO, buffer, sizeof buffer);
+		int error = errno;
+		if (flags >= 0)
+			fcntl(STDIN_FILENO, F_SETFL, flags);
+		if (count > 0)
+			typed.append(buffer, static_cast<size_t>(count));
+		else
+			ended = count == 0 || (error != EINTR && error != EAGAIN);
 	}
+
 	sigaction(SIGINT, &old_action, nullptr);
 	sigprocmask(SIG_SETMASK, &old_mask, nullptr);
 	if (question_interrupted) {
+		typed.clear();
 		std::cout << '\n' << std::flush;
 		throw Interrupted{};
 	}
+	answer = typed.substr(0, end);
+	typed.erase(0, end == std::string::npos ? end : end + 1);
+	return end != std::string::npos || !answer.empty();
 }
 
 char ask(const std::string &question, const std::string &choices, char fallback)
@@ -137,14 +170,8 @@ char ask(const std::string &question, const std::string &choices, char fallback)
 		return fallback;
 	for (;;) {
 		std::cout << question << ' ' << std::flush;
-		// After the end of the input there is nothing to wait for.
-		if (!std::cin)
-			return fallback;
-		wait_for_answer();
 		std::string answer;
-		if (!std::getline(std::cin, answer))
-			return fallback;
-		if (answer.empty())
+		if (!read_answer(answer) || answer.empty())
 			return fallback;
 		char c = static_cast<char>(std::tolower(static_cast<unsigned char>(answer[0])));
 		if (choices.find(c) != std::string::npos)

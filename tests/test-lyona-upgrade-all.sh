@@ -343,7 +343,8 @@ if [[ -x /usr/bin/script ]]; then
 	done
 	# Ctrl-C at the question stops the run, and sudo forgets the password it was
 	# given at the start; the same at the question after a failed step. Typed once
-	# the question is there.
+	# the question is there. And after part of an answer that Ctrl-D, not Enter,
+	# has sent.
 	key='\x03'
 	interrupt() { # QUESTION ARGS...
 		status=0
@@ -366,7 +367,10 @@ while status is None and time.time() < deadline:
             pass
     if not asked and question.encode() in shown:
         asked = True
-        os.write(terminal, os.environ.pop("KEY").encode().decode("unicode_escape").encode())
+        # One after the other: Ctrl-C drops what was typed and not read yet.
+        for key in os.environ["KEY"].split("|"):
+            os.write(terminal, key.encode().decode("unicode_escape").encode())
+            time.sleep(0.3)
     ended, code = os.waitpid(pid, os.WNOHANG)
     if ended:
         status = code
@@ -382,24 +386,34 @@ if status is None:
 sys.exit(f"ended by signal {os.WTERMSIG(status)}" if os.WIFSIGNALED(status) else os.WEXITSTATUS(status))
 PY
 	}
-	for case in lyona system; do
+	for case in lyona system partial; do
 		reset
 		printf '[misc]\npre_sudo = true\n' | config
 		check_json "$behind"
 		question='[s]kip it? [s]'
-		if [[ $case == lyona ]]; then
-			tool pacman
-		else
+		only=lyona,system key='\x03'
+		tool pacman
+		if [[ $case == system ]]; then
 			tool pacman 'exit 1'
-			question='or [q]uit? [c]'
+			question='or [q]uit? [c]' only=system,mandb
+		elif [[ $case == partial ]]; then
+			key='u\x04|\x03'
 		fi
-		interrupt "$question" "$bin" --notify-end never --only "$([[ $case == lyona ]] && echo lyona,system || echo system,mandb)"
+		interrupt "$question" "$bin" --notify-end never --only "$only"
 		expect_status 130
 		assert_contains "$out" 'FAILED (stopped by Ctrl-C)'
 		assert_contains "$out" 'Stopped before the remaining steps.'
 		[[ $(tail -n 1 "$sudo_log") == 'sudo -k' ]] || fail "Ctrl-C at $case's question left sudo's password: $(cat "$sudo_log")"
 		if grep -Fq 'lyona-update apply' "$log"; then fail 'Ctrl-C at the question started the update'; fi
 	done
+	# Part of an answer and the end of the input: it counts.
+	reset
+	tool pacman
+	check_json "$behind"
+	key='u\x04|\x04'
+	interrupt '[s]kip it? [s]' "$bin" --notify-end never --only lyona,system
+	expect_status 0
+	assert_contains "$out" 'Lyona: OK'
 	# After Ctrl-D, the end of the input, a later question takes its default at
 	# once, as nothing more can be answered.
 	reset
