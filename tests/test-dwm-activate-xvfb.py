@@ -84,6 +84,9 @@ class SetWindowAttributes(ctypes.Structure):
 
 X.XChangeWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
                                       ctypes.POINTER(SetWindowAttributes)]
+X.XMoveWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int]
+X.XGetGeometry.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)] + [
+    ctypes.POINTER(ctypes.c_int)] * 2 + [ctypes.POINTER(ctypes.c_uint)] * 4
 X.XCheckTypedWindowEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.POINTER(XEvent)]
 X.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
 CW_OVERRIDE_REDIRECT = 1 << 9
@@ -282,6 +285,18 @@ with tempfile.TemporaryDirectory(prefix='dwm-activate-', dir=os.environ.get('DWM
             X.XChangeWindowAttributes(display, win, CW_OVERRIDE_REDIRECT | 1 << 11, ctypes.byref(attributes))
             return win
 
+        # Moving a window that is no popup is a request to dwm, which then moves
+        # it: once it has moved, dwm has handled every event before that too.
+        # Never mapped, so neither the focus nor the client list changes.
+        marker = X.XCreateSimpleWindow(display, root, 0, 0, 10, 10, 0, 0, 0)
+
+        def marker_x():
+            parent, x, y = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_int()
+            sizes = [ctypes.c_uint() for _ in range(4)]
+            X.XGetGeometry(display, marker, ctypes.byref(parent), ctypes.byref(x), ctypes.byref(y),
+                           *[ctypes.byref(size) for size in sizes])
+            return x.value
+
         earlier, later = popup_window(), popup_window()
         X.XMapWindow(display, earlier)
         X.XSync(display, 0)
@@ -296,9 +311,13 @@ with tempfile.TemporaryDirectory(prefix='dwm-activate-', dir=os.environ.get('DWM
             X.XSetInputFocus(display, later, 1, 0)  # RevertToPointerRoot, CurrentTime
             X.XSync(display, 0)
             request(later, 1)
+            X.XMoveWindow(display, marker, 70, 0)
+            X.XSync(display, 0)
+            if marker_x() != 0:
+                fail('the marker window moved without dwm: it cannot tell when dwm has caught up')
         finally:
             wm.send_signal(signal.SIGCONT)
-        time.sleep(0.5)
+        wait(lambda: marker_x() == 70, 'dwm did not handle the events queued while it was stopped', 20)
         event = XEvent()
         if X.XCheckTypedWindowEvent(display, later, 10, ctypes.byref(event)):  # FocusOut
             fail('a popup lost the keyboard when dwm read late that the popup before it had closed')
@@ -307,6 +326,8 @@ with tempfile.TemporaryDirectory(prefix='dwm-activate-', dir=os.environ.get('DWM
         X.XDestroyWindow(display, later)
         X.XSync(display, 0)
         wait(lambda: focused() == second, 'the focus did not return to the client after the later popup closed')
+        X.XDestroyWindow(display, marker)
+        X.XSync(display, 0)
 
         # An application asking for itself: urgent, and the focus stays.
         request(first, 1)
