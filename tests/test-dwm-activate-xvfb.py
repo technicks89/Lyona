@@ -130,10 +130,57 @@ def wait(predicate, message, seconds=4):
     fail(message)
 
 
+# Loaded into dwm: the next time it moves the keyboard after PAUSE appears, it
+# stops just before, says so by renaming PAUSE to PAUSE.now, and goes on once
+# that is gone (10 s at most).
+PAUSE_SOURCE = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <X11/Xlib.h>
+
+int XSetInputFocus(Display *display, Window window, int revert, Time when)
+{
+	int (*real)(Display *, Window, int, Time) = (int (*)(Display *, Window, int, Time))dlsym(RTLD_NEXT, "XSetInputFocus");
+	const char *pause_file = getenv("DWM_TEST_FOCUS_PAUSE");
+	char now[4096];
+
+	if (pause_file) {
+		snprintf(now, sizeof now, "%s.now", pause_file);
+		if (!rename(pause_file, now)) {
+			for (int i = 0; i < 1000 && !access(now, F_OK); i++)
+				usleep(10000);
+			/* For the server to handle what the test sent before that. */
+			usleep(200000);
+		}
+	}
+	return real(display, window, revert, when);
+}
+"""
+
+
+def focus_pause(base):
+    """The environment that loads the pause into dwm; empty without a compiler."""
+    compiler = shutil.which('cc') or shutil.which('gcc') or shutil.which('clang')
+    if not compiler:
+        return {}
+    source, library = base / 'pause.c', base / 'pause.so'
+    source.write_text(PAUSE_SOURCE)
+    built = subprocess.run([compiler, '-shared', '-fPIC', '-o', str(library), str(source), '-ldl'],
+                           capture_output=True, text=True)
+    if built.returncode != 0:
+        fail('the pause for dwm did not compile: ' + built.stderr)
+    return {'LD_PRELOAD': str(library), 'DWM_TEST_FOCUS_PAUSE': str(base / 'pause')}
+
+
 with tempfile.TemporaryDirectory(prefix='dwm-activate-', dir=os.environ.get('DWM_TEST_TMP_ROOT')) as temp:
     base = Path(temp)
     env = {**os.environ, 'HOME': str(base), 'XDG_CONFIG_HOME': str(base / 'config'),
            'XDG_RUNTIME_DIR': str(base)}
+    pause_env = focus_pause(base)
+    env.update(pause_env)
     log = (base / 'dwm.log').open('w')
     wm = subprocess.Popen([str(repo / 'dwm')], env=env, stdout=log, stderr=log)
     display = None
@@ -328,6 +375,42 @@ with tempfile.TemporaryDirectory(prefix='dwm-activate-', dir=os.environ.get('DWM
         wait(lambda: focused() == second, 'the focus did not return to the client after the later popup closed')
         X.XDestroyWindow(display, marker)
         X.XSync(display, 0)
+
+        # The same with dwm between its two steps: it has seen that no popup has
+        # the keyboard, and is about to give it to the client, when the new
+        # popup opens and focuses itself. The client must not get it after that.
+        if pause_env:
+            earlier, later = popup_window(), popup_window()
+            X.XMapWindow(display, earlier)
+            X.XSync(display, 0)
+            time.sleep(0.3)
+            request(earlier, 1)
+            wait(lambda: focused() == earlier, 'a popup asking for the keyboard did not get it')
+            pause = Path(pause_env['DWM_TEST_FOCUS_PAUSE'])
+            pause.touch()
+            X.XDestroyWindow(display, earlier)
+            X.XSync(display, 0)
+            paused = pause.with_name('pause.now')
+            wait(paused.exists, 'dwm did not move the keyboard from a closed popup')
+            # Sent, not synced: with the server dwm's alone, the answer comes only
+            # after dwm goes on.
+            X.XMapWindow(display, later)
+            request(later, 1)
+            X.XSetInputFocus(display, later, 1, 0)
+            X.XFlush(display)
+            paused.unlink()
+            X.XSync(display, 0)
+            time.sleep(1)
+            if X.XCheckTypedWindowEvent(display, later, 10, ctypes.byref(event)):  # FocusOut
+                fail('a popup lost the keyboard that it took while dwm gave it back from the popup before it')
+            if focused() != later:
+                fail('the popup opened meanwhile does not have the keyboard (focus 0x%x, popup 0x%x)'
+                     % (focused(), later))
+            X.XDestroyWindow(display, later)
+            X.XSync(display, 0)
+            wait(lambda: focused() == second, 'the focus did not return to the client after that popup closed')
+        else:
+            print('SKIP: no C compiler for the pause between dwm\'s two steps')
 
         # An application asking for itself: urgent, and the focus stays.
         request(first, 1)

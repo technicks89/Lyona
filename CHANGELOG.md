@@ -20,6 +20,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- A panel popup opened right after another one closed no longer closes itself at
+  once on a busy machine: a small gap left by the earlier fix is closed.
 - Ctrl-C at one of `lyona-upgrade-all`'s own questions ends the run with its
   summary, and makes `sudo` forget the password the run gave it, as quitting does.
 - The image installer no longer offers the USB stick it was started from as the
