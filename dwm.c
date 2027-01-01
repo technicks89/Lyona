@@ -121,6 +121,7 @@ struct Client {
 	unsigned int publishedtags; /* tags last published for publishedwin */
 	Window publishedwin; /* None until setclientdesktop first publishes */
 	int isfixed, isfloating, isurgent, neverfocus, isterminal, noswallow, alwaysontop;
+	int behind; /* #643: how far a full-size shell window has stepped back */
 	int issteam;
 	/* Where a fullscreen that covers the monitor goes back to (#533): kept on
 	 * entering it, not read from oldx..oldh, which every resize and the
@@ -237,6 +238,11 @@ static int isvisiblefullscreen(Client *c);
 static int monitorhasfullscreen(Monitor *m);
 static void raisefullscreenclients(Client *c);
 static void raisealwaysontopclients(Client *c);
+static int iscover(Client *c);
+static int isontop(Client *c);
+static Client *frontcover(Monitor *m);
+static int stepcovers(Client *c);
+static void lowercovers(Client *c);
 static void raisefloatingclients(Client *c);
 static void raiseselectedclient(Monitor *m);
 static int restackraisesselected(Monitor *m);
@@ -1508,6 +1514,11 @@ enternotify(XEvent *e)
 	if (!(c = wintotitleclient(ev->window)))
 		c = wintoclient(ev->window);
 	m = c ? c->mon : wintomon(ev->window);
+	/* The pointer alone never brings a full-size shell window forward or
+	 * sends it back (#643): the window in front there keeps the focus. */
+	if (c && (c->behind || (frontcover(m) && !iscover(c) && !isontop(c)
+			&& !isvisiblefullscreen(c))))
+		c = m->sel;
 	if (m != selmon) {
 		unfocus(selmon->sel, 1);
 		selmon = m;
@@ -1538,6 +1549,8 @@ expose(XEvent *e)
 void
 focus(Client *c)
 {
+	XEvent ev;
+
 	/* A client (or the desktop) has the keyboard now: a popup the panel
 	 * opened gives it to the client when it closes, not to the panel. */
 	barfocus = None;
@@ -1563,6 +1576,11 @@ focus(Client *c)
 		ewmh_clear_active_window();
 	}
 	selmon->sel = c;
+	if (c && stepcovers(c)) {
+		restackprioritywindows();
+		XSync(dpy, False);
+		while (XCheckMaskEvent(dpy, EnterWindowMask, &ev));
+	}
 	updateselectedmonitor();
 	updatelayoutprop();
 	updatetitlebars();
@@ -2991,6 +3009,10 @@ restack(Monitor *m)
 		restackprioritywindows();
 		return;
 	}
+	/* The selected window may have been tiled, or left fullscreen, without a
+	 * change of the focus: a full-size shell window goes behind it as it is now. */
+	if (ISVISIBLE(m->sel))
+		stepcovers(m->sel);
 	if (restackraisesselected(m))
 		XRaiseWindow(dpy, m->sel->cw.win);
 	if (m->lt[m->sellt]->arrange) {
@@ -3044,7 +3066,8 @@ raisefullscreenclients(Client *c)
 int
 restackraisesselected(Monitor *m)
 {
-	return m->sel && (m->sel->isfloating || !m->lt[m->sellt]->arrange);
+	return m->sel && !m->sel->behind
+		&& (m->sel->isfloating || !m->lt[m->sellt]->arrange);
 }
 
 void
@@ -3055,6 +3078,8 @@ restackprioritywindows(void)
 	OverrideWindow *ow;
 	Window focused;
 
+	for (m = mons; m; m = m->next)
+		lowercovers(m->stack);
 	for (m = mons; m; m = m->next)
 		raisefloatingclients(m->stack);
 	for (m = mons; m; m = m->next)
@@ -3082,13 +3107,80 @@ restackprioritywindows(void)
 		focusfullscreenforoverride(focused);
 }
 
+/* The shell's full-size windows, Settings and System health, are always on top
+ * and fill the area below the panel, so nothing else could be seen while one
+ * was open, the update terminal Settings opens included (#643). Such a window
+ * is in front only until another one is chosen: opened, clicked, or focused
+ * with a key. It then steps back: behind a floating window as any floating
+ * window does, and behind a tiled one under all the others. Chosen again, it is
+ * in front. This needs no rule, so a window-rules.toml from before it works. */
+enum { BehindNone, BehindFloating, BehindAll };
+
+/* The shell's windows have no WM_CLASS: their titles tell them, as in the
+ * rules. Nine tenths each way: the exact size depends on the panel's height. */
+int
+iscover(Client *c)
+{
+	return c->alwaysontop && c->isfloating && !fs_active(c->cw.fsmode)
+		&& !strncmp(c->name, "dwm ", 4)
+		&& c->w * 10 >= c->mon->ww * 9 && c->h * 10 >= c->mon->wh * 9;
+}
+
+int
+isontop(Client *c)
+{
+	return (c->alwaysontop || c->cw.ewmhabove) && !c->behind;
+}
+
+/* The full-size shell window in front on M, if there is one. */
+Client *
+frontcover(Monitor *m)
+{
+	Client *c;
+
+	for (c = m->clients; c; c = c->next)
+		if (!c->behind && ISVISIBLE(c) && iscover(c))
+			return c;
+	return NULL;
+}
+
+/* C was given the focus: brings it forward when it had stepped back, and steps
+ * the full-size shell windows on its monitor back behind it. Not for a window
+ * that is on top itself: the shell's own prompts open over Settings. Returns
+ * whether anything has to be restacked. */
+int
+stepcovers(Client *c)
+{
+	Client *w;
+	int behind, changed = c->behind != BehindNone;
+
+	c->behind = BehindNone;
+	if (isontop(c))
+		return changed;
+	behind = c->isfloating ? BehindFloating : BehindAll;
+	for (w = c->mon->clients; w; w = w->next)
+		if (w != c && w->behind < behind && ISVISIBLE(w) && (w->behind || iscover(w))) {
+			w->behind = behind;
+			changed = 1;
+		}
+	return changed;
+}
+
+void
+lowercovers(Client *c)
+{
+	for (; c; c = c->snext)
+		if (c->behind == BehindAll && ISVISIBLE(c))
+			XLowerWindow(dpy, c->cw.win);
+}
+
 void
 raisealwaysontopclients(Client *c)
 {
 	if (!c)
 		return;
 	raisealwaysontopclients(c->snext);
-	if ((c->alwaysontop || c->cw.ewmhabove) && ISVISIBLE(c))
+	if (isontop(c) && ISVISIBLE(c))
 		XRaiseWindow(dpy, c->cw.win);
 }
 
@@ -3098,8 +3190,8 @@ raisefloatingclients(Client *c)
 	if (!c)
 		return;
 	raisefloatingclients(c->snext);
-	if (c->isfloating && ISVISIBLE(c)
-	    && !c->alwaysontop && !c->cw.ewmhabove && !isvisiblefullscreen(c))
+	if (c->isfloating && ISVISIBLE(c) && c->behind != BehindAll
+	    && !isontop(c) && !isvisiblefullscreen(c))
 		XRaiseWindow(dpy, c->cw.win);
 }
 
@@ -3110,7 +3202,7 @@ raiseselectedclient(Monitor *m)
 
 	if (!m || !(c = m->sel) || !ISVISIBLE(c))
 		return;
-	if (c->alwaysontop || c->cw.ewmhabove || isvisiblefullscreen(c))
+	if (isontop(c) || isvisiblefullscreen(c))
 		return;
 	/* Only where restack() itself raises the selected client, so that it is not
 	 * left under the floating clients raised just before it. A tiled selected
@@ -6224,20 +6316,29 @@ updatewmhints(Client *c)
 /* Focus the first visible client on the selected monitor carrying any of
  * `tags` and warp the pointer onto it. With no such client the pointer goes to
  * the monitor centre instead, so a warp-enabled view() never leaves it behind
- * on the monitor it came from. */
+ * on the monitor it came from. With a full-size shell window there (#643), the
+ * window focused last, which view() has just focused again, keeps the focus:
+ * another one would change what is in front. */
 static void
 focusfirsttagged(unsigned int tags)
 {
-	Client *c;
+	Client *c, *first = NULL;
 
-	for (c = selmon->clients; c; c = c->next) {
+	for (c = selmon->clients; c; c = c->next)
 		if ((c->tags & tags) && ISVISIBLE(c)) {
-			focus(c);
-			if (cursorwarp && viewwarps)
-				XWarpPointer(dpy, None, c->cw.win, 0, 0, 0, 0,
-					c->w / 2, c->h / 2);
-			return;
+			if (!first)
+				first = c;
+			if (c->behind || iscover(c)) {
+				first = selmon->sel;
+				break;
+			}
 		}
+	if ((c = first)) {
+		focus(c);
+		if (cursorwarp && viewwarps)
+			XWarpPointer(dpy, None, c->cw.win, 0, 0, 0, 0,
+				c->w / 2, c->h / 2);
+		return;
 	}
 	if (cursorwarp && viewwarps)
 		XWarpPointer(dpy, None, root, 0, 0, 0, 0,

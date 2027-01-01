@@ -232,6 +232,12 @@ Invariants:
   floating one. `restack()` and `raiseselectedclient()` both use it, so they
   cannot disagree. A tiled selected client stays below floating clients and
   below popups an application raised itself.
+- The shell's full-size windows (Settings, System Health) count as always on top
+  only until another window gets the focus (`iscover()`, `stepcovers()`, #643):
+  then they are behind a floating one as any floating window, or under all the
+  others behind a tiled one, until focused again. Only `focus()` changes this, and
+  `enternotify()` lets the pointer alone neither focus one that stepped back nor
+  send back one in front. `focusfirsttagged()` keeps it across a tag change.
 - The mechanism and the policy of going floating are separate:
   `setfloating(c, shrink)` toggles the client, and `shrink` alone decides whether
   a tiled client pops out smaller. Keys and buttons (`togglefloating`) pass 1;
@@ -250,6 +256,8 @@ Regression coverage:
   the floating-layout shrink, and the stacking order in a live Xvfb session.
 - `make check-dwm-roundtrips` pins that the selected client is raised after the
   floating pass.
+- `make check-dwm-covers-xvfb` drives the stepping back with stand-in windows,
+  and `make check-quickshell-large-surfaces-xvfb` checks it with the real ones.
 - `make check-dwm-floating-guards` pins the structure above: the shared
   predicate, `setfloating` and its callers, the named constant and its default,
   and that a `config.h` without the constant still builds.

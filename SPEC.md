@@ -710,7 +710,10 @@ repairs are unavailable, and the report says so.
 The managed Quickshell layer must grow into one discoverable Settings
 application. Settings fills the selected monitor below the panel, which stays
 visible, matching System Health (#231; fullscreen until then, which put the
-panel below it). Appearance scrolling stays within vertical content bounds;
+panel below it). Both open in front of the other windows, and step behind one
+that is then opened, clicked or focused with a key, until they are chosen again
+(#643); the pointer moving alone changes nothing, and the shell's own prompts
+open over them. Appearance scrolling stays within vertical content bounds;
 cursor changes update existing named X11 cursors and toolkit settings without
 requiring a reboot. The application must use a hybrid integration model:
 
