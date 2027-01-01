@@ -3009,6 +3009,10 @@ restack(Monitor *m)
 		restackprioritywindows();
 		return;
 	}
+	/* The selected window may have been tiled, or left fullscreen, without a
+	 * change of the focus: a full-size shell window goes behind it as it is now. */
+	if (ISVISIBLE(m->sel))
+		stepcovers(m->sel);
 	if (restackraisesselected(m))
 		XRaiseWindow(dpy, m->sel->cw.win);
 	if (m->lt[m->sellt]->arrange) {
@@ -6312,18 +6316,23 @@ updatewmhints(Client *c)
 /* Focus the first visible client on the selected monitor carrying any of
  * `tags` and warp the pointer onto it. With no such client the pointer goes to
  * the monitor centre instead, so a warp-enabled view() never leaves it behind
- * on the monitor it came from. A full-size shell window stays as it was left
- * (#643): in front it is the one focused, and stepped back only when alone. */
+ * on the monitor it came from. With a full-size shell window there (#643), the
+ * window focused last, which view() has just focused again, keeps the focus:
+ * another one would change what is in front. */
 static void
 focusfirsttagged(unsigned int tags)
 {
-	Client *c, *first = frontcover(selmon);
+	Client *c, *first = NULL;
 
-	if (first && !(first->tags & tags))
-		first = NULL;
-	for (c = selmon->clients; c && (!first || first->behind); c = c->next)
-		if ((c->tags & tags) && ISVISIBLE(c) && (!first || !c->behind))
-			first = c;
+	for (c = selmon->clients; c; c = c->next)
+		if ((c->tags & tags) && ISVISIBLE(c)) {
+			if (!first)
+				first = c;
+			if (c->behind || iscover(c)) {
+				first = selmon->sel;
+				break;
+			}
+		}
 	if ((c = first)) {
 		focus(c);
 		if (cursorwarp && viewwarps)

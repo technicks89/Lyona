@@ -50,6 +50,9 @@ class ClassHint(ctypes.Structure):
     _fields_ = [('name', ctypes.c_char_p), ('class_name', ctypes.c_char_p)]
 
 
+X.XInternAtom.argtypes, X.XInternAtom.restype = [Pointer, ctypes.c_char_p, ctypes.c_int], ctypes.c_ulong
+X.XChangeProperty.argtypes = [Pointer, Window, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+                              ctypes.POINTER(ctypes.c_ulong), ctypes.c_int]
 X.XSetClassHint.argtypes = [Pointer, Window, ctypes.POINTER(ClassHint)]
 
 
@@ -76,6 +79,13 @@ with tempfile.TemporaryDirectory(prefix='dwm-covers-', dir=os.environ.get('DWM_T
     (base / 'config/lyona').mkdir(parents=True)
     for toml in ('hotkeys.toml', 'themes.toml', 'window-rules.toml', 'layout.toml'):
         shutil.copy(repo / 'config' / toml, base / 'config/lyona')
+    # A rule of the user's own, for the last check.
+    rules = base / 'config/lyona/window-rules.toml'
+    text = rules.read_text()
+    if text.count('\nrules = [') != 1:
+        fail('the shipped window rules do not start as expected')
+    rules.write_text(text.replace(
+        '\nrules = [', '\nrules = [\n  { title="user on top", isfloating=1, alwaysontop=1 },'))
     # Gaps, so that Settings shows between the tiles: shipped, there are none.
     (base / 'config/lyona/layout.toml').write_text('layouts = [\n  { monitor=0, tag=1, gap=40 },\n]\n')
     env = {**os.environ, 'HOME': str(base), 'XDG_CONFIG_HOME': str(base / 'config'), 'XDG_RUNTIME_DIR': str(base)}
@@ -87,6 +97,21 @@ with tempfile.TemporaryDirectory(prefix='dwm-covers-', dir=os.environ.get('DWM_T
         root = X.XDefaultRootWindow(display)
         width, height = (int(word) for word in run('xdotool', 'getdisplaygeometry').split())
         names = {}
+
+        # A panel, as the shell's: dwm leaves the pointer on it when the
+        # workspace is switched from there.
+        PANEL = 30
+        panel = X.XCreateSimpleWindow(display, root, 0, 0, width, PANEL, 0, 0, 0)
+
+        def panel_property(name, kind, *values):
+            X.XChangeProperty(display, panel, X.XInternAtom(display, name, 0), kind, 32, 0,
+                              (ctypes.c_ulong * len(values))(*values), len(values))
+
+        panel_property(b'_NET_WM_WINDOW_TYPE', 4, X.XInternAtom(display, b'_NET_WM_WINDOW_TYPE_DOCK', 0))  # XA_ATOM
+        panel_property(b'_NET_WM_STRUT_PARTIAL', 6, 0, 0, PANEL, 0, 0, 0, 0, 0, 0, width - 1, 0, 0)  # XA_CARDINAL
+        X.XMapWindow(display, panel)
+        X.XSync(display, 0)
+        time.sleep(0.5)
 
         def focused():
             out = run('xdotool', 'getwindowfocus')
@@ -130,13 +155,19 @@ with tempfile.TemporaryDirectory(prefix='dwm-covers-', dir=os.environ.get('DWM_T
             del names[win]
 
         def full(title):
-            return window(title, None, (width, height))
+            return window(title, None, (width, height - PANEL))
 
         def point(x, y):
             run('xdotool', 'mousemove', str(x), str(y))
 
         def activate(win):
             run('xdotool', 'windowactivate', str(win))
+
+        def workspace(number):
+            """Switched to, as from the panel, and dwm has finished the switch."""
+            run('xdotool', 'set_desktop', str(number))
+            wait(lambda: run('xprop', '-root', '_NET_CURRENT_DESKTOP').endswith('= %d' % number),
+                 'dwm did not switch to workspace %d' % number)
 
         # Opened over a tiled window, and the pointer moves over it.
         point(width // 2, height // 2)
@@ -167,14 +198,19 @@ with tempfile.TemporaryDirectory(prefix='dwm-covers-', dir=os.environ.get('DWM_T
         expect('a click on Settings behind the tiles', settings, settings, tiled)
 
         # The keys go round the windows, and each one comes in front.
+        seen = set()
         for _ in range(3):
+            before = focused()
             run('xdotool', 'key', 'super+j')
-            time.sleep(0.2)
+            wait(lambda: focused() not in (0, before), 'Super+J did not move the keyboard to another window')
             now = focused()
+            seen.add(now)
             if now == settings:
                 expect('Super+J to Settings', settings, settings, terminal)
             else:
                 expect('Super+J to a tile', now, now, settings)
+        if seen != {settings, terminal, tiled}:
+            fail('Super+J three times went only to %s' % [names.get(win) for win in seen])
         # Opened again (#413), or chosen in the panel.
         activate(terminal)
         expect('the terminal chosen in the panel', terminal, terminal, settings)
@@ -185,10 +221,8 @@ with tempfile.TemporaryDirectory(prefix='dwm-covers-', dir=os.environ.get('DWM_T
         for front, rest in ((settings, (terminal, tiled)), (terminal, (settings,))):
             activate(front)
             expect('before the other tag', front, front, *rest[:1])
-            run('xdotool', 'set_desktop', '1')
-            time.sleep(0.3)
-            run('xdotool', 'set_desktop', '0')
-            time.sleep(0.5)
+            workspace(1)
+            workspace(0)
             for behind in rest:
                 expect('back from another tag', focused(), front, behind)
             if (focused() == settings) != (front == settings):
@@ -210,12 +244,38 @@ with tempfile.TemporaryDirectory(prefix='dwm-covers-', dir=os.environ.get('DWM_T
         expect('Settings over the floating window', settings, settings, floating)
         activate(floating)
         expect('the floating window chosen', floating, floating, settings, tiled)
+        # And after another tag: still over Settings, which is over the tiles.
+        workspace(1)
+        workspace(0)
+        expect('back to the floating window', floating, floating, settings, tiled)
+        # Tiled with its key, it stays in front, and floating again too.
+        run('xdotool', 'key', 'super+space')
+        expect('the floating window tiled', floating, floating, settings)
+        expect('the floating window tiled', floating, tiled, settings)
+        run('xdotool', 'key', 'super+space')
+        expect('the window floating again', floating, floating, settings)
+        # The same out of fullscreen, back to a tile.
+        run('xdotool', 'key', 'super+space')
+        activate(settings)
+        activate(floating)
+        for _ in range(2):
+            run('xdotool', 'key', 'super+m')
+            time.sleep(0.3)
+        expect('a tile back from fullscreen', floating, floating, settings)
+        run('xdotool', 'key', 'super+space')
         activate(settings)
 
         # The shell's own prompt: over Settings, which stays in front.
         prompt = window('dwm network password', None)
         expect('a prompt of the shell opened', prompt, prompt, settings, floating)
         expect('a prompt of the shell opened', prompt, prompt, settings, tiled)
+        # Another tag and back from the panel, which the pointer then stays on,
+        # so that the prompt does not get the keyboard back from the pointer.
+        point(width // 2, PANEL // 2)
+        for _ in range(2):
+            workspace(1)
+            workspace(0)
+            expect('back to a prompt over Settings', prompt, prompt, settings)
         close(prompt)
         expect('the prompt closed', settings, settings, floating)
 
@@ -231,16 +291,13 @@ with tempfile.TemporaryDirectory(prefix='dwm-covers-', dir=os.environ.get('DWM_T
 
         # Settings there first, and a window opened after it: the window is still
         # the one in front after another tag.
-        run('xdotool', 'set_desktop', '2')
-        time.sleep(0.3)
+        workspace(2)
         close(settings)
         settings = full('dwm settings')
         later = window('later')
         expect('a window opened after Settings', later, later, settings)
-        run('xdotool', 'set_desktop', '1')
-        time.sleep(0.3)
-        run('xdotool', 'set_desktop', '2')
-        time.sleep(0.5)
+        workspace(1)
+        workspace(2)
         expect('back to Settings and a later window', later, later, settings)
         close(later)
         expect('the later window closed', settings, settings)
@@ -248,11 +305,6 @@ with tempfile.TemporaryDirectory(prefix='dwm-covers-', dir=os.environ.get('DWM_T
         # Another program's always-on-top window of that size stays on top.
         close(settings)
         activate(tiled)
-        with (base / 'config/lyona/window-rules.toml').open('r+') as rules:
-            text = rules.read().replace('rules = [', 'rules = [\n  { title="user on top", isfloating=1, alwaysontop=1 },', 1)
-            rules.seek(0)
-            rules.write(text)
-        time.sleep(1)
         other = window('user on top', 'other', (width, height))
         activate(tiled)
         expect("another program's always-on-top window", tiled, other, tiled)
