@@ -707,29 +707,31 @@ ipc settings select system >/dev/null
 [ "$(ipc settingsTest systemManagementSettingsVisible)" = true ]
 
 test_stage='loading the timezone choices catalog (#268: prepare() requires a loaded, matching catalog)'
-# Reopening Settings starts a fresh status read, and the request is refused
-# ("Wait for fresh regional status") until it is done: ask until it is taken.
-i=0
-until [ "$(ipc settingsTest systemManagementRegionalRequestChoices timezone 2>/dev/null)" = true ]; do
-	i=$((i + 1))
-	if [ "$i" -ge 200 ]; then
-		printf 'The timezone choices request was never accepted after reopening Settings\n' >&2
-		exit 1
-	fi
-	sleep 0.05
-done
-timezone_choices=0
-i=0
-while [ "$i" -lt 100 ]; do
-	timezone_choices=$(ipc settingsTest systemManagementRegionalChoicesCount timezone 2>/dev/null || echo 0)
-	[ "$timezone_choices" -gt 0 ] && break
-	i=$((i + 1))
-	sleep 0.05
-done
-if [ "$timezone_choices" -eq 0 ]; then
-	printf 'Timezone choices catalog never loaded\n' >&2
-	exit 1
-fi
+# load_timezone_choices: ask for the choices until the request is taken, then
+# wait for them. It is refused ("Wait for fresh regional status") while a status
+# read owns the provider: the one Settings starts when it opens, or the periodic
+# time-status sample, which can come at any moment.
+load_timezone_choices() {
+	tc_try=0
+	until [ "$(ipc settingsTest systemManagementRegionalRequestChoices timezone 2>/dev/null)" = true ]; do
+		tc_try=$((tc_try + 1))
+		if [ "$tc_try" -ge 200 ]; then
+			printf 'The timezone choices request was never accepted. Message: %s\n' \
+				"$(ipc settingsTest systemManagementRegionalMessage 2>/dev/null || true)" >&2
+			return 1
+		fi
+		sleep 0.05
+	done
+	tc_try=0
+	while [ "$tc_try" -lt 100 ]; do
+		[ "$(ipc settingsTest systemManagementRegionalChoicesCount timezone 2>/dev/null || echo 0)" -gt 0 ] && return 0
+		tc_try=$((tc_try + 1))
+		sleep 0.05
+	done
+	printf 'The timezone choices never loaded\n' >&2
+	return 1
+}
+load_timezone_choices || exit 1
 
 # prepare_regional ACTION ARGUMENT: prepare the preview as a user does, once
 # Review change... is enabled. prepare() sits behind the same freshness gate as
@@ -751,6 +753,25 @@ prepare_regional() {
 		if [ "$pr_try" -ge 200 ]; then
 			printf 'systemManagementRegionalPreview(%s, %s) was never accepted. Reason: %s. Message: %s\n' \
 				"$1" "$2" "${pr_reason:-none}" \
+				"$(ipc settingsTest systemManagementRegionalMessage 2>/dev/null || true)" >&2
+			return 1
+		fi
+		sleep 0.05
+	done
+}
+
+# confirm_regional ACTION: press Apply change once it is enabled. The periodic
+# time-status sample disables it for a moment, as above.
+confirm_regional() {
+	cr_try=0
+	while :; do
+		cr_reason=$(ipc settingsTest systemManagementRegionalActionReason "$1" 2>/dev/null) || cr_reason='(no answer)'
+		if [ -z "$cr_reason" ] && [ "$(ipc settingsTest systemManagementRegionalConfirm 2>/dev/null)" = true ]; then
+			return 0
+		fi
+		cr_try=$((cr_try + 1))
+		if [ "$cr_try" -ge 200 ]; then
+			printf 'The %s confirmation was never accepted. Reason: %s. Message: %s\n' "$1" "${cr_reason:-none}" \
 				"$(ipc settingsTest systemManagementRegionalMessage 2>/dev/null || true)" >&2
 			return 1
 		fi
@@ -787,19 +808,7 @@ if [ "$(ipc settingsTest systemManagementOperationResult)" = 'timezone-set:succe
 fi
 
 test_stage='reloading timezone choices (discard()/invalidate("") also clears the loaded catalog)'
-[ "$(ipc settingsTest systemManagementRegionalRequestChoices timezone)" = true ]
-timezone_choices=0
-i=0
-while [ "$i" -lt 100 ]; do
-	timezone_choices=$(ipc settingsTest systemManagementRegionalChoicesCount timezone 2>/dev/null || echo 0)
-	[ "$timezone_choices" -gt 0 ] && break
-	i=$((i + 1))
-	sleep 0.05
-done
-if [ "$timezone_choices" -eq 0 ]; then
-	printf 'Timezone choices catalog did not reload after discard\n' >&2
-	exit 1
-fi
+load_timezone_choices || exit 1
 
 test_stage='requesting a regional preview'
 prepare_regional timezone-set America/Chicago
@@ -818,7 +827,7 @@ if [ "$preview_result" != 'timezone-set:Etc/UTC:America/Chicago' ]; then
 fi
 
 test_stage='confirming and dispatching the regional change'
-[ "$(ipc settingsTest systemManagementRegionalConfirm)" = true ]
+confirm_regional timezone-set || exit 1
 
 operation_result=
 i=0
@@ -848,7 +857,7 @@ if [ "$preview_result" != 'hostname-set:fixture-pc:new-host' ]; then
 	printf 'Host name preview did not report the expected current/target: %s\n' "$preview_result" >&2
 	exit 1
 fi
-[ "$(ipc settingsTest systemManagementRegionalConfirm)" = true ]
+confirm_regional hostname-set || exit 1
 operation_result=
 i=0
 while [ "$i" -lt 100 ]; do
