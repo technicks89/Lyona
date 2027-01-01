@@ -20,6 +20,8 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ### Fixed
 
+- Ctrl-C at one of `lyona-upgrade-all`'s own questions ends the run with its
+  summary, and makes `sudo` forget the password the run gave it, as quitting does.
 - The image installer no longer offers the USB stick it was started from as the
   disk to erase. The aarch64 image listed it, first, on a machine with enough
   memory to copy the image into RAM.

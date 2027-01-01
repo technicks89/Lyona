@@ -341,6 +341,73 @@ if [[ -x /usr/bin/script ]]; then
 		assert_contains "$out" "Lyona: skipped: you chose not to update; $available"
 		assert_not_contains "$out" 'FAILED'
 	done
+	# Ctrl-C at the question stops the run, and sudo forgets the password it was
+	# given at the start; the same at the question after a failed step. Typed once
+	# the question is there.
+	key='\x03'
+	interrupt() { # QUESTION ARGS...
+		status=0
+		/usr/bin/env -i LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" TERM=dumb KEY="$key" \
+			/usr/bin/python3 - "$out" "$@" <<'PY' || status=$?
+import os, pty, select, sys, time
+out, question, *argv = sys.argv[1:]
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execv(argv[0], argv)
+shown, asked, status, deadline = b"", False, None, time.time() + 20
+while status is None and time.time() < deadline:
+    if select.select([terminal], [], [], 0.05)[0]:
+        try:
+            shown += os.read(terminal, 4096)
+        except OSError:
+            pass
+    if not asked and question.encode() in shown:
+        asked = True
+        os.write(terminal, os.environ.pop("KEY").encode().decode("unicode_escape").encode())
+    ended, code = os.waitpid(pid, os.WNOHANG)
+    if ended:
+        status = code
+while select.select([terminal], [], [], 0)[0]:
+    try:
+        shown += os.read(terminal, 4096)
+    except OSError:
+        break
+open(out, "wb").write(shown)
+if status is None:
+    os.kill(pid, 9)
+    sys.exit("still running")
+sys.exit(f"ended by signal {os.WTERMSIG(status)}" if os.WIFSIGNALED(status) else os.WEXITSTATUS(status))
+PY
+	}
+	for case in lyona system; do
+		reset
+		printf '[misc]\npre_sudo = true\n' | config
+		check_json "$behind"
+		question='[s]kip it? [s]'
+		if [[ $case == lyona ]]; then
+			tool pacman
+		else
+			tool pacman 'exit 1'
+			question='or [q]uit? [c]'
+		fi
+		interrupt "$question" "$bin" --notify-end never --only "$([[ $case == lyona ]] && echo lyona,system || echo system,mandb)"
+		expect_status 130
+		assert_contains "$out" 'FAILED (stopped by Ctrl-C)'
+		assert_contains "$out" 'Stopped before the remaining steps.'
+		[[ $(tail -n 1 "$sudo_log") == 'sudo -k' ]] || fail "Ctrl-C at $case's question left sudo's password: $(cat "$sudo_log")"
+		if grep -Fq 'lyona-update apply' "$log"; then fail 'Ctrl-C at the question started the update'; fi
+	done
+	# After Ctrl-D, the end of the input, a later question takes its default at
+	# once, as nothing more can be answered.
+	reset
+	tool pacman 'exit 1'
+	check_json "$behind"
+	key='\x04'
+	interrupt '[s]kip it? [s]' "$bin" --notify-end never --only lyona,system
+	expect_status 1
+	assert_contains "$out" "Lyona: skipped: you chose not to update; $available"
+	assert_contains "$out" 'or [q]uit? [c]'
+	assert_contains "$out" '== Summary =='
 	# Nothing to update: nothing to ask.
 	reset
 	tool pacman
