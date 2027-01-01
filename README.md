@@ -45,7 +45,7 @@ supported. The table, with what each validation did not cover, is in
 | **Everyday essentials** | A polished panel, application launcher, system tray, Control Center, Settings, notifications, screenshots, audio, brightness, and power controls. |
 | **Easy discovery** | An interactive keybind viewer, guided display setup, built-in diagnostics, and clear unsupported-feature reporting. |
 | **Personal configuration** | Live-reloading hotkeys, themes, and window rules, with local configuration preserved across upgrades. |
-| **Panel customization** | Show or hide individual panel widgets (workspace, volume, Bluetooth, network, power) from Settings, with the choice persisted across every monitor and a fresh session. |
+| **Panel customization** | Show or hide individual panel widgets (workspaces, volume, Bluetooth, network, power, calendar, weather, keyboard layout) from Settings, with the choice persisted across every monitor and a fresh session. |
 | **Two installation paths** | A ready-to-install Arch image or an installer for an existing Arch system. |
 
 > Lyona is an X11 desktop. A Wayland-native session is not currently part
@@ -54,7 +54,7 @@ supported. The table, with what each validation did not cover, is in
 ## Recent Changes
 
 The newest release's notes summarize what changed and what is still being
-qualified: [2027.01.0-beta.1](./docs/RELEASE-NOTES-2027.01.0-beta.1.md).
+qualified: [2027.01.0](./docs/RELEASE-NOTES-2027.01.0.md).
 [CHANGELOG.md](./CHANGELOG.md) has the complete list.
 
 ## Install
