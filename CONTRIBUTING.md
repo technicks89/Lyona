@@ -117,8 +117,8 @@ three jobs with a part of `make check` (`scripts/ci-part.sh`), so that it takes
 under 15 minutes instead of 33. A part runs one target at a time, all of them also
 when one fails. `tests/check-durations` has the times the parts are balanced by.
 Each job's log is attached to the run as `full-suite-log-SERVER-PART`, such as
-`full-suite-log-xorg-1`. A release waits for a run with the default choices to be
-green (`docs/RELEASING.md`). A passing manual run does not
+`full-suite-log-xorg-1`. A release needs a run with the default choices to be
+green, and starts one itself when there is none (`docs/RELEASING.md`). A passing manual run does not
 replace local `scripts/run-tests make check` before merge.
 
 With `aarch64` ticked (the default), the run also has three aarch64 jobs, which a

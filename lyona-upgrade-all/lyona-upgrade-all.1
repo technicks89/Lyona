@@ -33,9 +33,16 @@ Runs
 then
 .B lyona-update apply
 only when Lyona is behind its release.
+It shows the available and the installed version and asks before anything is
+downloaded:
+.B u
+updates,
+.B s
+or Enter alone skips it this time.
 .B \-y
-passes
-.BR \-\-yes .
+updates without asking.
+Without a terminal to ask in, Lyona is not updated, and the summary says that an
+update is available.
 With
 .BR \-n ,
 the check runs and apply is only printed.

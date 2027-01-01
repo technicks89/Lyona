@@ -1,10 +1,11 @@
 // lyona-upgrade-all: the lyona step, Lyona itself (#563, D-37 decision 4).
 //
-// Sources: Lyona's own scripts/lyona-update (`check --json` and its states;
-// `apply --yes`) and SPEC. Nothing of Topgrade's: this step is
-// Lyona's own.
+// Sources: Lyona's own scripts/lyona-update (`check --json`, its states and
+// versions; `apply --version --yes`) and SPEC. Nothing of Topgrade's: this step
+// is Lyona's own.
 #include "common.hpp"
 
+#include <iostream>
 #include <regex>
 
 namespace upgrade_all {
@@ -29,6 +30,15 @@ std::string json_string(const std::string &json, const std::string &key)
 		}
 	}
 	return out;
+}
+
+// The "version" of the "installed" or "available" object, which has it first;
+// empty unless it looks like one.
+std::string json_version(const std::string &json, const std::string &object)
+{
+	std::regex pattern("\"" + object + "\":\\{\"version\":\"([0-9][0-9A-Za-z.-]*)\"");
+	std::smatch match;
+	return std::regex_search(json, match, pattern) ? match[1].str() : std::string();
 }
 
 } // namespace
@@ -74,12 +84,31 @@ StepResult step_lyona(const StepContext &context)
 	}
 
 	context.heading("Lyona");
+	std::string available = json_version(check.output, "available");
+	std::string installed = json_version(check.output, "installed");
+	std::string what = "Lyona" + (available.empty() ? std::string(" has an update") : " " + available + " is available")
+		+ (installed.empty() ? std::string() : " (installed: " + installed + ")");
+	std::cout << what << '\n' << std::flush;
+
+	// Asked before anything is downloaded (#641): apply asks only once it has
+	// downloaded and built the release, and a no there is a failure.
+	bool dry = context.executor.run_type() == RunType::Dry;
+	if (!context.yes && !dry) {
+		if (!context.interactive)
+			return StepResult::skipped_told(what + "; no terminal to ask in. Install it with: lyona-update apply");
+		if (context.ask("[u]pdate Lyona now, or [s]kip it? [s]", "us", 's') != 'u')
+			return StepResult::skipped_told("you chose not to update; " + what);
+	}
 	// In a dry run this is only printed: `lyona-update apply --dry-run`
 	// downloads and builds the release and touches the update status that
 	// Settings reads, which a dry run must not do.
 	Command apply{{*helper, "apply"}};
-	if (context.yes)
-		apply.argv.push_back("--yes");
+	// The version that was agreed to: apply stops if the channel has another by
+	// then.
+	if (!context.yes && !available.empty())
+		apply.argv.insert(apply.argv.end(), {"--version", available});
+	// --yes answers that one question of apply's. The password prompts stay.
+	apply.argv.push_back("--yes");
 	return context.run_all({apply});
 }
 

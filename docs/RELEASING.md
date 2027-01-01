@@ -27,11 +27,9 @@ use `make native` for published binaries.
    `CHANGELOG.md` entry at the deleting commit (`git show COMMIT^:PATH`).
 10. Tag the release only after all applicable `SPEC.md` acceptance criteria
     and required GitHub checks pass.
-11. Run **Full suite (manual)** with its default choices on the release commit
-    and wait until every job is green: the ISO workflow refuses to build
-    otherwise.
-12. Run the ISO workflow (see "Automated ISO builds and releases" below). It
-    creates the tag and the release.
+11. Run the ISO workflow (see "Automated ISO builds and releases" below). It
+    creates the tag and the release. It builds only when the full suite is green
+    for these files, and runs the suite itself when it has no result yet.
 
 `scripts/run-tests` creates an isolated directory below
 `${DWM_TEST_TMP_ROOT:-$HOME/tmp}` and removes it on success, failure, or
@@ -421,11 +419,20 @@ digest: to move to a newer one, `docker pull archlinux:base-devel`, read the
 digest with `docker inspect --format '{{json .RepoDigests}}'
 archlinux:base-devel`, and replace it everywhere it is used: `build-iso.yml`,
 `full-suite.yml`, `c-cpp.yml` and `scripts/ci-env.sh` (`make check-ci-parity`
-checks they match). Before anything is built, the `full-suite-passed` job checks
-that the full suite is green for these files
-(`scripts/ci-suite-passed.sh`): run **Full suite (manual)** with its default
-choices, on the release commit or on the branch it was squash-merged from
-unchanged, and run a job that failed again by itself if need be: the newest
+checks they match). Before anything is built, the full suite must be green for
+these files. The `find-suite` job looks for its result
+(`scripts/ci-suite-passed.sh`), from **Full suite (manual)** with its default
+choices or from an earlier run of this workflow, on the release commit or on the
+branch it was squash-merged from unchanged:
+- **Every job passed:** the build starts.
+- **Still running:** it waits for that run, for up to 170 minutes.
+- **A job failed:** it stops and names the job and its run. Run that job again by
+  itself, or the suite, then start the release again.
+- **No result, or not for every job:** it runs the suite in this same run
+  (`full-suite`), and builds only when that is green. When a job of it fails,
+  **Re-run failed jobs** runs it again and goes on with the release.
+
+`full-suite-passed` then checks the result of each job by its name. The newest
 result of each job counts. A job that was cancelled does not count, unless it had
 run for ten minutes: then it may have hung until its time limit, and counts as
 failed. The ISO workflow is run by hand, from the Actions tab or:

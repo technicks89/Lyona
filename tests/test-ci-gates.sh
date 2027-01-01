@@ -79,9 +79,11 @@ fi
 # gh api, with the JSON GitHub answers and the query given to --jq run on it: a
 # commit is the file commit-SHA; the runs are the file runs and, only with
 # --paginate, the second page runs-2; a run's jobs are jobs-ID and, only with
-# filter=all, those of its earlier attempts, jobs-ID-earlier. A missing file is a
-# failed lookup, and so is asking for completed runs only: that hides a run while
-# a job of it runs again.
+# filter=all, those of its earlier attempts, jobs-ID-earlier. The releases' own
+# runs are the file own-runs, when there is one. A missing file is a failed
+# lookup, and so is asking for completed runs only: that hides a run while a job
+# of it runs again. Each time the runs are asked for, the file next, when there
+# is one, is run first: what changed on GitHub meanwhile.
 cat >"$work/bin/gh" <<'STUB'
 #!/bin/sh
 path=$2 query=. paginate=
@@ -97,7 +99,16 @@ done
 case $path in
 */git/commits/*) set -- "$STUB_DIR/commit-${path##*/}" ;;
 *status=*) exit 9 ;;
+*/workflows/build-iso.yml/runs*)
+	if [ -f "$STUB_DIR/own-runs" ]; then
+		set -- "$STUB_DIR/own-runs"
+	else
+		echo '{"workflow_runs": []}' | jq -r "$query"
+		exit
+	fi
+	;;
 */workflows/full-suite.yml/runs*)
+	if [ -f "$STUB_DIR/next" ]; then STUB_DIR=$STUB_DIR sh "$STUB_DIR/next"; fi
 	set -- "$STUB_DIR/runs"
 	if [ -n "$paginate" ] && [ -f "$STUB_DIR/runs-2" ]; then set -- "$@" "$STUB_DIR/runs-2"; fi
 	;;
@@ -113,17 +124,26 @@ STUB
 chmod +x "$work/bin/gh"
 here=$(printf '1%.0s' {1..40}) branch=$(printf '2%.0s' {1..40}) other=$(printf '3%.0s' {1..40}) gone=$(printf '4%.0s' {1..40})
 passed() { env PATH="$work/bin:$PATH" STUB_DIR="$work" GH_REPO=owner/lyona "$repo/scripts/ci-suite-passed.sh" "${1:-$here}" >"$work/out" 2>&1; }
-# "ID COMMIT [MINUTE]" lines, and "CONCLUSION JOB[@MINUTE[+RAN]]" lines, as
+# gate STATUS [MINUTES]: what a release asks first, which may wait, gives STATUS.
+gate() {
+	local status=0
+	env PATH="$work/bin:$PATH" STUB_DIR="$work" GH_REPO=owner/lyona LYONA_SUITE_POLL=0.1 \
+		timeout 30 "$repo/scripts/ci-suite-passed.sh" --wait "${2:-9}" "$here" >"$work/out" 2>&1 || status=$?
+	[[ $status == "$1" ]] || fail "the gate gave $status, not $1: $(cat "$work/out")"
+}
+# "ID COMMIT [MINUTE [STATUS]]" lines, and "CONCLUSION JOB[@MINUTE[+RAN]]" lines, as
 # GitHub's JSON. A run changed last, and a job finished, at that minute: without
 # one, the run's number, and the argument or 10. The job ran for RAN minutes, or 1.
 runs_json() {
 	jq -Rn '{workflow_runs: [inputs | split(" ") |
-		{id: (.[0] | tonumber), head_sha: .[1], updated_at: "2027-01-01T00:\(.[2] // .[0]):30Z"}]}'
+		{id: (.[0] | tonumber), head_sha: .[1], status: (.[3] // "completed"),
+			updated_at: "2027-01-01T00:\(.[2] // .[0]):30Z"}]}'
 }
 jobs_json() {
 	jq -Rn --arg minute "${1:-10}" '{jobs: [inputs | capture("^(?<conclusion>[a-z_]+) (?<name>[^@]*)(@(?<at>[0-9]+)([+](?<ran>[0-9]+))?)?$") |
 		"2027-01-01T00:\(.at // $minute):00Z" as $end | (.ran // "1" | tonumber * 60) as $ran |
-		{conclusion, name, completed_at: $end, started_at: ($end | fromdate - $ran | todate)}]}'
+		if .conclusion == "running" then {conclusion: null, name, completed_at: null, started_at: $end}
+		else {conclusion, name, completed_at: $end, started_at: ($end | fromdate - $ran | todate)} end]}'
 }
 echo '{"tree": {"sha": "tree-a"}}' | tee "$work/commit-$here" >"$work/commit-$branch"
 echo '{"tree": {"sha": "tree-b"}}' >"$work/commit-$other"
@@ -211,6 +231,93 @@ if passed; then fail 'a failed job lookup passed'; fi
 rm "$work/runs"
 if passed; then fail 'a failed run lookup passed'; fi
 if passed main; then fail 'a name was accepted as a commit'; fi
+
+# What a release asks before it starts the suite itself: 0 is a pass, 3 is no
+# result, so run it, and 1 stops the release.
+runs_json </dev/null >"$work/runs"
+gate 3
+if grep -Fq '::error::' "$work/out"; then fail "no result yet is reported as an error: $(cat "$work/out")"; fi
+runs_json <<<"10 $here" >"$work/runs"
+jobs_json <<<"$green" >"$work/jobs-10"
+gate 0
+jobs_json <<<"${green/%success clang build/failure clang build}" >"$work/jobs-10"
+gate 1
+grep -Fq 'is a failure (failure): clang build (run 10)' "$work/out" || fail "the refusal says: $(cat "$work/out")"
+# A cancelled suite, or a run of one target, is no result.
+jobs_json <<<"${green//success /cancelled }" >"$work/jobs-10"
+gate 3
+jobs_json <<<'success make check-docs (xorg, part 1)' >"$work/jobs-10"
+gate 3
+# One in progress is waited for, and its result is used; also when it has no jobs
+# yet, and when the job it runs again had failed.
+running=${green/%success clang build/running clang build}
+for before in '' "$running" "$running"$'\nfailure clang build'; do
+	for after in success:0 failure:1 cancelled:3; do
+		runs_json <<<"10 $here 10 in_progress" >"$work/runs"
+		jobs_json <<<"$before" >"$work/jobs-10"
+		if [[ -z $before ]]; then echo '{"jobs": []}' >"$work/jobs-10"; fi
+		runs_json <<<"10 $here 20" >"$work/runs-done"
+		jobs_json 20 <<<"${green/%success clang build/${after%:*} clang build}" >"$work/jobs-done"
+		# Done the third time it is looked up.
+		cat >"$work/next" <<'NEXT'
+echo x >>"$STUB_DIR/asked"
+[ "$(wc -l <"$STUB_DIR/asked")" -lt 3 ] || { cp "$STUB_DIR/runs-done" "$STUB_DIR/runs"; cp "$STUB_DIR/jobs-done" "$STUB_DIR/jobs-10"; }
+NEXT
+		gate "${after#*:}"
+		[[ $(wc -l <"$work/asked") == 3 ]] || fail "the gate asked $(wc -l <"$work/asked") times, not 3"
+		[[ $(grep -Fc 'Waiting for full suite run 10:' "$work/out") == 1 ]] || fail "the wait is not said once: $(cat "$work/out")"
+		rm "$work/asked" "$work/next"
+	done
+done
+# It gives up after its time, and does not run a second suite beside that one.
+runs_json <<<"10 $here 10 in_progress" >"$work/runs"
+jobs_json <<<"$running" >"$work/jobs-10"
+gate 1 0
+grep -Fq 'run 10 is not done' "$work/out" || fail "giving up says: $(cat "$work/out")"
+# Not waited for: a job that failed, whatever else still runs; a run that cannot
+# supply what is missing; one for other files.
+jobs_json <<<"${running/#success/failure}" >"$work/jobs-10"
+gate 1
+jobs_json <<<'running make check-docs (xorg, part 1)' >"$work/jobs-10"
+gate 3
+printf '10 %s 10 in_progress\n' "$other" | runs_json >"$work/runs"
+gate 3
+# A lookup that fails while it waits is tried again, but not for ever.
+runs_json <<<"10 $here 10 in_progress" >"$work/runs"
+jobs_json <<<"$running" >"$work/jobs-10"
+runs_json <<<"10 $here 20" >"$work/runs-done"
+jobs_json 20 <<<"$green" >"$work/jobs-done"
+cat >"$work/next" <<'NEXT'
+echo x >>"$STUB_DIR/asked"
+case $(wc -l <"$STUB_DIR/asked") in
+2) rm "$STUB_DIR/jobs-10" ;;
+3) cp "$STUB_DIR/runs-done" "$STUB_DIR/runs"; cp "$STUB_DIR/jobs-done" "$STUB_DIR/jobs-10" ;;
+esac
+NEXT
+gate 0
+rm "$work/asked"
+runs_json <<<"10 $here 10 in_progress" >"$work/runs"
+jobs_json <<<"$running" >"$work/jobs-10"
+# shellcheck disable=SC2016 # the stub expands them
+printf '%s\n' 'echo x >>"$STUB_DIR/asked"' '[ "$(wc -l <"$STUB_DIR/asked")" -lt 2 ] || rm -f "$STUB_DIR/jobs-10"' >"$work/next"
+gate 1
+[[ $(wc -l <"$work/asked") == 6 ]] || fail "failed lookups were tried $(wc -l <"$work/asked") times"
+rm "$work/asked" "$work/next"
+# The suite a release ran itself counts, here and for the next release, and is
+# never waited for: that release would wait for this one.
+own=${green//success /success full-suite / }
+runs_json </dev/null >"$work/runs"
+runs_json <<<"20 $here 20 in_progress" >"$work/own-runs"
+{
+	echo "$own"
+	printf 'running %s\n' full-suite-passed build-iso
+} | jobs_json 20 >"$work/jobs-20"
+passed || fail "a release's own suite was refused: $(cat "$work/out")"
+jobs_json 20 <<<"${own/%success full-suite \/ clang build/skipped full-suite \/ clang build}" >"$work/jobs-20"
+if passed; then fail "a release's own suite without the clang build was accepted"; fi
+jobs_json 20 <<<"${own//success /running }" >"$work/jobs-20"
+gate 3
+rm "$work/own-runs"
 # The jobs it wants are the ones full-suite.yml has.
 workflow=$repo/.github/workflows/full-suite.yml
 while IFS= read -r job; do

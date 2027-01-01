@@ -18,9 +18,12 @@ struct StepResult {
 	Outcome outcome = Outcome::Ok;
 	std::string detail; // the reason for a skip, or what failed
 	bool interrupted = false;
+	bool told = false; // a skip the summary shows without --show-skipped too
 
 	static StepResult ok() { return {}; }
 	static StepResult skipped(std::string reason) { return {Outcome::Skipped, std::move(reason)}; }
+	// A skip the user chose, or has to hear about.
+	static StepResult skipped_told(std::string reason) { return {Outcome::Skipped, std::move(reason), false, true}; }
 	static StepResult failed(std::string what, bool interrupted = false)
 	{
 		return {Outcome::Failed, std::move(what), interrupted};
@@ -36,6 +39,10 @@ struct StepContext {
 	bool cleanup;
 	// Prints a section heading for a part of the step (a helper, Pi-hole).
 	std::function<void(const std::string &)> heading;
+	// Asks on the terminal: one of CHOICES, or FALLBACK for Enter alone. Without
+	// a terminal (interactive is false) it is FALLBACK, unasked.
+	bool interactive;
+	std::function<char(const std::string &question, const std::string &choices, char fallback)> ask;
 	// Runs commands in order; stops at the first failure.
 	StepResult run_all(const std::vector<Command> &commands) const;
 };

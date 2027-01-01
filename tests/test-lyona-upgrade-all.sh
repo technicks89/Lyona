@@ -280,25 +280,83 @@ expect_status 0
 assert_contains "$out" 'Lyona: skipped: lyona-update is not installed'
 expect_log
 
-# behind: check, then apply; -y passes --yes.
+# behind: says so and asks before apply, which asks only once it has downloaded
+# and built the release (#641). -y does not ask.
+behind='{"state":"behind","message":"","channel":"stable","devScripts":null,"installed":{"version":"2026.12.0","commit":"a"},"available":{"version":"2027.01.0","commit":"b"}}'
+available='Lyona 2027.01.0 is available (installed: 2026.12.0)'
 reset
-check_json '{"state":"behind","message":"","channel":"stable"}'
-run --only lyona
-expect_status 0
-expect_log "lyona-update check --json" "lyona-update apply"
-reset
-check_json '{"state":"behind","message":"","channel":"stable"}'
+check_json "$behind"
 run --only lyona -y
+expect_status 0
 expect_log "lyona-update check --json" "lyona-update apply --yes"
+assert_contains "$out" "$available"
+assert_not_contains "$out" '[s]kip'
 
 # -n still runs the check; apply is only printed (its own --dry-run downloads
 # and builds, and touches the update status).
 reset
-check_json '{"state":"behind","message":"","channel":"stable"}'
+check_json "$behind"
 run --only lyona -n
 expect_status 0
 expect_log "lyona-update check --json"
-assert_contains "$out" "would run: $fake/lyona-update apply"
+assert_contains "$out" "$available"
+assert_contains "$out" "would run: $fake/lyona-update apply --version 2027.01.0 --yes"
+assert_not_contains "$out" '[s]kip'
+
+# Without a terminal nobody can be asked: not updated, and the summary says so.
+reset
+check_json "$behind"
+run --only lyona
+expect_status 0
+expect_log "lyona-update check --json"
+assert_contains "$out" "Lyona: skipped: $available; no terminal to ask in. Install it with: lyona-update apply"
+
+# On one: u updates, to the version that was shown; s, Enter alone and the end
+# of the input skip it, which is no failure, and the next step runs.
+answer() { # ANSWER (as printf reads it)
+	status=0
+	# shellcheck disable=SC2059 # the answer is the format, for its \n
+	printf "$1" | /usr/bin/env -i LYONA_UPGRADE_ALL_TEST_ROOT_PATH="$fake:$sysbin" HOME="$work/home" XDG_CONFIG_HOME="$work/xdg" PATH="$fake" \
+		SHELL=/bin/sh TERM=dumb /usr/bin/script -qec "$bin --notify-end never --only lyona,system" /dev/null >"$out" 2>&1 || status=$?
+}
+if [[ -x /usr/bin/script ]]; then
+	for reply in 'u\n' 'x\nU\n'; do
+		reset
+		tool pacman
+		check_json "$behind"
+		answer "$reply"
+		expect_status 0
+		assert_contains "$out" "$available"
+		expect_log "lyona-update check --json" "lyona-update apply --version 2027.01.0 --yes" \
+			"sudo $fake/pacman -Syu" "pacman -Syu"
+		assert_contains "$out" 'Lyona: OK'
+	done
+	for reply in 's\n' '\n' ''; do
+		reset
+		tool pacman
+		check_json "$behind"
+		answer "$reply"
+		expect_status 0
+		expect_log "lyona-update check --json" "sudo $fake/pacman -Syu" "pacman -Syu"
+		assert_contains "$out" "Lyona: skipped: you chose not to update; $available"
+		assert_not_contains "$out" 'FAILED'
+	done
+	# Nothing to update: nothing to ask.
+	reset
+	tool pacman
+	check_json '{"state":"current","message":"","channel":"stable"}'
+	answer ''
+	assert_not_contains "$out" '[s]kip'
+	# A check that gives no versions still asks, and lets apply find its own.
+	reset
+	tool pacman
+	check_json '{"state":"behind","message":"","channel":"stable"}'
+	answer 'u\n'
+	assert_contains "$out" 'Lyona has an update'
+	grep -Fxq 'lyona-update apply --yes' "$log" || fail "without a version, the log is: $(cat "$log")"
+else
+	printf 'SKIP: script (util-linux) is unavailable\n'
+fi
 
 # Every other state skips apply and shows why.
 for case in 'current:0:OK (Lyona is up to date' \
@@ -353,8 +411,8 @@ assert_not_contains "$out" 'using a cached release list'
 reset
 tool pacman
 check_json '{"state":"behind","message":"","channel":"stable"}'
-run
-expect_log "lyona-update check --json" "lyona-update apply" "sudo $fake/pacman -Syu" "pacman -Syu"
+run -y lyona
+expect_log "lyona-update check --json" "lyona-update apply --yes" "sudo $fake/pacman -Syu" "pacman -Syu"
 reset
 tool pacman
 check_json '{"state":"behind","message":"","channel":"stable"}'
@@ -607,7 +665,7 @@ reset
 tool pacman
 check_json '{"state":"behind","message":"","channel":"stable"}'
 run -y system --show-skipped
-expect_log "lyona-update check --json" "lyona-update apply" \
+expect_log "lyona-update check --json" \
 	"sudo $fake/pacman -Syu --noconfirm" "pacman -Syu --noconfirm"
 
 # misc.first / misc.last reorder.
@@ -616,8 +674,8 @@ tool pacman
 tool one
 check_json '{"state":"behind","message":"","channel":"stable"}'
 printf '[misc]\nfirst = ["custom_commands"]\nlast = ["lyona"]\n[commands]\n"One" = "one"\n' | config
-run
-expect_log "one" "sudo $fake/pacman -Syu" "pacman -Syu" "lyona-update check --json" "lyona-update apply"
+run -y lyona
+expect_log "one" "sudo $fake/pacman -Syu" "pacman -Syu" "lyona-update check --json" "lyona-update apply --yes"
 
 # ── config ───────────────────────────────────────────────────────────────
 

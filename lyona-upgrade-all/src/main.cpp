@@ -620,7 +620,7 @@ int main(int argc, char **argv)
 				std::cout << "-> " << part << '\n';
 			std::cout.flush();
 		};
-		StepContext context{config, executor, is_yes, config.cleanup, heading};
+		StepContext context{config, executor, is_yes, config.cleanup, heading, interactive(), ask};
 		int retries = config.auto_retry;
 		for (;;) {
 			StepResult result = step.run(context);
@@ -717,7 +717,7 @@ int main(int argc, char **argv)
 	for (const auto &entry : ran) {
 		const StepResult &result = entry.result;
 		if (result.outcome == Outcome::Skipped) {
-			if (config.show_skipped)
+			if (config.show_skipped || result.told)
 				std::cout << entry.title << ": skipped: " << result.detail << '\n';
 			continue;
 		}

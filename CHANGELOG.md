@@ -8,6 +8,16 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Changed
+
+- `lyona-upgrade-all` says when a Lyona update is available, with the new and the
+  installed version, and asks whether to update or skip it before it downloads
+  anything. Enter alone skips it, and a skip no longer counts as a failed step.
+  With `-y` it updates without asking, as before; without a terminal it only says
+  that there is an update (#641).
+- The release workflow runs the full suite itself when there is no result for the
+  release's files yet. It waits for a run in progress, and stops at a failed one.
+
 ### Fixed
 
 - The image installer no longer offers the USB stick it was started from as the
