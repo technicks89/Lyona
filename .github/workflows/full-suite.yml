@@ -1,9 +1,26 @@
 name: Full suite (manual)
 
-# Manual only. The smoke job in c-cpp.yml stays the per-push gate; this runs
-# everything on a clean Arch container. A release is built only once each job
-# below has passed for its files (scripts/ci-suite-passed.sh).
+# By hand, or called by build-iso.yml for a release whose files have no result
+# yet. The smoke job in c-cpp.yml stays the per-push gate; this runs everything
+# on a clean Arch container. A release is built only once each job below has
+# passed for its files (scripts/ci-suite-passed.sh).
 on:
+  # The same inputs and defaults as below (tests/test-release-workflows.sh); a
+  # called workflow has no choice type.
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        default: check
+      clang:
+        type: boolean
+        default: true
+      aarch64:
+        type: boolean
+        default: true
+      x_server:
+        type: string
+        default: both
   workflow_dispatch:
     inputs:
       target:

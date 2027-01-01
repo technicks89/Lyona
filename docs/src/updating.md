@@ -135,6 +135,10 @@ What it runs, in order:
 
 1. **lyona itself:** `lyona-update check`, then `lyona-update apply` only when
    your install is `behind` (see [Checking for updates](#checking-for-updates)).
+   It shows the new version and the installed one, and asks before it downloads
+   anything: `u` updates lyona, `s` or Enter alone skips it this time and goes on
+   with the rest. `-y` updates without asking; without a terminal to ask in, it
+   only says that an update is available.
    Nothing older is ever installed from here.
 2. **Arch packages:** with the first AUR helper it finds (paru, yay and
    others, or Shelly when no AUR helper is installed), or else `sudo pacman

@@ -18,7 +18,10 @@ name: Build ISO and release
 # Rerunning for a VERSION already tagged at this commit replaces the assets; a
 # VERSION tagged at another commit is refused, so bump config.mk first.
 #
-# Jobs after authorize (GHSA-xfhv-7h9c-m966): build-iso builds and checks the
+# The full suite comes first: find-suite looks for its result on these files,
+# full-suite runs it when there is none, and full-suite-passed checks every job.
+#
+# Jobs after them (GHSA-xfhv-7h9c-m966): build-iso builds and checks the
 # x86_64 side, and build-aarch64-iso and build-rpi-image the aarch64 side (on
 # GitHub's arm64 runner, in an Arch Linux ARM container), all with a read-only
 # token and no way to sign; sign, which runs no repository code, attests what
@@ -92,9 +95,62 @@ jobs:
           esac
 
   # No release without a green full suite for these files (#631), on both X
-  # servers and both architectures.
-  full-suite-passed:
+  # servers and both architectures. First, is there a result already: a run in
+  # progress is waited for, a failed one stops here, and with none at all the
+  # next job runs the suite.
+  find-suite:
     needs: authorize
+    runs-on: ubuntu-latest
+    # Longer than the wait below, which is longer than any job of the suite.
+    timeout-minutes: 190
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for a full suite run
+        id: find
+        run: |
+          set -euo pipefail
+          status=0
+          scripts/ci-suite-passed.sh --wait 170 "$GITHUB_SHA" || status=$?
+          case $status in
+          0) run=false ;;
+          3)
+            run=true
+            echo "No full suite result for these files: running it now."
+            ;;
+          *) exit "$status" ;;
+          esac
+          echo "run=$run" >>"$GITHUB_OUTPUT"
+
+  # With its defaults, which are what a release needs, and a read-only token.
+  full-suite:
+    needs: find-suite
+    if: ${{ needs.find-suite.outputs.run == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/full-suite.yml
+
+  # GitHub skips a job when one before it, at any distance, was skipped, as
+  # full-suite is when there is a result. So from here on each job says itself
+  # which jobs must have succeeded (tests/test-release-workflows.sh tries every
+  # outcome). The results are read once more, each job by its name: a suite that
+  # left one out is no pass.
+  full-suite-passed:
+    needs: [authorize, find-suite, full-suite]
+    if: >-
+      ${{ !cancelled() && needs.authorize.result == 'success' && needs.find-suite.result == 'success' &&
+      (needs.full-suite.result == 'success' ||
+      (needs.full-suite.result == 'skipped' && needs.find-suite.outputs.run == 'false')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -113,6 +169,7 @@ jobs:
 
   build-iso:
     needs: [authorize, full-suite-passed]
+    if: ${{ !cancelled() && needs.authorize.result == 'success' && needs.full-suite-passed.result == 'success' }}
     environment: release
     runs-on: ubuntu-latest
     # Read-only: it runs the repository's code and freshly synced packages, so
@@ -266,6 +323,7 @@ jobs:
   # version and the tag, so a bad request fails before an hour of building.
   build-aarch64-iso:
     needs: build-iso
+    if: ${{ !cancelled() && needs.build-iso.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -311,6 +369,7 @@ jobs:
 
   build-rpi-image:
     needs: build-iso
+    if: ${{ !cancelled() && needs.build-iso.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -359,6 +418,7 @@ jobs:
   # repository code, only these pinned actions on build-iso's files.
   sign:
     needs: [build-iso, build-aarch64-iso, build-rpi-image]
+    if: ${{ !cancelled() && needs.build-iso.result == 'success' && needs.build-aarch64-iso.result == 'success' && needs.build-rpi-image.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -407,6 +467,7 @@ jobs:
   # the "Lock Tags" ruleset lets only admins create tags.
   release:
     needs: [build-iso, build-aarch64-iso, build-rpi-image, sign]
+    if: ${{ !cancelled() && needs.build-iso.result == 'success' && needs.build-aarch64-iso.result == 'success' && needs.build-rpi-image.result == 'success' && needs.sign.result == 'success' }}
     environment: release
     runs-on: ubuntu-latest
     permissions:

@@ -28,6 +28,9 @@
 #include <sstream>
 
 #include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <poll.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -94,6 +97,73 @@ void set_title(const Config &config, const std::string &text)
 		std::cout << "\033]0;" << text << '\007' << std::flush;
 }
 
+// Ctrl-C at a question. Thrown rather than left to end the program there, so
+// that the run ends as it does for quit: with sudo's password forgotten (#642).
+struct Interrupted {};
+
+volatile std::sig_atomic_t question_interrupted = 0;
+void note_question_interrupt(int) { question_interrupted = 1; }
+
+// Reads the line typed at a question into ANSWER; false at the end of the input,
+// and from then on. Throws Interrupted for Ctrl-C, also after part of a line:
+// SIGINT is let in only while this waits for input, and the read never waits, so
+// no Ctrl-C is missed or ends the program itself.
+bool read_answer(std::string &answer)
+{
+	static bool ended = false;
+	static std::string typed; // what came after the line before
+	answer.clear();
+	if (ended || !std::cin)
+		return false;
+
+	struct sigaction action {}, old_action {};
+	action.sa_handler = note_question_interrupt;
+	sigemptyset(&action.sa_mask);
+	sigset_t block, old_mask;
+	sigemptyset(&block);
+	sigaddset(&block, SIGINT);
+	question_interrupted = 0;
+	sigprocmask(SIG_BLOCK, &block, &old_mask);
+	sigaction(SIGINT, &action, &old_action);
+	// Started with Ctrl-C ignored (nohup): it stays ignored.
+	if (old_action.sa_handler == SIG_IGN)
+		sigaction(SIGINT, &old_action, nullptr);
+
+	size_t end;
+	while ((end = typed.find('\n')) == std::string::npos && !ended && !question_interrupted) {
+		pollfd input{STDIN_FILENO, POLLIN, 0};
+		if (ppoll(&input, 1, nullptr, &old_mask) < 0) {
+			ended = errno != EINTR;
+			continue;
+		}
+		char buffer[256];
+		// Ctrl-C since ppoll returned has dropped the input: a read that waits
+		// would hang here. Only for the read, as others share the terminal.
+		int flags = fcntl(STDIN_FILENO, F_GETFL);
+		if (flags >= 0)
+			fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
+		ssize_t count = read(STDIN_FILENO, buffer, sizeof buffer);
+		int error = errno;
+		if (flags >= 0)
+			fcntl(STDIN_FILENO, F_SETFL, flags);
+		if (count > 0)
+			typed.append(buffer, static_cast<size_t>(count));
+		else
+			ended = count == 0 || (error != EINTR && error != EAGAIN);
+	}
+
+	sigaction(SIGINT, &old_action, nullptr);
+	sigprocmask(SIG_SETMASK, &old_mask, nullptr);
+	if (question_interrupted) {
+		typed.clear();
+		std::cout << '\n' << std::flush;
+		throw Interrupted{};
+	}
+	answer = typed.substr(0, end);
+	typed.erase(0, end == std::string::npos ? end : end + 1);
+	return end != std::string::npos || !answer.empty();
+}
+
 char ask(const std::string &question, const std::string &choices, char fallback)
 {
 	if (!interactive())
@@ -101,9 +171,7 @@ char ask(const std::string &question, const std::string &choices, char fallback)
 	for (;;) {
 		std::cout << question << ' ' << std::flush;
 		std::string answer;
-		if (!std::getline(std::cin, answer))
-			return fallback;
-		if (answer.empty())
+		if (!read_answer(answer) || answer.empty())
 			return fallback;
 		char c = static_cast<char>(std::tolower(static_cast<unsigned char>(answer[0])));
 		if (choices.find(c) != std::string::npos)
@@ -554,8 +622,12 @@ int main(int argc, char **argv)
 	if (executor.is_root() && !config.allow_root) {
 		std::cerr << "lyona-upgrade-all: running as root. Run it as your own user: it uses "
 			  << config.sudo_command << " where a step needs root.\n";
-		if (ask("Run as root anyway? [y/N]", "yn", 'n') != 'y')
-			return kFailed;
+		try {
+			if (ask("Run as root anyway? [y/N]", "yn", 'n') != 'y')
+				return kFailed;
+		} catch (const Interrupted &) {
+			return kQuit;
+		}
 	}
 
 	// The steps, in order: first, the default order, custom commands, last.
@@ -605,7 +677,7 @@ int main(int argc, char **argv)
 			executor.start_sudo_loop(config.sudo_loop_interval);
 	}
 
-	auto run_step = [&](const Step &step, bool is_yes) -> Ran {
+	auto run_step_asking = [&](const Step &step, bool is_yes) -> Ran {
 		bool shown = false;
 		auto heading = [&](const std::string &part) {
 			if (!shown) {
@@ -620,7 +692,7 @@ int main(int argc, char **argv)
 				std::cout << "-> " << part << '\n';
 			std::cout.flush();
 		};
-		StepContext context{config, executor, is_yes, config.cleanup, heading};
+		StepContext context{config, executor, is_yes, config.cleanup, heading, interactive(), ask};
 		int retries = config.auto_retry;
 		for (;;) {
 			StepResult result = step.run(context);
@@ -665,6 +737,16 @@ int main(int argc, char **argv)
 			if (c == 'q')
 				throw Ran{step.title, result};
 			return {step.title, result};
+		}
+	};
+
+	// Ctrl-C at any of a step's questions quits, as at the question Ctrl-C in
+	// its command leads to.
+	auto run_step = [&](const Step &step, bool is_yes) -> Ran {
+		try {
+			return run_step_asking(step, is_yes);
+		} catch (const Interrupted &) {
+			throw Ran{step.title, StepResult::failed("stopped by Ctrl-C", true)};
 		}
 	};
 
@@ -717,7 +799,7 @@ int main(int argc, char **argv)
 	for (const auto &entry : ran) {
 		const StepResult &result = entry.result;
 		if (result.outcome == Outcome::Skipped) {
-			if (config.show_skipped)
+			if (config.show_skipped || result.told)
 				std::cout << entry.title << ": skipped: " << result.detail << '\n';
 			continue;
 		}

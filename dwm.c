@@ -5166,12 +5166,17 @@ untrackoverridewindow(Window win)
 		/* Qt focuses a popup itself, before dwm reads its request. When
 		 * dwm is late to read that the popup before it closed, the new
 		 * one has the keyboard already: taken from it, even for the
-		 * moment until its request is read, it closed at once. */
+		 * moment until its request is read, it closed at once.
+		 * In one step for every other client: a popup that got the keyboard
+		 * between the check and focus() lost it again. */
+		XGrabServer(dpy);
 		overridefocus = focusedpopup();
 		/* A popup the panel opened from the keyboard: back to the panel,
 		 * on the pill that opened it (#534). */
 		if (!overridefocus && (!barfocus || barfocus == win || !focusbar(barfocus)))
 			focus(NULL);
+		XUngrabServer(dpy);
+		XFlush(dpy);
 	}
 
 	for (ow = &overridewindows; *ow && (*ow)->win != win; ow = &(*ow)->next);

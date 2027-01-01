@@ -1008,7 +1008,12 @@ from. Since #569 it replaces Topgrade in the install (section 5.5 step 10).
   Toolbox, Zed; the tool could not be identified: `sera`; or Topgrade 18
   deprecated it: `app_man`, `nix_helper`). An unknown name is an error.
 - **`lyona`:** `lyona-update check --json`; `lyona-update apply` only when the
-  state is `behind` (`-y` adds `--yes`). With `-n` the check runs and apply is
+  state is `behind`. Before it downloads anything, the step prints the available
+  and the installed version and asks (#641): `u` runs `apply --version VERSION
+  --yes`, so the same update is not asked about twice; `s`, Enter alone or the end
+  of the input skips it, which is no failure and which the summary always shows.
+  `-y` runs `apply --yes` unasked. Without a terminal it is not applied, and the
+  summary says that it is available. With `-n` the check runs and apply is
   only printed: `apply --dry-run` downloads and builds the release and touches
   the update status Settings reads, which a dry run must not do. `current`, `ahead` and
   `downgrade-offered` succeed without applying; `offline`, `unknown` and

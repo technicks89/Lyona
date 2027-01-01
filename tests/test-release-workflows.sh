@@ -26,7 +26,7 @@ import sys, yaml
 workflow, name, out = sys.argv[1:]
 doc = yaml.safe_load(open(workflow))
 for job in doc["jobs"].values():
-    for s in job["steps"]:
+    for s in job.get("steps", []):
         if s.get("name") == name:
             open(out, "w").write(s["run"])
             sys.exit(0)
@@ -35,7 +35,7 @@ PY
 }
 
 # The shape: a manual run asking beta or main, and a manual promotion of one tag.
-python3 - "$build_workflow" "$promote_workflow" <<'PY' || fail 'a workflow does not have the expected triggers'
+python3 - "$build_workflow" "$promote_workflow" "$repo/.github/workflows/full-suite.yml" <<'PY' || fail 'a workflow does not have the expected triggers'
 import sys, yaml
 build = yaml.safe_load(open(sys.argv[1]))
 promote = yaml.safe_load(open(sys.argv[2]))
@@ -50,10 +50,27 @@ assert promote[True]["workflow_dispatch"]["inputs"]["tag"]["required"] is True, 
 assert build["permissions"]["contents"] == "read", build["permissions"]
 assert promote["permissions"]["contents"] == "write"
 jobs = build["jobs"]
-assert list(jobs) == ["authorize", "full-suite-passed", "build-iso", "build-aarch64-iso", "build-rpi-image", "sign", "release"], list(jobs)
-# A green full suite first (#631), with a token that only reads.
+assert list(jobs) == ["authorize", "find-suite", "full-suite", "full-suite-passed", "build-iso", "build-aarch64-iso", "build-rpi-image", "sign", "release"], list(jobs)
+# A green full suite first (#631), with a token that only reads: looked for, run
+# when there is none, and checked job by job.
 fs = jobs["full-suite-passed"]
-assert fs["needs"] == "authorize" and fs["permissions"] == {"contents": "read", "actions": "read"}, fs
+reads = {"contents": "read", "actions": "read"}
+assert jobs["find-suite"]["needs"] == "authorize" and jobs["find-suite"]["permissions"] == reads, jobs["find-suite"]
+assert fs["needs"] == ["authorize", "find-suite", "full-suite"] and fs["permissions"] == reads, fs
+# The called suite: this commit's, with its defaults, no secret and a read-only
+# token; and those defaults are the manual run's.
+suite = jobs["full-suite"]
+assert suite == {"needs": "find-suite", "if": "${{ needs.find-suite.outputs.run == 'true' }}",
+    "permissions": {"contents": "read"}, "uses": "./.github/workflows/full-suite.yml"}, suite
+on = yaml.safe_load(open(sys.argv[3]))[True]
+assert set(on) == {"workflow_call", "workflow_dispatch"}, on.keys()
+defaults = [{k: v["default"] for k, v in on[t]["inputs"].items()} for t in ("workflow_call", "workflow_dispatch")]
+assert defaults[0] == defaults[1] == {"target": "check", "clang": True, "aarch64": True, "x_server": "both"}, defaults
+# The wait ends before the job does, and is longer than any job of the suite.
+find = jobs["find-suite"]["steps"][-1]["run"]
+minutes = int(find.split("--wait ")[1].split()[0])
+longest = max(j["timeout-minutes"] for j in yaml.safe_load(open(sys.argv[3]))["jobs"].values())
+assert longest < minutes < jobs["find-suite"]["timeout-minutes"], (longest, minutes)
 assert fs["steps"][-1]["run"] == 'scripts/ci-suite-passed.sh "$GITHUB_SHA"', fs["steps"]
 bi, sg, rl = jobs["build-iso"], jobs["sign"], jobs["release"]
 steps = [s.get("name") for s in bi["steps"]]
@@ -93,9 +110,49 @@ for name in ("build-aarch64-iso", "build-rpi-image"):
     assert "scripts/ci-release-aarch64.sh" in str(job["steps"]), name
     assert "--privileged" in str(job["steps"]), name
 for name, job in jobs.items():
-    assert "if" not in job and not job.get("continue-on-error"), f"{name} may be skipped or fail silently"
-    for st in job["steps"]:
+    assert not job.get("continue-on-error"), f"{name} may fail silently"
+    for st in job.get("steps", []):
         assert "if" not in st and not st.get("continue-on-error"), f"{name}: {st.get('name')} may be skipped or fail silently"
+# Which jobs run, as GitHub decides it: a job without a condition, or with one
+# that names no status function, runs only when every job before it, at any
+# distance, succeeded; any other condition decides alone. Tried with each outcome
+# of each job: a release needs every job, and the suite's pass or the one found.
+import itertools, re
+def before(name):
+    needs = jobs[name].get("needs", [])
+    needs = [needs] if isinstance(needs, str) else needs
+    return needs, set(needs).union(*(before(n)[1] for n in needs)) if needs else set()
+def runs(name, results, run, cancelled):
+    needs, ancestors = before(name)
+    implied = not cancelled and all(results[n] == "success" for n in ancestors)
+    text = jobs[name].get("if")
+    if text is None:
+        return implied
+    text = re.fullmatch(r"\$\{\{(.*)\}\}", text.strip(), re.S)[1]
+    for used in re.findall(r"needs\.([a-z0-9-]+)\.", text):
+        assert used in needs, f"{name} asks about {used}, which it does not need"
+    own = "cancelled()" in text
+    text = re.sub(r"needs\.([a-z0-9-]+)\.result", lambda m: repr(results[m[1]]), text)
+    text = text.replace("needs.find-suite.outputs.run", repr(run if results["find-suite"] == "success" else ""))
+    text = text.replace("!cancelled()", str(not cancelled)).replace("&&", " and ").replace("||", " or ")
+    return bool(eval(" ".join(text.split()), {"__builtins__": {}})) and (own or implied)
+names = list(jobs)
+released = 0
+for run, cancelled, bad in itertools.product(("true", "false", ""), (False, True), [()] + [(n, r) for n in names for r in ("failure", "cancelled")]):
+    results = {}
+    for name in names:
+        results[name] = (bad[1] if bad and bad[0] == name else "success") if runs(name, results, run, cancelled) else "skipped"
+    hit = bool(bad) and results[bad[0]] == bad[1]
+    ok = not cancelled and not hit and run in ("true", "false")
+    assert (results["release"] == "success") == ok, (run, cancelled, bad, results)
+    assert (results["full-suite"] != "skipped") == (run == "true" and not cancelled and not (hit and bad[0] in ("authorize", "find-suite"))), (run, bad, results)
+    if not ok:
+        assert results["release"] != "success", results
+    if hit:
+        later = names[names.index(bad[0]) + 1:]
+        assert all(results[n] == "skipped" for n in later if bad[0] in before(n)[1]), (bad, results)
+    released += ok
+assert released >= 2, released
 aarch64_uploads = [s["with"]["name"] for n in ("build-aarch64-iso", "build-rpi-image") for s in jobs[n]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
 assert aarch64_uploads == ["lyona-iso-aarch64-${{ needs.build-iso.outputs.tag }}", "lyona-rpi-${{ needs.build-iso.outputs.tag }}"], aarch64_uploads
 for n, art in (("build-aarch64-iso", "aarch64-iso"), ("build-rpi-image", "rpi-image")):
@@ -148,6 +205,7 @@ for name in ("build-iso", "release"):
 PY
 step "$build_workflow" 'Check the version and the tag' "$work/check.sh"
 step "$build_workflow" 'Create the tag and the release' "$work/release.sh"
+step "$build_workflow" 'Look for a full suite run' "$work/find.sh"
 step "$build_workflow" 'Checksum ISO' "$work/checksum.sh"
 step "$build_workflow" 'Build the aarch64 ISO' "$work/build-aarch64.sh"
 step "$build_workflow" 'Checksum the aarch64 ISO' "$work/checksum-aarch64.sh"
@@ -158,10 +216,25 @@ step "$build_workflow" 'Allow only admins and maintainers' "$work/authorize.sh"
 step "$promote_workflow" 'Allow only admins and maintainers' "$work/authorize-promote.sh"
 cmp -s "$work/authorize.sh" "$work/authorize-promote.sh" || fail 'the two workflows check who may run them differently'
 if command -v shellcheck >/dev/null 2>&1; then
-	for script in check release checksum promote authorize build-aarch64 checksum-aarch64 build-rpi checksum-rpi; do
+	for script in find check release checksum promote authorize build-aarch64 checksum-aarch64 build-rpi checksum-rpi; do
 		shellcheck -s bash "$work/$script.sh" || fail "the $script step does not pass shellcheck"
 	done
 fi
+# What the look for a suite means for the run: a pass, none yet, or a stop.
+mkdir -p "$work/find/scripts"
+# shellcheck disable=SC2016 # the stub expands them
+printf '#!/bin/sh\necho "$*" >"$FIND_ARGS"\nexit "$FIND_STATUS"\n' >"$work/find/scripts/ci-suite-passed.sh"
+chmod +x "$work/find/scripts/ci-suite-passed.sh"
+for case in 0:0:run=false 3:0:run=true 1:1: 2:2: 127:127:; do
+	IFS=: read -r answer expected output <<<"$case"
+	: >"$work/find/output"
+	status=0
+	(cd "$work/find" && env FIND_STATUS="$answer" FIND_ARGS="$work/find/args" GITHUB_SHA=abc GITHUB_OUTPUT="$work/find/output" \
+		bash "$work/find.sh" >/dev/null) || status=$?
+	[[ $status == "$expected" && $(cat "$work/find/output") == "$output" ]] ||
+		fail "a look that gives $answer ends with $status and '$(cat "$work/find/output")'"
+done
+[[ $(cat "$work/find/args") == '--wait '*' abc' ]] || fail "the suite is looked for with: $(cat "$work/find/args")"
 # The ISO is built outside the checkout, before the tag exists.
 # shellcheck disable=SC2016 # the literal text in the workflow
 grep -Fq 'scripts/build-lyona-arch-iso.sh --output "$RUNNER_TEMP/iso"' "$build_workflow" ||
