@@ -8,6 +8,11 @@ month) from `config.mk`. A pre-release appends `-alpha.N`, `-beta.N` or
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation site moves from `dwm.technicks89.com` to
+  `lyona.technicks89.com`.
+
 ## [2027.01.0] - 2027-01-01
 
 The second stable release: everything in 2027.01.0-beta.1, with what its
