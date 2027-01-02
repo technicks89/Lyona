@@ -4,7 +4,7 @@
 import { defineConfig, passthroughImageService } from "astro/config";
 
 export default defineConfig({
-  site: "https://dwm.technicks89.com",
+  site: "https://lyona.technicks89.com",
   srcDir: "./site",
   output: "static",
   // The preview looks like the published site.

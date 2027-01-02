@@ -272,8 +272,8 @@ class BuildTests(unittest.TestCase):
         config = (DOCS / "astro.config.mjs").read_text()
         self.assertIn('format: "file"', config)  # install.html as before
         self.assertIn('srcDir: "./site"', config)
-        self.assertIn('site: "https://dwm.technicks89.com"', config)
-        self.assertEqual((DOCS / "public/CNAME").read_text().strip(), "dwm.technicks89.com")
+        self.assertIn('site: "https://lyona.technicks89.com"', config)
+        self.assertEqual((DOCS / "public/CNAME").read_text().strip(), "lyona.technicks89.com")
         self.assertTrue((DOCS / "public/.nojekyll").is_file())
 
     def test_layout_has_the_required_parts(self):

@@ -5,7 +5,7 @@
   </picture>
   <p><strong>An Arch Linux X11 desktop built for keyboard-driven work</strong></p>
   <p>
-    <a href="https://dwm.technicks89.com">Documentation</a> |
+    <a href="https://lyona.technicks89.com">Documentation</a> |
     <a href="https://github.com/technicks89/Lyona/releases">Releases</a> |
     <a href="./CHANGELOG.md">Changelog</a> |
     <a href="./CONTRIBUTING.md">Contributing</a>
@@ -64,12 +64,12 @@ Choose the path that matches your system:
 | Installation | Best for | What it does |
 | --- | --- | --- |
 | [Arch ISO](#arch-iso) | A fresh, dedicated installation | Boots a live Arch image with this checkout preloaded for a guided install. |
-| [ARM (aarch64) ISO](https://dwm.technicks89.com/install.html#install-on-arm-aarch64) | A 64-bit ARM virtual machine or UEFI laptop | The same guided install, on Arch Linux ARM. |
-| [Raspberry Pi image](https://dwm.technicks89.com/install.html#install-on-arm-aarch64) | A Raspberry Pi 4 (Pi 5: experimental) | A ready-to-run system for the SD card; the first boot asks the questions. |
+| [ARM (aarch64) ISO](https://lyona.technicks89.com/install.html#install-on-arm-aarch64) | A 64-bit ARM virtual machine or UEFI laptop | The same guided install, on Arch Linux ARM. |
+| [Raspberry Pi image](https://lyona.technicks89.com/install.html#install-on-arm-aarch64) | A Raspberry Pi 4 (Pi 5: experimental) | A ready-to-run system for the SD card; the first boot asks the questions. |
 | [Existing system](#existing-system) | An Arch installation you already use | Installs dependencies, the desktop session, and the selected feature set while preserving local configuration. |
 
 For complete requirements and installation details, see the
-[Installation Guide](https://dwm.technicks89.com/install.html).
+[Installation Guide](https://lyona.technicks89.com/install.html).
 
 ### Arch ISO
 
@@ -84,7 +84,7 @@ sha256sum -c --ignore-missing lyona-VERSION-SHA256SUMS
 ```
 
 From `2026.10.0-beta.2` on, releases are also signed; the
-[Installation Guide](https://dwm.technicks89.com/install.html) shows how to
+[Installation Guide](https://lyona.technicks89.com/install.html) shows how to
 check the signature.
 
 To build the installer image yourself from this checkout (requires the
@@ -110,7 +110,7 @@ repositories cannot be reached, the stock Arch kernel is installed instead;
 should they work again by the end of the install, `linux-cachyos` is added as
 the default and the stock kernel stays beside it. See
 the
-[Installation Guide](https://dwm.technicks89.com/install.html) for details.
+[Installation Guide](https://lyona.technicks89.com/install.html) for details.
 
 ### Existing System
 
@@ -140,7 +140,7 @@ On x86_64, `--enable-cachyos-repos` adds the [CachyOS](https://cachyos.org)
 repositories for this CPU's ISA level, and `--cachyos-kernel` also installs
 `linux-cachyos` and adds a boot entry for it. Both are opt-in, ask before
 touching `pacman.conf`, and back it up first; see the
-[Installation Guide](https://dwm.technicks89.com/install.html) for what they
+[Installation Guide](https://lyona.technicks89.com/install.html) for what they
 change.
 
 `maim` is an optional dependency used only by the screenshot hotkeys. If it is
@@ -203,22 +203,22 @@ instead of a single all-or-nothing accessibility state, so it's clear which
 of these are already usable and which are still read-only reporting on your
 system.
 
-See the [Configuration Guide](https://dwm.technicks89.com/configuration.html)
-and [Theming Guide](https://dwm.technicks89.com/theming.html) for examples and
+See the [Configuration Guide](https://lyona.technicks89.com/configuration.html)
+and [Theming Guide](https://lyona.technicks89.com/theming.html) for examples and
 safe customization paths.
 
 ## Documentation
 
-- [Installation](https://dwm.technicks89.com/install.html)
-- [Getting Started](https://dwm.technicks89.com/getting-started.html)
-- [Keybindings](https://dwm.technicks89.com/keybinds.html)
-- [Configuration](https://dwm.technicks89.com/configuration.html)
-- [Theming](https://dwm.technicks89.com/theming.html)
-- [Control Center](https://dwm.technicks89.com/control-center.html)
-- [Settings](https://dwm.technicks89.com/settings.html)
-- [Updating and Rollback](https://dwm.technicks89.com/updating.html)
-- [How Lyona Works](https://dwm.technicks89.com/patches.html)
-- [Troubleshooting](https://dwm.technicks89.com/troubleshooting.html)
+- [Installation](https://lyona.technicks89.com/install.html)
+- [Getting Started](https://lyona.technicks89.com/getting-started.html)
+- [Keybindings](https://lyona.technicks89.com/keybinds.html)
+- [Configuration](https://lyona.technicks89.com/configuration.html)
+- [Theming](https://lyona.technicks89.com/theming.html)
+- [Control Center](https://lyona.technicks89.com/control-center.html)
+- [Settings](https://lyona.technicks89.com/settings.html)
+- [Updating and Rollback](https://lyona.technicks89.com/updating.html)
+- [How Lyona Works](https://lyona.technicks89.com/patches.html)
+- [Troubleshooting](https://lyona.technicks89.com/troubleshooting.html)
 
 The technical guide explains the project architecture, what dwm is, and how
 the maintained enhancements fit together. You do not need to understand or
@@ -234,7 +234,7 @@ dwm-diagnostics
 
 You can also open **Control Center -> System Health** for a graphical overview.
 If the session does not start, run `startx` from a TTY to see its error output.
-The [Troubleshooting Guide](https://dwm.technicks89.com/troubleshooting.html)
+The [Troubleshooting Guide](https://lyona.technicks89.com/troubleshooting.html)
 covers common session, panel, terminal, theme, display, and NVIDIA issues.
 
 ### An update broke the session
@@ -249,7 +249,7 @@ lyona-update rollback          # restore the newest backup
 startx                         # or log in normally afterward
 ```
 
-See [Updating and Rollback](https://dwm.technicks89.com/updating.html) for
+See [Updating and Rollback](https://lyona.technicks89.com/updating.html) for
 the full walkthrough.
 
 If the problem remains, [open an issue](https://github.com/technicks89/Lyona/issues)
